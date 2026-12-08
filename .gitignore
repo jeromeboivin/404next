@@ -2,3 +2,7 @@
 /official/
 *.bin
 /target/
+
+# Vendor manuals (Renesas): local reference only, never committed
+/reference/
+__pycache__/

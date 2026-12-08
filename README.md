@@ -17,6 +17,7 @@ code. You supply Roland's update file yourself.
 | `docs/` | ADRs (`docs/adr/`), plans (`docs/plans/`), hardware notes |
 | `CONTEXT.md` | Glossary of the project's terms |
 | `official/` | Roland's update file, gitignored, never committed |
+| `reference/` | vendor manuals (Renesas), gitignored, never committed |
 
 ## Roland's update file
 

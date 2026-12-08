@@ -12,7 +12,7 @@
 | Image runs from SDRAM at 0x0C080000, VBR = 0x0C080000, reset PC 0x0C080800, SP 0x0D000000 | EXTRAfirmware; first two words of our unpacked image | High |
 | NOR flash at 0x20000000: Roland bootloader 0x20000000–0x2007FFFF (**not in the update file, we don't have it**), compressed app at 0x20080000 | EXTRAfirmware | High |
 | CPU: SH-2A with FPU, big-endian (movi20, jsr/n, rts/n, disp12 moves in use) | EXTRAfirmware | High |
-| SoC: probably SH7203 family. The image's movi20 constants hit the usual SH-2A on-chip map: BSC 0xFFFC0000, INTC 0xFFFE0800/0C00, DMAC 0xFFFE1000, ports 0xFFFE3800–3A16, MTU2 0xFFFE4000, A/D 0xFFFE5800 (+0x20 control), SCIF 0xFFFE8000–8024, CMT 0xFFFEC000–C006, on-chip RAM 0xFFF80000. No SH7262/7264 0xE8xxxxxx peripherals were found. | Our scan of the 1.07 image | Medium: exact part (SH7203 vs SH7263, etc.) still to confirm |
+| SoC: **Renesas SH7263 with SDHI** (R5S72631P200FP or R5S72633P200FP). Pφ = 33.33 MHz; Iφ bounded at 33.33–200 MHz, probably 200 MHz. See `docs/hardware/soc.md` and `memory-map.md`. | E2 static scan against the SH7263/SH7203 manuals | High (part), bounded (Iφ) |
 | "WSP" mixing/effects DSP: register banks 0x30000000 / 0x30000200 (an uncached CS4 mirror if the map is SH7203's), indexed access (index +0x0C, data +0x0A/+0x08). Firmware uploads 192-word programs and 1536-entry tables. A second effects DSP is driven by `CXVDSPDrv`. | EXTRAfirmware | Medium |
 | Samples stream from SD into 4096-frame 16-bit L/R blocks on the CPU and are handed toward the DSP at 0x0C08EE9C | EXTRAfirmware | Medium |
 | Boot order: start task 0x0C0F1558 → card wait (≤3 s) → update check 0x0C0F0F78 → event flag 0x8000 releases the other tasks | EXTRAfirmware | High |
@@ -23,10 +23,11 @@
 
 | Unknown | Needed by | How we find out |
 |---|---|---|
-| Exact SoC part number and CPU clock | E2 | Match every peripheral address the image touches against the SH7203 / SH7263 hardware manuals; derive the clock from the CPG setup and the CMT tick constant |
+| ~~Exact SoC part number and CPU clock~~ | E2 | Resolved: SH7263 with SDHI; Pφ 33.33 MHz, Iφ probably 200 MHz (`docs/hardware/soc.md`) |
 | What the missing bootloader leaves set up (bus/SDRAM/clock registers, interrupt state) | E4 | Read the app's start-up code for the registers it assumes are already set; emulate a "direct boot" that sets those values |
 | RTOS (task/event-flag/lock API; µITRON-like) | E5 | Trace task creation and event flags; name the kernel calls in our symbol file |
-| SD card interface (SSU/SPI, SCIF clock-sync, or bit-banged ports) | E6 | Trace accesses after the card-ready routine 0x0C0EF484 |
+| SD card interface: the SH7263 SDHI at 0xFFFF3000 (E2). Its register behaviour is under NDA at Renesas. | E6 | Take the behaviour from the public TMIO/Renesas SDHI drivers (Linux, U-Boot) and the SD Simplified Specification; check each register against what the firmware does with it |
+| Flash part, size (probably 4 MB) and command set | E4/E6 | Read the app's flash routines (around 0x0C0D23E0) |
 | Panel scan: which port pins drive the decoders, LEDs, 7-segment and keys; knob A/D channels | E7 | Trace the LED scan routine 0x0C0ADEF8 and the knob source 0x0C0AD538 |
 | How sample blocks reach the WSP (DMA vs CPU writes), what the WSP reports back, and who drives the audio codec (CPU SSI or the WSP itself) | E9 | Trace `CWSPDrv` / `CXVDSPDrv` methods and the DMAC channels during pad playback |
 | MIDI port (which SCIF channel), USB | E8 | Trace the MIDI receiver 0x0C0F2528 back to its interrupt |
@@ -62,6 +63,7 @@ Each step ends with something runnable and a check that proves it.
 
 **E2: SoC identification.** Get Renesas's SH-2A software manual and the candidate hardware manuals. Build a register-access fingerprint of the image (static scan, refined by E4 traces). Write `docs/hardware/soc.md` and `memory-map.md`, giving a confidence level for each region.
 *Done when* one part number explains every peripheral address the firmware uses, and the clock is known or bounded.
+*Status: done.* SH7263 with SDHI. The SD driver uses an SD host at 0xFFFF3000 and sets the SDHI priority field of IPR16, which the SH7203 lacks. Every other register the scan found is in the SH7263 register list. Pφ = 33.33 MHz from the 1 ms CMT tick and the MIDI baud setting; Iφ ≤ 200 MHz is set by the bootloader.
 
 **E3: SH-2A CPU core.** Cover the full SH-2A + FPU instruction set: delay slots, register banks (RESBANK/RESBANK-less interrupts), `movi20/movi20s`, bit instructions, `divu/divs`, `clips/clipu`, `jsr/n`, `rts/n`, `ldbank/stbank`, single and double FPU, exceptions, interrupt priority masking, and VBR.
 - Tests: per-instruction unit tests, plus differential tests against an independent reference. Candidates are the GNU sim's SH target and small SH-2A programs built with the `sh4` GCC that EXTRAfirmware already uses, compared via register dumps; choose whichever covers SH-2A in E3.
