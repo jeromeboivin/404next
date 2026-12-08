@@ -58,6 +58,7 @@ Each step ends with something runnable and a check that proves it.
 
 **E1: Update file crate.** Unpack, pack, checksum, tag and a minimal-change repack, in Rust.
 *Done when* the stock file round-trips byte for byte, a re-pack of EXTRAfirmware's v2.30 output matches it, and corrupted inputs (bad checksum, truncated, wrong tag) are rejected with clear errors.
+*Status: done.* Okumura's original binary-tree LZSS encoder, with the ring zero-filled instead of space-filled, reproduces Roland's compressed stream exactly, so `pack` rebuilds the stock file byte for byte. `repack` keeps the original token stream and reproduces EXTRAfirmware v2.30 exactly.
 
 **E2: SoC identification.** Get Renesas's SH-2A software manual and the candidate hardware manuals. Build a register-access fingerprint of the image (static scan, refined by E4 traces). Write `docs/hardware/soc.md` and `memory-map.md`, giving a confidence level for each region.
 *Done when* one part number explains every peripheral address the firmware uses, and the clock is known or bounded.

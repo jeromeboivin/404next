@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sp404-image = { path = "../sp404-image" }
 sp404-machine = { path = "../sp404-machine" }
 
 [lints]

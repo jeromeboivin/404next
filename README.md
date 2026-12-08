@@ -22,7 +22,17 @@ code. You supply Roland's update file yourself.
 
 Download "SP-404SX System Update Version 1.07" from Roland's SP-404SX support page, which requires accepting
 Roland's licence agreement. Extract it into `official/` so that `official/sp404sx_sys_v107/sp404sx_up.bin`
-exists (MD5 `96a4e2622738acd48cbbbfc667ebcfe5`).
+exists (MD5 `96a4e2622738acd48cbbbfc667ebcfe5`). Tests that need it are skipped when it is missing.
+
+## Update file tools
+
+```sh
+cargo run -p sp404-emu -- image info official/sp404sx_sys_v107/sp404sx_up.bin
+cargo run -p sp404-emu -- image unpack official/sp404sx_sys_v107/sp404sx_up.bin official/image-1.07.bin
+cargo run -p sp404-emu -- image repack official/sp404sx_sys_v107/sp404sx_up.bin <new-image> <out>/sp404sx_up.bin
+```
+
+Write their outputs inside `official/` (or outside the repository): an unpacked or repacked image is Roland's code.
 
 ## Checks
 
