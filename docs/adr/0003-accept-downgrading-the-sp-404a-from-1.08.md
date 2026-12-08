@@ -1,0 +1,3 @@
+# Accept downgrading the development SP-404A from its factory 1.08 firmware to 1.07-based builds
+
+Our only unit is an SP-404A with a factory firmware build 1.08 that Roland never published. No copy exists, and it cannot be dumped without opening the unit. Everything we build is a patch on Roland's public SX 1.07 update, since that is the only image available. Installing any such build permanently erases 1.08, and no one has reported running 1.07 on an SP-404A. We accept that loss and risk, and we flash only after the emulator gate (ADR 0002) passes, rather than buying a spare unit or waiting for Roland to provide 1.08. The first flash is directly a patched build. We do not first flash plain 1.07 or record reference behaviour from 1.08.

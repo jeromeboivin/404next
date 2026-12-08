@@ -1,0 +1,97 @@
+# Troubleshooting
+
+## Making the file
+
+**"This is not the official SP-404SX System Update 1.07 file."**
+Use `sp404sx_up.bin` straight from Roland's `sp404_sys_v107.zip`, not a renamed, re-saved or older/newer file.
+Its SHA-256 is `be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e`.
+
+**"This file is already SP-404SX/A EXTRAfirmware."**
+You dropped a file the patcher already made. You can install it as it is.
+
+**The web page does nothing.** Use a current browser with JavaScript enabled. Or use `python3 patch.py`,
+which gives the identical file.
+
+## Installing
+
+**The update doesn't start.** The file must be named exactly `sp404sx_up.bin` and sit in the root of the
+card. The card must be formatted by the SP-404SX/A and have at least 2 MB free. Some browsers add `(1)` to a
+second download of the same name; rename it.
+
+**The display shows an error instead of `Fin`.** Power off, re-make the file with the patcher, copy it
+again and retry. The update checks the file before and after writing it.
+
+**Something misbehaves after installing.** Power off and on. If it persists, install Roland's original 1.07
+`sp404sx_up.bin` the same way to return to stock, and please open an issue. Never power off while the
+display shows `UPd`.
+
+**It updates again at every power-on.** Delete `sp404sx_up.bin` from the card after `Fin`.
+
+**Going back to an older version or stock.** Turn chop mode off on every chopped bank first (CTRL 2 `OFF` and
+REC in the SHIFT + MARK menu of one of its slices). Older EXTRAfirmware doesn't know about chop mode and would play
+the bank's own samples with the slices' speeds, mute groups and pans. See [INSTALL.md](INSTALL.md).
+
+## Using it
+
+**Turning CTRL 3 does nothing.** Make sure you are on the TIME/BPM page with a pad selected, and check
+that EXTRAfirmware is installed (see [INSTALL.md](INSTALL.md), "Check it").
+
+**A pad's speed was reset.** Moving CTRL 2 resets varispeed (as it resets Time Modify). Deleting,
+recording, resampling or importing onto a pad also resets it.
+
+**PTN speed changed after I moved the marks.** The SP-404SX/A recalculates the sample's BPM from the marked
+length, and PTN follows that BPM. See the [user guide](USER_GUIDE.md#ptn-follow-the-pattern-tempo).
+
+**Speeds are not restored after power-off.** Wait a second after the last change before powering off, and
+make sure the card isn't write-protected or full.
+
+**Chromatic mode turned off when I turned CTRL 2.** Since v2.30 `OFF` is on CTRL 2 (its left third) and
+takes effect at once; turn CTRL 2 right (`MON`) to turn the bank back on. CTRL 1 only picks the MIDI channel.
+
+**A MIDI channel isn't offered in the chromatic menu.** CTRL 1 skips channels already in use: the
+SP-404SX/A's own MIDI channel and the next one (it uses that for banks F–J), and channels of other
+chromatic banks.
+
+**A bank stopped being chromatic.** A bank turns off when its source pad's sample is deleted, replaced,
+recorded over, or swapped away by copy / exchange. Play the pad you want and press SHIFT + TIME/BPM again.
+
+**Chromatic notes play at the wrong octave from MIDI.** The octave setting (CTRL 3 in the menu) applies to
+the pads only; over MIDI, note 60 (middle C) is always the sample's own pitch.
+
+**SHIFT + MARK does nothing.** The mute group menu opens from the main screen only, for the last pad played.
+Leave the TIME/BPM or START/END/LEVEL page first.
+
+**REC opened sampling instead of chopping.** REC confirms a chop only while it blinks, that is when the menu's
+CTRL 2 / CTRL 3 setting would change something. To re-chop at the same count, touch CTRL 3 first.
+
+**CTRL 3 stops before `C12`, or shows `C--`.** Each slice needs about a twentieth of a second (a tenth for a mono
+sample), so CTRL 3 stops at the most slices the sample has room for; `C--` means it is too short for two.
+
+**REC doesn't blink for a new chop.** Only one sample per bank can be chopped (turn chop mode off first to chop
+another), and at most three banks at once (turn one off first).
+
+**Some pads of a chopped bank are silent.** Only the slices play while a bank is chopped; the samples on the other
+pads come back when chop mode is turned off. Right after a COPY from a chopped bank, the bank is silent for about
+a second while its slices are loaded again.
+
+**Delete, exchange or copy does nothing on a slice.** Slices and the chopped sample can't be deleted, exchanged or
+copied onto. Turn chop mode off first. Copying *from* a slice to an empty pad works.
+
+**Pads in a mute group don't cut each other.** Both pads must show the same group (`M 1` … `M10`) in their
+SHIFT + MARK menu; `OFF` is no group.
+
+**SHIFT + START/END/LEVEL doesn't open the pan menu.** In FWD mode that combination stays Roland's BWD.
+Leave FWD mode first.
+
+**A mono pad's pan didn't change while it was playing.** A mono pad's pan applies from its next start. Stereo
+pads follow the pan straight away.
+
+**Mute groups or pans are not restored after power-off.** As with speeds: wait a second after the last change
+before powering off, and make sure the card isn't write-protected or full.
+
+**Dropouts with several fast pads.** Very high speeds read samples faster. Please open an issue with what
+was playing.
+
+## Reporting a problem
+
+Open an issue with: SP-404SX or SP-404A, release (v2.30, shown at power-on with MARK held), what you did, what you expected and what happened.

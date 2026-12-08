@@ -1,0 +1,4 @@
+# Roland's update file and anything derived from it: never commit or redistribute
+/official/
+*.bin
+/target/

@@ -1,0 +1,10 @@
+[package]
+name = "sp404-image"
+description = "Roland SP-404SX/A update file container: LZSS, checksum, version tag"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

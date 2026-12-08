@@ -1,0 +1,14 @@
+[package]
+name = "sp404-machine"
+description = "Emulated SP-404SX/A machine: memory map, peripherals, SD card, panel, DSP stand-in"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sh2a = { path = "../sh2a" }
+sp404-image = { path = "../sp404-image" }
+
+[lints]
+workspace = true

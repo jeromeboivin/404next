@@ -1,0 +1,96 @@
+# SP-404SX Plus
+
+Extensions to Roland's own firmware for the SP-404SX and SP-404A samplers, adding features the stock firmware lacks (first: loading samples from the SD card on the device itself).
+
+## Language
+
+### Firmware
+
+**Stock firmware**:
+Roland's official, unmodified firmware for the SP-404SX or SP-404A, as shipped in Roland's update file.
+_Avoid_: original firmware, OS, Roland OS
+
+**Extension**:
+Our code and data added to the stock firmware to provide a new feature, without replacing the stock firmware.
+_Avoid_: mod, hack, custom firmware, replacement firmware
+
+**Update file**:
+Roland's `sp404sx_up.bin`, version 1.07, which both the SP-404SX and the SP-404A install from the card root at power-on.
+_Avoid_: firmware file, image, ROM
+
+**Patched build**:
+An update file that contains the stock firmware plus our extensions, as produced by the patcher.
+_Avoid_: custom firmware, release image
+
+**Emulator**:
+Our software model of the whole SP-404SX/A machine, which runs update files with dry audio and a virtual panel.
+_Avoid_: simulator, virtual SP
+
+**Bootloader**:
+Roland's start-up program kept in the first part of the unit's flash, which an update file never contains or replaces.
+_Avoid_: boot ROM, BIOS
+
+**Direct boot**:
+Starting the emulator straight into the unpacked application, standing in for the bootloader we don't have.
+_Avoid_: fast boot, cold boot
+
+**DSP stand-in**:
+The emulator's replacement for the sampler's audio DSPs: it accepts what the firmware sends them and mixes the voices dry, with every effect bypassed.
+_Avoid_: DSP emulation, fake DSP
+
+**Flash gate**:
+The checks a patched build must pass in the emulator before it may be installed on real hardware.
+_Avoid_: smoke test, CI
+
+**Patcher**:
+The tool a user runs on their own copy of Roland's update file to produce an update file containing the extensions.
+_Avoid_: installer, builder
+
+**Converter**:
+The user's desktop tool (SP404SXWaveConverter) that turns audio into Roland's pad format and prepares the library.
+_Avoid_: prep tool, Wave Converter (that is Roland's own program: say "Roland's Wave Converter")
+
+### Samples and pads
+
+**Pad**:
+One of the 120 sample slots, named by bank and number (A1 to J12).
+_Avoid_: slot, key
+
+**Empty pad**:
+A pad with no sample; the only kind of pad a load may target.
+
+**Pad settings**:
+The values Roland keeps for each pad besides the audio: start/end, volume, loop, gate, reverse, tempo.
+_Avoid_: metadata, pad info
+
+**Library file**:
+An audio file in a library folder, already in Roland's pad format, together with the pad settings it will carry when loaded.
+_Avoid_: library sample, raw file
+
+**Library**:
+The user's own folders of audio files on the SD card, kept outside Roland's folders and never altered by loading.
+_Avoid_: import folder, sample pool
+
+**Library folder**:
+One folder of the library; folders do not nest.
+_Avoid_: category, directory, kit
+
+**Sample browser**:
+The on-device feature for choosing a file in the library and loading it onto a pad, without a computer.
+_Avoid_: file browser, importer
+
+**Load**:
+Copying one library file onto one pad, replacing the pad's sample; the library file stays where it is.
+_Avoid_: import, assign
+
+**Page**:
+Twelve consecutive items (library folders or files) laid out on the 12 pads while browsing, chosen with a bank button.
+_Avoid_: screen, view
+
+**Preview**:
+Playing a library file from the sample browser before it is loaded, without changing any pad.
+_Avoid_: audition, prelisten
+
+**Stock import**:
+Roland's built-in SHIFT + pad 3 action that moves every file in the IMPORT folder onto consecutive pads, deleting them from the folder.
+_Avoid_: import (unqualified)
