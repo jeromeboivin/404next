@@ -154,8 +154,9 @@ impl Debugger {
         ui.horizontal(|ui| {
             ui.label(RichText::new(&self.name).strong());
             ui.label(format!(
-                "{} instructions   trace hash {:016x}",
+                "{} instructions   {:.3} ms   trace hash {:016x}",
                 self.machine.cpu.instructions,
+                self.machine.bus.now as f64 * 1000.0 / sp404_machine::clock::CPU_HZ as f64,
                 self.machine.trace_hash()
             ));
             if let Some(stop) = &self.stop {
@@ -276,14 +277,7 @@ impl Debugger {
                 Tab::Trace => {
                     let mut text = String::new();
                     for r in self.machine.history() {
-                        text.push_str(&format!(
-                            "{:>10} {}",
-                            r.n,
-                            report::line(&self.machine, &self.symbols, r.pc)
-                        ));
-                        for a in self.machine.accesses_of(r.n) {
-                            text.push_str(&format!("  {a}"));
-                        }
+                        text.push_str(&report::history_line(&self.machine, &self.symbols, r));
                         text.push('\n');
                     }
                     ui.label(RichText::new(text).monospace());

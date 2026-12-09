@@ -35,12 +35,20 @@ Starting the emulator straight into the unpacked application, standing in for th
 _Avoid_: fast boot, cold boot
 
 **Unknown access**:
-A read or write by the firmware to something the emulator does not model yet: a peripheral register, a device, or an area with nothing connected. The emulator logs every one and, by default, stops at the first.
+A read or write by the firmware to something the emulator neither models nor stands in for: a peripheral register, a device, or an area with nothing connected. The emulator logs every one and, by default, stops at the first.
 _Avoid_: bus error, unmapped access (that is only one kind)
+
+**Stand-in**:
+A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins are temporary, holding a device's place until a later step models it (the I/O ports, A/D converter, SD host and serial ports); the DSP stand-in is permanent.
+_Avoid_: stub, mock, fake
 
 **DSP stand-in**:
 The emulator's replacement for the sampler's audio DSPs: it accepts what the firmware sends them and mixes the voices dry, with every effect bypassed.
 _Avoid_: DSP emulation, fake DSP
+
+**Machine time**:
+Time as the emulated SP-404 experiences it, counted from power-on in CPU clock cycles. It depends only on what the firmware does, never on how fast the host runs, so the same inputs always give the same timing.
+_Avoid_: emulated time, real time (that is the host's clock)
 
 **Flash gate**:
 The checks a patched build must pass in the emulator before it may be installed on real hardware.

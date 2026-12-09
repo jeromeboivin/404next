@@ -1,6 +1,6 @@
 # Symbols for Roland's SP-404SX/A application 1.07 (image at 0x0C080000).
 # Names and addresses only (no code). Seeded from EXTRAfirmware's notes (firmware/docs/DEV_NOTES.md)
-# and our own reading of the start-up and flash code (E3, E4). Format: see crates/sp404-machine/src/symbols.rs.
+# and our own reading of the start-up, flash and kernel code (E3–E5). Format: see crates/sp404-machine/src/symbols.rs.
 
 # Start-up
 0C080800 reset 0x30              # reset vector: IMASK = 15, SP, hook, then crt_start
@@ -18,6 +18,21 @@
 0C0EE838 lock
 0C0EE844 unlock
 0C0EF458 timer_task              # calls the 100 ms auto-save
+0C0E5BCC irq_entry 0xD2          # interrupt prologue: bank, nesting count, kernel stack
+0C0E5C9E irq_exit 0x150          # interrupt epilogue: dispatches if a task became ready
+0C0E6210 tick_handler 0x46       # CMT0, 1 ms: reloads CMCOR0, clears CMF, counts the tick
+0C0EE40C tick_count 0x1C         # sets the flag the 1 ms task waits on
+0C0E75C8 ms_task_wait 0x22       # the 1 ms task waits for tick_count, counting idle passes
+0C0ED4AC task_delay              # the calling task sleeps r4 ms (card_wait: 30 × 100 ms)
+0C0EE768 set_flag                # event flag (id r4, pattern r5); card_wait sets 0x8000 in flag 10
+0C0F03E4 delay_loop 0x16         # busy wait: r4 × 39,500 passes, about 1 ms each on the hardware
+0C0B244C mtu2_tick 0xF8          # MTU2 TGI2A, 1 ms: reloads TGRA_2 (520 ×5, then 519), adds 24 to a clock
+0C0B2570 mtu2_start 0x74         # channel 2: Pφ/64, clear on TGRA, TGIEA, level 7
+0C0B25E4 mtu2_count              # reads TCNT_2
+
+# I²C (IIC3 channel 1)
+0C0AEDC4 iic1_write              # start, address 0x40, 16-bit register, data bytes, stop
+0C0AEFE0 iic1_init
 
 # Library
 0C0F4004 memcpy

@@ -1,18 +1,34 @@
 //! The system bus: the SH7263 address map as the SP-404SX/A wires it (`docs/hardware/memory-map.md`).
 //!
 //! Each address is SDRAM, on-chip RAM, the NOR flash, the cache address arrays, a modelled
-//! peripheral register, or **unknown**: an unmapped area, a device the emulator does not model yet
-//! (the WSP DSP) or a peripheral register whose module is not modelled. Every unknown access goes
-//! into the [`AccessLog`]. Under [`UnknownAccess::Stop`] the first one also becomes the bus
-//! [`Fault`] that stops the machine.
+//! peripheral register, a **stand-in**, or **unknown**.
+//! - Modelled peripherals: INTC, CMT, MTU2, DMAC and IIC3 with behaviour; BSC, CPG, power-down,
+//!   PFC and cache control as latches.
+//! - Stand-ins are devices a later step models, latched for now so boot can get past them: the
+//!   I/O ports (E7), the A/D converter (E7), the SD host (E6), the serial ports (E8) and the WSP
+//!   DSP (E9).
+//! - Unknown: an unmapped area, or a peripheral register no model handles.
+//!
+//! Stand-in and unknown accesses go into the [`AccessLog`]. Under [`UnknownAccess::Stop`] the first
+//! unknown one also becomes the bus [`Fault`] that stops the machine.
+//!
+//! The bus also keeps the machine's time for its devices, the next time one of them needs
+//! attention, and the interrupt request the INTC would send.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use sh2a::Bus;
 
+use crate::clock::NEVER;
+use crate::cmt::{self, Cmt};
+use crate::dmac::{self, Dmac};
 use crate::flash::{self, Flash};
+use crate::iic3::{self, Iic3};
+use crate::intc::{self, Intc, Request};
+use crate::mtu2::{self, Mtu2};
 use crate::registers::{Register, Registers};
+use crate::regs::{self, Regs};
 
 pub const SDRAM_BASE: u32 = 0x0C00_0000;
 pub const SDRAM_SIZE: usize = 16 << 20;
@@ -24,6 +40,16 @@ pub const IO_BASE: u32 = 0xFFFC_0000;
 /// Peripheral modules with no behaviour beyond holding what is written: their registers are
 /// latches. Any other module is unknown until a later step models it.
 const LATCHED_MODULES: &[&str] = &["BSC", "CPG", "Power-down", "PFC", "Cache"];
+
+/// Peripheral modules latched as stand-ins until a later step models them.
+const STAND_IN_MODULES: &[&str] = &["Port", "ADC", "SDHI", "SCIF"];
+
+/// The SD host block: offsets the TMIO register list does not name are stand-ins too.
+const SDHI_BASE: u32 = 0xFFFF_3000;
+const SDHI_OTHER: Unknown = Unknown::Device("SDHI register outside the TMIO list");
+
+/// The WSP DSP's chip select.
+const WSP: Unknown = Unknown::Device("WSP DSP on CS4");
 
 /// What an access to something unknown does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -65,7 +91,7 @@ pub enum Unknown {
     Register(&'static Register),
     /// Peripheral space where the manual lists no register.
     UnnamedIo,
-    /// A device the emulator does not model yet.
+    /// A device the emulator does not model (or only stands in for).
     Device(&'static str),
     /// An area with nothing connected (or beyond the memory fitted).
     Unmapped(&'static str),
@@ -78,7 +104,7 @@ impl fmt::Display for Unknown {
         match self {
             Unknown::Register(r) => write!(f, "{} register {}", r.module, r.name),
             Unknown::UnnamedIo => write!(f, "peripheral space with no register in the manual"),
-            Unknown::Device(d) => write!(f, "{d} (not modelled)"),
+            Unknown::Device(d) => write!(f, "{d}"),
             Unknown::Unmapped(a) => write!(f, "{a} (nothing connected)"),
             Unknown::Fetch => write!(f, "instruction fetch from a non-code area"),
         }
@@ -105,6 +131,8 @@ pub struct LogEntry {
     /// The last value written, if any.
     pub last_write: Option<u32>,
     pub sizes: u8,
+    /// A stand-in: latched, and never a fault.
+    pub stand_in: bool,
 }
 
 /// Unknown accesses by address. Ordered, so reports are deterministic.
@@ -117,6 +145,7 @@ enum Target {
     Flash(usize),
     CacheArray,
     Io,
+    StandIn(Unknown),
     Unknown(Unknown),
 }
 
@@ -130,7 +159,7 @@ fn decode(a: u32) -> Target {
                 0 => Target::Unknown(Unknown::Unmapped("CS0 beyond the flash")),
                 3 if offset < SDRAM_SIZE => Target::Sdram(offset),
                 3 => Target::Unknown(Unknown::Unmapped("CS3 beyond the SDRAM")),
-                4 => Target::Unknown(Unknown::Device("WSP DSP on CS4")),
+                4 => Target::StandIn(WSP),
                 1 => Target::Unknown(Unknown::Unmapped("CS1")),
                 2 => Target::Unknown(Unknown::Unmapped("CS2")),
                 5 => Target::Unknown(Unknown::Unmapped("CS5")),
@@ -183,6 +212,27 @@ pub struct SystemBus {
     pub pc: u32,
     /// Data accesses of the current instruction (instruction fetches excluded).
     pub accesses: Vec<Access>,
+
+    pub intc: Intc,
+    pub cmt: Cmt,
+    pub mtu2: Mtu2,
+    pub dmac: Dmac,
+    pub iic3: Iic3,
+    /// Machine time in CPU cycles ([`crate::clock`]).
+    pub now: u64,
+    /// When a device next changes state on its own.
+    pub next_event: u64,
+    /// The INTC's request, recomputed when `irq_dirty`.
+    irq: Option<Request>,
+    irq_dirty: bool,
+    requesting: Vec<u32>,
+}
+
+/// What a peripheral-space address is.
+enum Io {
+    Latch,
+    StandIn(Unknown),
+    Unknown(Unknown),
 }
 
 impl SystemBus {
@@ -197,6 +247,16 @@ impl SystemBus {
             fault: None,
             pc: 0,
             accesses: Vec::with_capacity(32),
+            intc: Intc::new(),
+            cmt: Cmt::new(),
+            mtu2: Mtu2::new(),
+            dmac: Dmac::new(),
+            iic3: Iic3::new(),
+            now: 0,
+            next_event: NEVER,
+            irq: None,
+            irq_dirty: false,
+            requesting: Vec::with_capacity(16),
         };
         for r in Registers::sh7263().iter().filter(|r| latched(r)) {
             bus.set_register(r, r.init.unwrap_or(0));
@@ -239,10 +299,15 @@ impl SystemBus {
             Target::CacheArray => {
                 self.unknown(a, size, None, Unknown::Device("cache address array"))
             }
-            Target::Io => match self.io_kind(a) {
-                None => self.latch_read(a, size),
-                Some(what) => self.unknown(a, size, None, what),
+            Target::Io => match self.device(a, size, None) {
+                Some(v) => v,
+                None => match self.io_kind(a) {
+                    Io::Latch => self.latch_read(a, size),
+                    Io::StandIn(what) => self.stand_in(a, size, None, what),
+                    Io::Unknown(what) => self.unknown(a, size, None, what),
+                },
             },
+            Target::StandIn(what) => self.stand_in(a, size, None, what),
             Target::Unknown(what) => self.unknown(a, size, None, what),
         };
         self.accesses.push(Access {
@@ -275,24 +340,115 @@ impl SystemBus {
             },
             // Writes purge or invalidate lines; caches are not modelled, so there is nothing to do.
             Target::CacheArray => {}
-            Target::Io => match self.io_kind(a) {
-                None => self.latch_write(a, size, value),
-                Some(what) => {
-                    self.unknown(a, size, Some(value), what);
+            Target::Io => {
+                if self.device(a, size, Some(value)).is_none() {
+                    match self.io_kind(a) {
+                        Io::Latch => self.latch_write(a, size, value),
+                        Io::StandIn(what) => {
+                            self.stand_in(a, size, Some(value), what);
+                        }
+                        Io::Unknown(what) => {
+                            self.unknown(a, size, Some(value), what);
+                        }
+                    }
                 }
-            },
+            }
+            Target::StandIn(what) => {
+                self.stand_in(a, size, Some(value), what);
+            }
             Target::Unknown(what) => {
                 self.unknown(a, size, Some(value), what);
             }
         }
     }
 
-    /// `None` for a latched register, else what the unknown peripheral address is.
-    fn io_kind(&self, a: u32) -> Option<Unknown> {
+    /// An access to a modelled device's register: the value read (0 for a write), or `None` if
+    /// no device model has a register at `a`.
+    fn device(&mut self, a: u32, size: u8, write: Option<u32>) -> Option<u32> {
+        fn go<R: Regs>(r: &mut R, a: u32, size: u8, write: Option<u32>, now: u64) -> Option<u32> {
+            match write {
+                None => regs::read(r, a, size, now),
+                Some(v) => regs::write(r, a, size, v, now).then_some(0),
+            }
+        }
+        let now = self.now;
+        let v = if intc::contains(a) {
+            go(&mut self.intc, a, size, write, now)
+        } else if cmt::contains(a) {
+            go(&mut self.cmt, a, size, write, now)
+        } else if mtu2::contains(a) {
+            go(&mut self.mtu2, a, size, write, now)
+        } else if dmac::contains(a) {
+            go(&mut self.dmac, a, size, write, now)
+        } else if iic3::contains(a) {
+            go(&mut self.iic3, a, size, write, now)
+        } else {
+            return None;
+        };
+        if v.is_some() {
+            if write.is_some() {
+                self.run_dma();
+            }
+            self.changed();
+        }
+        v
+    }
+
+    /// Moves data for every DMA channel that may transfer now.
+    fn run_dma(&mut self) {
+        while let Some(i) = self.dmac.ready() {
+            let (src, dst, unit) = self.dmac.transfer_unit(i);
+            let (size, n) = if unit == 16 { (4, 4) } else { (unit as u8, 1) };
+            for k in 0..n {
+                let v = self.read(src + 4 * k, size);
+                self.write(dst + 4 * k, size, v);
+            }
+        }
+    }
+
+    /// A device's state changed: its interrupt requests and next event may have too.
+    fn changed(&mut self) {
+        self.irq_dirty = true;
+        self.next_event = self.cmt.next_event().min(self.mtu2.next_event());
+    }
+
+    /// Brings the devices up to `now` (called when `now` reaches `next_event`).
+    pub fn update(&mut self) {
+        self.cmt.update(self.now);
+        self.mtu2.update(self.now);
+        self.changed();
+    }
+
+    /// A DREQ edge on DMA channel `i` (0–3).
+    pub fn dreq(&mut self, i: usize) {
+        self.dmac.dreq(i);
+        self.run_dma();
+        self.changed();
+    }
+
+    /// The interrupt the INTC sends to the CPU now, if any.
+    pub fn interrupt(&mut self) -> Option<Request> {
+        if self.irq_dirty {
+            self.irq_dirty = false;
+            let mut v = std::mem::take(&mut self.requesting);
+            v.clear();
+            self.cmt.requests(&mut v);
+            self.mtu2.requests(&mut v);
+            self.dmac.requests(&mut v);
+            self.iic3.requests(&mut v);
+            self.irq = self.intc.select(v.iter().copied());
+            self.requesting = v;
+        }
+        self.irq
+    }
+
+    fn io_kind(&self, a: u32) -> Io {
         match Registers::sh7263().find(a) {
-            Some(r) if latched(r) => None,
-            Some(r) => Some(Unknown::Register(r)),
-            None => Some(Unknown::UnnamedIo),
+            Some(r) if latched(r) => Io::Latch,
+            Some(r) if STAND_IN_MODULES.contains(&r.module) => Io::StandIn(Unknown::Register(r)),
+            Some(r) => Io::Unknown(Unknown::Register(r)),
+            None if (SDHI_BASE..SDHI_BASE + 0x100).contains(&a) => Io::StandIn(SDHI_OTHER),
+            None => Io::Unknown(Unknown::UnnamedIo),
         }
     }
 
@@ -316,27 +472,22 @@ impl SystemBus {
         }
     }
 
+    /// Logs a stand-in access and latches it; returns the value a read sees.
+    fn stand_in(&mut self, a: u32, size: u8, write: Option<u32>, what: Unknown) -> u32 {
+        self.log(a, size, write, what, true);
+        match write {
+            Some(v) => {
+                self.latch_write(a, size, v);
+                0
+            }
+            None => self.latch_read(a, size),
+        }
+    }
+
     /// Logs an unknown access; returns the value a read sees.
     fn unknown(&mut self, a: u32, size: u8, write: Option<u32>, what: Unknown) -> u32 {
         let pc = self.pc;
-        let e = self.log.entry(a).or_insert(LogEntry {
-            what,
-            reads: 0,
-            writes: 0,
-            first_pc: pc,
-            last_pc: pc,
-            last_write: None,
-            sizes: 0,
-        });
-        e.last_pc = pc;
-        e.sizes |= size;
-        match write {
-            Some(v) => {
-                e.writes += 1;
-                e.last_write = Some(v);
-            }
-            None => e.reads += 1,
-        }
+        self.log(a, size, write, what, false);
         if self.unknown == UnknownAccess::Stop && self.fault.is_none() {
             let value = write.unwrap_or(0);
             self.fault = Some(Fault {
@@ -356,6 +507,29 @@ impl SystemBus {
                 0
             }
             None => self.latch_read(a, size),
+        }
+    }
+
+    fn log(&mut self, a: u32, size: u8, write: Option<u32>, what: Unknown, stand_in: bool) {
+        let pc = self.pc;
+        let e = self.log.entry(a).or_insert(LogEntry {
+            what,
+            reads: 0,
+            writes: 0,
+            first_pc: pc,
+            last_pc: pc,
+            last_write: None,
+            sizes: 0,
+            stand_in,
+        });
+        e.last_pc = pc;
+        e.sizes |= size;
+        match write {
+            Some(v) => {
+                e.writes += 1;
+                e.last_write = Some(v);
+            }
+            None => e.reads += 1,
         }
     }
 }
@@ -424,30 +598,70 @@ mod tests {
     fn first_unknown_access_faults_and_everything_is_logged() {
         let mut bus = SystemBus::new(UnknownAccess::Stop);
         bus.pc = 0x0C0E_0000;
-        bus.write(0xFFFE_C002, 2, 0x0040); // CMT CMCSR0
+        bus.read(0x3000_000A, 2); // WSP: a stand-in
+        assert!(bus.fault.is_none());
+        bus.pc = 0x0C0E_0002;
+        bus.write(0xFFFE_7000, 1, 0x30); // SSU SSCRH_0
         bus.pc = 0x0C0E_0004;
-        bus.read(0x3000_000A, 2); // WSP
+        bus.write(0xFFFE_C002, 2, 0x0040); // CMT CMCSR0: modelled
+        bus.read(0xFFFE_7000, 1);
         let f = bus.fault.unwrap();
         assert_eq!(
             (f.pc, f.access.addr, f.access.write),
-            (0x0C0E_0000, 0xFFFE_C002, true)
+            (0x0C0E_0002, 0xFFFE_7000, true)
         );
-        assert!(matches!(f.what, Unknown::Register(r) if r.name == "CMCSR0"));
+        assert!(matches!(f.what, Unknown::Register(r) if r.module == "SSU"));
         assert_eq!(bus.log.len(), 2);
-        assert_eq!(
-            bus.log[&0x3000_000A].what,
-            Unknown::Device("WSP DSP on CS4")
-        );
+        assert!(bus.log[&0x3000_000A].stand_in);
+        assert_eq!(bus.log[&0xFFFE_7000].reads, 1);
     }
 
     #[test]
     fn latch_mode_reads_back_writes() {
         let mut bus = SystemBus::new(UnknownAccess::Latch);
-        bus.write(0xFFFE_C006, 2, 4165);
-        assert_eq!(bus.read(0xFFFE_C006, 2), 4165);
-        assert_eq!(bus.read(0xFFFE_0C14, 2), 0); // IPR16, reset value 0
+        bus.write(0xFFFE_7000, 1, 0x30);
+        assert_eq!(bus.read(0xFFFE_7000, 1), 0x30);
         assert!(bus.fault.is_none());
-        assert_eq!(bus.log[&0xFFFE_C006].writes, 1);
+        assert_eq!(bus.log[&0xFFFE_7000].writes, 1);
+    }
+
+    #[test]
+    fn timer_interrupt_through_the_intc() {
+        let mut bus = SystemBus::new(UnknownAccess::Stop);
+        bus.write(0xFFFE_C006, 2, 99); // CMCOR0
+        bus.write(0xFFFE_C002, 2, 0x40); // CMIE, Pφ/8
+        bus.write(0xFFFE_0C04, 2, 0x70); // IPR08: CMI0 at 7
+        bus.write(0xFFFE_C000, 2, 1);
+        assert_eq!(bus.next_event, 100 * 8 * crate::clock::P_DIVIDER);
+        assert_eq!(bus.interrupt(), None);
+        bus.now = bus.next_event;
+        bus.update();
+        assert_eq!(
+            bus.interrupt(),
+            Some(Request {
+                vector: 142,
+                level: 7
+            })
+        );
+        bus.write(0xFFFE_C002, 2, 0x40);
+        assert_eq!(bus.interrupt(), None);
+        assert!(bus.log.is_empty());
+    }
+
+    #[test]
+    fn auto_request_dma_copies_memory() {
+        let mut bus = SystemBus::new(UnknownAccess::Stop);
+        for i in 0..8 {
+            bus.write(0x0C00_0000 + i, 1, i + 1);
+        }
+        bus.write(0xFFFE_1000, 4, 0x0C00_0000);
+        bus.write(0xFFFE_1004, 4, 0xFFF8_0000);
+        bus.write(0xFFFE_1008, 4, 4);
+        bus.write(0xFFFE_1200, 2, 1);
+        bus.write(0xFFFE_100C, 4, 0x5409); // auto, words, increment both, DE
+        assert_eq!(bus.read(0xFFF8_0000, 4), 0x0102_0304);
+        assert_eq!(bus.read(0xFFF8_0004, 4), 0x0506_0708);
+        assert_eq!(bus.read(0xFFFE_100C, 4), 0x8_540B, "HE and TE set");
     }
 
     #[test]

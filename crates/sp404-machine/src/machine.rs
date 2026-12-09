@@ -1,5 +1,6 @@
 //! The machine: CPU and bus, direct boot, stepping and the trace.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
 
@@ -8,6 +9,8 @@ use sh2a::{Cpu, Decoder, Insn, Step, decode32};
 use sp404_image::UpdateFile;
 
 use crate::bus::{Access, Fault, SDRAM_BASE, SystemBus, UnknownAccess};
+use crate::clock::{CYCLES_PER_INSTRUCTION, NEVER};
+use crate::intc;
 use crate::registers::Registers;
 
 /// Where the application image runs.
@@ -42,7 +45,7 @@ pub enum Stop {
         vector: u32,
         pc: u32,
     },
-    /// SLEEP (at `pc`), with no interrupt source modelled to wake the CPU.
+    /// SLEEP (at `pc`), and no device event will ever wake the CPU.
     Sleep {
         pc: u32,
     },
@@ -66,7 +69,7 @@ impl fmt::Display for Stop {
             Stop::Exception { vector, .. } => {
                 write!(f, "CPU exception: {}", exception_name(*vector))
             }
-            Stop::Sleep { .. } => write!(f, "SLEEP, and no interrupt source is modelled"),
+            Stop::Sleep { .. } => write!(f, "SLEEP, and no device event can wake the CPU"),
             Stop::Breakpoint(a) => write!(f, "breakpoint at {a:#010x}"),
             Stop::Limit => write!(f, "instruction limit reached"),
         }
@@ -87,12 +90,25 @@ pub fn exception_name(v: u32) -> String {
     }
 }
 
-/// One executed instruction in the history.
+/// One step in the history: an executed instruction, or an accepted interrupt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Record {
+    /// Steps before this one (instructions, interrupts and sleep skips).
+    pub seq: u64,
     /// Instructions executed before this one.
     pub n: u64,
+    /// The instruction's address, or the interrupted address.
     pub pc: u32,
+    /// The vector, for an accepted interrupt.
+    pub interrupt: Option<u32>,
+}
+
+/// The name of an interrupt vector, for traces and reports.
+pub fn interrupt_name(vector: u32) -> String {
+    match intc::source(vector) {
+        Some(s) => format!("{} ({vector})", s.name),
+        None => format!("vector {vector}"),
+    }
 }
 
 #[derive(Debug)]
@@ -127,10 +143,14 @@ pub struct Machine {
     pub bus: SystemBus,
     /// A hash of every executed instruction's address and every data access, in order.
     hash: u64,
+    /// Steps taken (see [`Record::seq`]).
+    seq: u64,
     history: Ring<Record>,
-    /// Data accesses of recent instructions, tagged with their `n`.
+    /// Data accesses of recent steps, tagged with their `seq`.
     history_accesses: Ring<(u64, Access)>,
     trace: Option<Box<dyn Write + Send>>,
+    /// Interrupts accepted, by vector.
+    pub interrupts: BTreeMap<u32, u64>,
 }
 
 impl Machine {
@@ -139,9 +159,11 @@ impl Machine {
             cpu,
             bus,
             hash: HASH_SEED,
+            seq: 0,
             history: Ring::new(options.history),
             history_accesses: Ring::new(options.history * 8),
             trace: None,
+            interrupts: BTreeMap::new(),
         }
     }
 
@@ -186,38 +208,50 @@ impl Machine {
         self.history.iter()
     }
 
-    /// The data accesses of the instruction `n` in the history.
-    pub fn accesses_of(&self, n: u64) -> impl Iterator<Item = &Access> {
+    /// The data accesses of a step in the history.
+    pub fn accesses_of(&self, r: &Record) -> impl Iterator<Item = &Access> {
+        let seq = r.seq;
         self.history_accesses
             .iter()
-            .filter(move |(i, _)| *i == n)
+            .filter(move |(i, _)| *i == seq)
             .map(|(_, a)| a)
     }
 
-    /// Executes one instruction (a delayed branch with its slot), or returns why it can't go on.
+    /// Takes one step, or returns why the machine can't go on. A step is one of:
+    /// - accepting the interrupt the INTC sends, if the CPU's mask lets it in;
+    /// - while the CPU sleeps, moving time on to the next device event;
+    /// - executing one instruction (a delayed branch with its slot), then servicing the devices
+    ///   if their next event is due.
     pub fn step(&mut self) -> Option<Stop> {
+        self.bus.intc.bank_number = self.cpu.bn as u8;
+        if let Some(req) = self.bus.interrupt()
+            && self.cpu.accepts(req.level)
+        {
+            self.accept(req);
+            return self.bus.fault.take().map(Stop::Unknown);
+        }
+        if self.cpu.sleeping {
+            if self.bus.next_event == NEVER {
+                return Some(Stop::Sleep {
+                    pc: self.cpu.pc.wrapping_sub(2),
+                });
+            }
+            self.bus.now = self.bus.next_event;
+            self.bus.update();
+            self.hash = mix(mix(self.hash, 0xFFFF_FFFF), self.bus.now as u32);
+            self.seq += 1;
+            return None;
+        }
+
         let pc = self.cpu.pc;
         let n = self.cpu.instructions;
         self.bus.pc = pc;
         self.bus.accesses.clear();
         let result = self.cpu.step(&mut self.bus);
-
-        self.hash = mix(self.hash, pc);
-        for a in &self.bus.accesses {
-            self.hash = mix(mix(self.hash, a.addr), a.value ^ (a.write as u32) << 31);
-        }
-        self.history.push(Record { n, pc });
-        for a in &self.bus.accesses {
-            self.history_accesses.push((n, *a));
-        }
-        if self.trace.is_some() {
-            let line = self.trace_line(n, pc);
-            if let Some(out) = &mut self.trace {
-                // A failing trace writer must not change the run; drop the trace instead.
-                if writeln!(out, "{line}").is_err() {
-                    self.trace = None;
-                }
-            }
+        self.bus.now += (self.cpu.instructions - n) * CYCLES_PER_INSTRUCTION;
+        self.record(n, pc, None);
+        if self.bus.now >= self.bus.next_event {
+            self.bus.update();
         }
 
         if let Some(fault) = self.bus.fault.take() {
@@ -225,19 +259,66 @@ impl Machine {
         }
         match result {
             Step::Exception { vector, .. } if fatal(vector) => Some(Stop::Exception { vector, pc }),
-            // SLEEP leaves the PC after itself: report the SLEEP.
-            Step::Executed if self.cpu.sleeping => Some(Stop::Sleep { pc }),
-            Step::Sleeping => Some(Stop::Sleep {
-                pc: pc.wrapping_sub(2),
-            }),
             _ => None,
         }
     }
 
-    /// Runs until something stops it, at most `max` more instructions.
+    /// Interrupt exception processing for `req`.
+    fn accept(&mut self, req: intc::Request) {
+        let pc = self.cpu.pc;
+        let n = self.cpu.instructions;
+        self.bus.pc = pc;
+        self.bus.accesses.clear();
+        let banking = self.bus.intc.banking(req.level);
+        let taken = self
+            .cpu
+            .interrupt(&mut self.bus, req.vector, req.level, banking);
+        self.hash = mix(self.hash, 0x8000_0000 | taken);
+        *self.interrupts.entry(taken).or_default() += 1;
+        self.record(n, pc, Some(taken));
+    }
+
+    /// Hashes a step and adds it to the history and the trace.
+    fn record(&mut self, n: u64, pc: u32, interrupt: Option<u32>) {
+        let seq = self.seq;
+        self.seq += 1;
+        self.hash = mix(self.hash, pc);
+        for a in &self.bus.accesses {
+            self.hash = mix(mix(self.hash, a.addr), a.value ^ (a.write as u32) << 31);
+        }
+        self.history.push(Record {
+            seq,
+            n,
+            pc,
+            interrupt,
+        });
+        for a in &self.bus.accesses {
+            self.history_accesses.push((seq, *a));
+        }
+        if self.trace.is_some() {
+            let line = match interrupt {
+                None => self.trace_line(n, pc),
+                Some(v) => format!(
+                    "{n:>10} {pc:08X} interrupt {:<31} -> {:08X}",
+                    interrupt_name(v),
+                    self.cpu.pc
+                ),
+            };
+            if let Some(out) = &mut self.trace {
+                // A failing trace writer must not change the run; drop the trace instead.
+                if writeln!(out, "{line}").is_err() {
+                    self.trace = None;
+                }
+            }
+        }
+    }
+
+    /// Runs until something stops it, at most `max` more instructions (and at most `max` more
+    /// steps, so a CPU that sleeps through timer events with interrupts masked still stops).
     pub fn run(&mut self, max: u64, breakpoints: &[u32]) -> Stop {
         let end = self.cpu.instructions.saturating_add(max);
-        while self.cpu.instructions < end {
+        let steps = self.seq.saturating_add(max);
+        while self.cpu.instructions < end && self.seq < steps {
             if let Some(stop) = self.step() {
                 return stop;
             }

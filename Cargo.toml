@@ -13,3 +13,11 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# The boot tests run hundreds of millions of emulated instructions: optimise the emulator even in
+# test and debug builds.
+[profile.dev.package.sh2a]
+opt-level = 3
+
+[profile.dev.package.sp404-machine]
+opt-level = 3

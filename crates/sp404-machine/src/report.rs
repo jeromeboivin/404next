@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use crate::bus::{AccessLog, Unknown};
-use crate::machine::{Machine, Stop};
+use crate::machine::{Machine, Record, Stop, interrupt_name};
 use crate::symbols::Symbols;
 
 /// Where the run stopped, the CPU registers, the last instructions with their data accesses, and
@@ -21,27 +21,62 @@ pub fn report(m: &Machine, stop: &Stop, symbols: &Symbols) -> String {
     }
     let _ = writeln!(
         out,
-        "  after {} instructions; trace hash {:016x}",
+        "  after {} instructions, {:.3} ms of machine time; trace hash {:016x}",
         m.cpu.instructions,
+        m.bus.now as f64 * 1000.0 / crate::clock::CPU_HZ as f64,
         m.trace_hash()
     );
     let _ = writeln!(out, "  next {}", line(m, symbols, m.cpu.pc));
+
+    if !m.interrupts.is_empty() {
+        let counts: Vec<String> = m
+            .interrupts
+            .iter()
+            .map(|(&v, n)| format!("{} ×{n}", interrupt_name(v)))
+            .collect();
+        let _ = writeln!(out, "  interrupts accepted: {}", counts.join(", "));
+    }
 
     let _ = writeln!(out, "\nregisters:");
     out.push_str(&registers(m, symbols));
 
     let _ = writeln!(out, "\nlast instructions:");
     for r in m.history() {
-        let mut l = format!("  {:>10} {}", r.n, line(m, symbols, r.pc));
-        for a in m.accesses_of(r.n) {
-            let _ = write!(l, "  {a}");
-        }
-        let _ = writeln!(out, "{l}");
+        let _ = writeln!(out, "  {}", history_line(m, symbols, r));
     }
 
-    let _ = writeln!(out, "\nunknown accesses ({} addresses):", m.bus.log.len());
+    let i2c = &m.bus.iic3.log;
+    if !i2c.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nI²C transfers (last {} of the log):",
+            i2c.len().min(16)
+        );
+        for t in &i2c[i2c.len().saturating_sub(16)..] {
+            let bytes: Vec<String> = t.bytes.iter().map(|b| format!("{b:02X}")).collect();
+            let _ = writeln!(out, "  channel {}: {}", t.channel, bytes.join(" "));
+        }
+    }
+
+    let _ = writeln!(
+        out,
+        "\nstand-in and unknown accesses ({} addresses):",
+        m.bus.log.len()
+    );
     out.push_str(&access_log(&m.bus.log, symbols));
     out
+}
+
+/// One step of the history with its data accesses.
+pub fn history_line(m: &Machine, symbols: &Symbols, r: &Record) -> String {
+    let mut l = match r.interrupt {
+        None => format!("{:>10} {}", r.n, line(m, symbols, r.pc)),
+        Some(v) => format!("{:>10} {:08X}  interrupt {}", r.n, r.pc, interrupt_name(v)),
+    };
+    for a in m.accesses_of(r) {
+        let _ = write!(l, "  {a}");
+    }
+    l
 }
 
 /// `0C0E6200 <name+0x40>  mov.w r1,@r2`
@@ -92,9 +127,10 @@ pub fn access_log(log: &AccessLog, symbols: &Symbols) -> String {
         let written = e
             .last_write
             .map_or(String::new(), |v| format!(" last write {v:#x}"));
+        let kind = if e.stand_in { "stand-in " } else { "" };
         let _ = writeln!(
             out,
-            "  {addr:08X}  {what}  r{} w{}{written}  first by {:08X} {}",
+            "  {addr:08X}  {kind}{what}  r{} w{}{written}  first by {:08X} {}",
             e.reads,
             e.writes,
             e.first_pc,

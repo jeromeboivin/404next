@@ -12,9 +12,17 @@ const TAG: &[u8; 48] = b"Roland MI059APLIVER.0.00-BLD.00000 0000 00 00 00";
 /// An update file whose image has the reset vectors, `code` at 0x0C080800 and `literals` at
 /// 0x0C080900 (for `mov.l @(disp,pc)`).
 fn update_file(code: &[u16], literals: &[u32]) -> Vec<u8> {
+    image_file(code, literals, &[])
+}
+
+/// As [`update_file`], with `words` (image offset, value) stored too: vector table entries.
+fn image_file(code: &[u16], literals: &[u32], words: &[(usize, u32)]) -> Vec<u8> {
     let mut image = vec![0u8; 0x1000];
     image[0..4].copy_from_slice(&0x0C08_0800u32.to_be_bytes());
     image[4..8].copy_from_slice(&0x0D00_0000u32.to_be_bytes());
+    for &(at, w) in words {
+        image[at..at + 4].copy_from_slice(&w.to_be_bytes());
+    }
     for (i, w) in code.iter().enumerate() {
         image[0x800 + 2 * i..][..2].copy_from_slice(&w.to_be_bytes());
     }
@@ -31,12 +39,19 @@ fn mov_l(at: usize, i: usize, n: u16) -> u16 {
     0xD000 | n << 8 | disp as u16
 }
 
+/// `bra` from instruction `from` to instruction `to`.
+fn bra(from: usize, to: usize) -> u16 {
+    0xA000 | ((to as i32 - from as i32 - 2) as u16 & 0x0FFF)
+}
+
 const SLEEP: u16 = 0x001B;
+/// SSU SSCRH_0: a register of a module no step models yet.
+const SSCRH_0: u32 = 0xFFFE_7000;
 
 #[test]
 fn stops_at_the_first_unknown_peripheral_with_a_report() {
-    // r1 = CMSTR; r0 = 1; mov.w r0,@r1
-    let file = update_file(&[mov_l(0, 0, 1), 0xE001, 0x2101, SLEEP], &[0xFFFE_C000]);
+    // r1 = SSCRH_0; r0 = 1; mov.b r0,@r1
+    let file = update_file(&[mov_l(0, 0, 1), 0xE001, 0x2100, SLEEP], &[SSCRH_0]);
     let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
     let stop = m.run(100, &[]);
     let Stop::Unknown(fault) = &stop else {
@@ -44,30 +59,27 @@ fn stops_at_the_first_unknown_peripheral_with_a_report() {
     };
     assert_eq!(
         (fault.pc, fault.access.addr, fault.access.value),
-        (0x0C08_0804, 0xFFFE_C000, 1)
+        (0x0C08_0804, SSCRH_0, 1)
     );
-    assert!(matches!(fault.what, Unknown::Register(r) if r.name == "CMSTR"));
+    assert!(matches!(fault.what, Unknown::Register(r) if r.name == "SSCRH_0"));
 
     let text = report::report(&m, &stop, &Symbols::parse("0C080800 entry").unwrap());
     assert!(
         text.contains(
-            "stopped: unknown access: 16-bit write of 0x1 at 0xfffec000, CMT register CMSTR"
+            "stopped: unknown access: 8-bit write of 0x1 at 0xfffe7000, SSU register SSCRH_0"
         ),
         "{text}"
     );
     assert!(
-        text.contains("0C080804 <entry+0x4>  mov.w r0,@r1"),
+        text.contains("0C080804 <entry+0x4>  mov.b r0,@r1"),
         "{text}"
     );
-    assert!(text.contains("FFFEC000  CMT        CMSTR"), "{text}");
+    assert!(text.contains("FFFE7000  SSU        SSCRH_0"), "{text}");
 }
 
 #[test]
 fn latch_mode_logs_and_carries_on() {
-    let file = update_file(
-        &[mov_l(0, 0, 1), 0xE001, 0x2101, 0x6211, SLEEP],
-        &[0xFFFE_C000],
-    );
+    let file = update_file(&[mov_l(0, 0, 1), 0xE001, 0x2100, 0x6210, SLEEP], &[SSCRH_0]);
     let options = Options {
         unknown: UnknownAccess::Latch,
         ..Options::default()
@@ -75,13 +87,68 @@ fn latch_mode_logs_and_carries_on() {
     let mut m = Machine::direct_boot(&file, &options).unwrap();
     assert_eq!(m.run(100, &[]), Stop::Sleep { pc: 0x0C08_0808 });
     assert_eq!(m.cpu.r[2], 1); // read back the latched write
-    assert_eq!(
-        (
-            m.bus.log[&0xFFFE_C000].reads,
-            m.bus.log[&0xFFFE_C000].writes
-        ),
-        (1, 1)
-    );
+    let e = &m.bus.log[&SSCRH_0];
+    assert_eq!((e.reads, e.writes, e.stand_in), (1, 1, false));
+}
+
+/// A program that starts CMT channel 0 (100 counts of Pφ/8), unmasks it at level 7 and sleeps;
+/// its handler counts in r10 and clears CMF.
+fn timer_file() -> Vec<u8> {
+    let lit = |c: &Vec<u16>, i, n| mov_l(c.len(), i, n);
+    let mut c = vec![];
+    c.push(lit(&c, 4, 0)); // r0 = 0x0C080000
+    c.push(0x402E); // ldc r0,vbr
+    for (reg, value) in [(0, 99u16), (1, 0x40), (2, 0x70), (3, 1)] {
+        c.push(lit(&c, reg, 1)); // r1 = CMCOR0, CMCSR0, IPR08, CMSTR
+        c.push(0xE000 | value); // mov #value,r0
+        c.push(0x2101); // mov.w r0,@r1
+    }
+    c.push(0xE000); // mov #0,r0
+    c.push(0x400E); // ldc r0,sr: IMASK 0
+    let sleep = c.len();
+    c.push(SLEEP);
+    c.push(bra(c.len(), sleep));
+    c.push(0x0009);
+    // The handler, at instruction 32.
+    c.resize(32, 0x0009);
+    c.push(lit(&c, 1, 1)); // r1 = CMCSR0
+    c.push(0x6011); // mov.w @r1,r0: read CMF = 1
+    c.push(0xE040); // mov #0x40,r0
+    c.push(0x2101); // mov.w r0,@r1: clear CMF, keep CMIE
+    c.push(0x7A01); // add #1,r10
+    c.push(0x002B); // rte
+    c.push(0x0009);
+    image_file(
+        &c,
+        &[
+            0xFFFE_C006,
+            0xFFFE_C002,
+            0xFFFE_0C04,
+            0xFFFE_C000,
+            0x0C08_0000,
+        ],
+        &[(142 * 4, 0x0C08_0800 + 2 * 32)],
+    )
+}
+
+#[test]
+fn a_timer_interrupt_wakes_the_sleeping_cpu() {
+    let file = timer_file();
+    let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
+    let rte = 0x0C08_0800 + 2 * 37;
+    let started = 16;
+    for i in 1..=5u64 {
+        assert_eq!(m.run(1000, &[rte]), Stop::Breakpoint(rte));
+        assert_eq!(m.cpu.r[10], i as u32);
+        // Each tick is 100 × 8 Pφ cycles after the last; the handler is a few instructions in.
+        let tick = 100 * 8 * sp404_machine::clock::P_DIVIDER;
+        assert!((started + i * tick..started + i * tick + 10).contains(&m.bus.now));
+    }
+    assert_eq!(m.interrupts.get(&142), Some(&5));
+    assert!(m.bus.log.is_empty(), "{:?}", m.bus.log);
+    // SR comes back from the stack: unmasked again, and the CPU sleeps until the next tick.
+    m.step();
+    assert_eq!(m.cpu.sr & 0xF0, 0);
 }
 
 #[test]
@@ -207,20 +274,64 @@ fn stock() -> Option<Vec<u8>> {
     file.ok()
 }
 
+/// 1.07 addresses for the boot checks (`symbols/1.07.sym`).
+mod v107 {
+    /// In `card_wait`, after each 100 ms task delay.
+    pub const CARD_WAIT_PASS: u32 = 0x0C0F_1294;
+    /// In `card_wait`, after the 3 s wait ran out and event flag 0x8000 released the other tasks.
+    pub const TASKS_RELEASED: u32 = 0x0C0F_12BA;
+    /// The 1 ms task, each time a tick has woken it.
+    pub const TICK_TASK: u32 = 0x0C0E_75EA;
+}
+
 #[test]
-fn stock_boot_is_deterministic_and_stops_at_a_missing_peripheral() {
+fn stock_boot_is_deterministic() {
     let Some(file) = stock() else { return };
     let run = || {
         let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
-        let stop = m.run(200_000_000, &[]);
-        (stop, m.cpu.instructions, m.trace_hash())
+        let stop = m.run(40_000_000, &[]);
+        (stop, m.cpu.instructions, m.bus.now, m.trace_hash())
     };
     let first = run();
-    // Which peripheral comes first changes as later steps model them; that it is a peripheral
-    // register, and not a CPU exception, an unmapped area or the limit, must not.
-    let Stop::Unknown(fault) = &first.0 else {
-        panic!("{:?}", first.0)
-    };
-    assert!(matches!(fault.what, Unknown::Register(_)), "{:?}", fault);
+    assert_eq!(first.0, Stop::Limit);
     assert_eq!(run(), first);
+}
+
+/// E5's exit check: the RTOS tick runs, tasks switch, and the start task waits for a card for
+/// 3 s (30 task delays of 100 ms, with the 1 ms task running in between), then releases the
+/// other tasks, which start the MTU2 tick. Nothing unknown is touched on the way, only
+/// stand-ins.
+#[test]
+fn stock_boot_waits_for_a_card_then_releases_the_tasks() {
+    let Some(file) = stock() else { return };
+    let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
+    let (mut passes, mut ticks, mut ticks_between) = (0, 0, vec![]);
+    let breakpoints = [v107::CARD_WAIT_PASS, v107::TICK_TASK, v107::TASKS_RELEASED];
+    loop {
+        match m.run(1_000_000_000, &breakpoints) {
+            Stop::Breakpoint(v107::CARD_WAIT_PASS) => {
+                passes += 1;
+                ticks_between.push(std::mem::take(&mut ticks));
+            }
+            Stop::Breakpoint(v107::TICK_TASK) => ticks += 1,
+            Stop::Breakpoint(v107::TASKS_RELEASED) => break,
+            stop => panic!("{stop}\n{}", report::report(&m, &stop, &Symbols::default())),
+        }
+    }
+    assert_eq!(passes, 30);
+    // While the start task waits 100 ms, the 1 ms task runs about 100 times.
+    for &n in &ticks_between[1..] {
+        assert!((95..=105).contains(&n), "{ticks_between:?}");
+    }
+    let seconds = m.bus.now as f64 / sp404_machine::clock::CPU_HZ as f64;
+    assert!((3.0..3.3).contains(&seconds), "{seconds}");
+    assert!(m.interrupts[&142] >= 3000, "{:?}", m.interrupts);
+
+    // The released tasks start MTU2 channel 2 at about 3.2 s: a second 1 ms interrupt.
+    assert_eq!(m.run(240_000_000, &[]), Stop::Limit);
+    let mtu2_ms = m.bus.now as f64 * 1000.0 / sp404_machine::clock::CPU_HZ as f64 - 3203.0;
+    let tgi2a = m.interrupts[&157] as f64;
+    assert!((tgi2a - mtu2_ms).abs() < 5.0, "{tgi2a} in {mtu2_ms} ms");
+    let unknown: Vec<_> = m.bus.log.iter().filter(|(_, e)| !e.stand_in).collect();
+    assert!(unknown.is_empty(), "{unknown:?}");
 }

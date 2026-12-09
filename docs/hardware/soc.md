@@ -64,15 +64,19 @@ boot (E4) has to do the same.
 | WDT | WTCSR, WRCSR (0xFFFE0000) | watchdog / reset | – |
 | Power-down | STBCR2–5 (0xFFFE0018, 0xFFFE0408–0410) | module clock gating | – |
 | INTC | PINTER (0xFFFE0808); IPR05, 06, 08, 10, 12, 13, 16 | PINT pins, DMAC, CMT, MTU2, ADC, IIC3, SCIF0, SDHI priorities | – |
-| DMAC | CHCR0, CHCR1, CHCR4, CHCR5, DMAOR (0xFFFE1000) | block transfers (audio, card: see E9/E6) | yes (MSTP8) |
+| DMAC | CHCR0, CHCR1, CHCR4, CHCR5, DMAOR (0xFFFE1000) | block transfers. Channels 0 and 1 (E5): external request (DREQ, falling edge), 16-byte units, 32 per block, interrupt at the end; channel 0 reads WSP 0x30003000 into on-chip RAM 0xFFF8153C, channel 1 writes on-chip RAM 0xFFF81D3C to WSP 0x30002400. The WSP paces both (E9). | yes (MSTP8) |
 | PFC / I/O ports | ports B, C, E, F (0xFFFE3880–3A8E) | panel scan, LEDs, keys, pin functions | – |
-| MTU2 | TIER_2, TSR_2, TCNT_2, TGRA_2, TSTR (0xFFFE4000, 0xFFFE4280) | channel 2 timer | no: the bootloader enables it |
+| MTU2 | TIER_2, TSR_2, TCNT_2, TGRA_2, TSTR (0xFFFE4000, 0xFFFE4280) | channel 2: Pφ/64, cleared on TGRA, TGI2A interrupt; started about 3.2 s into boot, after the card wait (E5). The handler (0x0C0B244C) reloads TGRA with 520 five times, then 519, which averages exactly 1 ms. Each tick it adds 24 to a counter, probably a 24-ppqn sequencer clock | no: the bootloader enables it |
 | ADC | ADDRA–ADDRD, ADCSR (0xFFFE5800) | knobs CTRL 1–3 (and one more input) | yes (MSTP32) |
 | SCIF0 | SCSMR, SCBRR, SCSCR, SCFSR, SCFCR, SCFDR, SCLSR, SCEMR (0xFFFE8000) | MIDI (31.25 kbaud) | yes (MSTP47) |
-| CMT0 | CMSTR, CMCSR0, CMCNT0, CMCOR0 (0xFFFEC000) | 1 ms system tick | yes (MSTP42) |
-| IIC3 channel 1 | ICCR1, ICCR2, ICMR, ICIER, ICSR, ICDRT (0xFFFEE400) | an I²C device (likely the audio codec or an EEPROM; E9) | yes (MSTP56) |
+| CMT0 | CMSTR, CMCSR0, CMCNT0, CMCOR0 (0xFFFEC000) | 1 ms system tick, interrupt level 7. The handler (0x0C0E6210) reloads CMCOR0 on every tick: 4166 twice, then 4165, a 4,166.67-count average, which is exactly 1 ms at Pφ = 33.333 MHz. | yes (MSTP42) |
+| IIC3 channel 1 | ICCR1, ICCR2, ICMR, ICIER, ICSR, ICDRT (0xFFFEE400) | one device, 7-bit address 0x20, written with a 16-bit register address then data, by polling (no interrupts). Boot writes 10 bytes at register 0x0000; later, register 0x0005 counts down from 0xFE, like a level fade. Likely the audio codec (E9). | yes (MSTP56) |
 | SDHI | 0xFFFF3000–0xFFFF30F0 | SD card | no: the bootloader enables it |
 | Cache | address arrays 0xF0000000 (instruction), 0xF0800000 (operand) | cache purge | – |
+
+Interrupts (E5): every source the application enables runs at level 7 (IPR05, 06, 08, 10, 12, 16), and IBNR.BE = 01 puts every
+interrupt's registers in a register bank. The kernel's interrupt prologue and epilogue are at
+0x0C0E5BCC and 0x0C0E5C9E; vector table entries point to small stubs in SDRAM that call them.
 
 The scan saw no use of SSI, USB, SRC, LCDC, the CD-ROM decoder, RCAN or IEBus. A static scan misses
 registers reached through pointers kept in objects (it misses the WSP DSP the same way), so these
