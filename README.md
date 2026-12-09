@@ -43,6 +43,15 @@ sh firmware/src/tests/run_tests.sh          # firmware host tests (any C compile
 scripts/reproduce-release.sh                # needs official/ and the SH cross toolchain (GCC 13.3.0 + binutils 2.42)
 ```
 
+The CPU core's differential tests compare it with GNU objdump and the GDB SuperH simulator. They are
+skipped unless the tools are found on `PATH` or in `SH2A_TOOLS`:
+
+```sh
+scripts/build-sh-sim.sh ~/.local/sh-sim     # builds sh-elf-run (gdb 15.2)
+SH2A_TOOLS=~/.local/sh-sim/bin:<dir of sh4-linux-gnu-as> cargo test -p sh2a --test differential
+SH2A_DIFF_CASES=3000 SH2A_DIFF_SEED=1000 ...   # more random blocks; SH2A_DIFF_BISECT=<seed> narrows one down
+```
+
 ## Licence
 
 MIT (`LICENSE`). `firmware/` keeps its upstream MIT licence.

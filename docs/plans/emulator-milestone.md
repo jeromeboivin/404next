@@ -70,6 +70,12 @@ Each step ends with something runnable and a check that proves it.
 - Speed: a decoded-instruction cache from the start. Real-time audio needs roughly the real CPU's instruction rate.
 
 *Done when* the CPU runs the image's reset code from 0x0C080800 to the RTOS start with no illegal-instruction or address-error exception, and the differential suite passes.
+*Status: done.* `crates/sh2a` follows the SH-2A software manual's pseudo-code. The 1.07 reset code reaches the first task dispatch at 0x0C0F1558 after 26.5 million instructions with no exception at all, on a smoke bus whose I/O reads alternate between the last written value and its complement (`tests/image.rs`). The interpreter decodes through a table of all 65,536 first words and runs about 50 million instructions per second in a release build: below the real CPU's rate, so E9 will need a faster path (a block cache) for real-time audio.
+- The decoder agrees with GNU objdump (`-m sh2a`) on every first word, operands included.
+- Random 48-instruction blocks match the GDB 15.2 SuperH simulator (`sh-elf-run`) on registers, FPU registers and memory; 3,000 blocks pass. Built with `scripts/build-sh-sim.sh`.
+- The simulator is not the hardware. Where it departs from the manual, the random blocks avoid the case and `tests/cpu.rs` covers it from the manual: no TBR, PC-relative loads rejected in delay slots, `MOV @Rm+,Rm` incremented, signed `CLIPU`, a 10-bit MACH in `MAC.W` (SH-1), no `MAC.L` saturation with S = 1, `FMAC` rounded twice, denormals kept (the SH2A-FPU flushes them, DN = 1), host NaN encodings and host results for out-of-range `FTRC`. The comparison accepts the last three as documented deviations.
+- The simulator caught two of our bugs, now fixed to the manual: `DIV1 Rn,Rn` reads Rm after the shift, and `MOV Rm,@-Rm` stores the value before the decrement.
+- Two behaviours follow the manual's pseudo-code where it may be wrong: `MAC.L` with S = 1 keeps MACH's upper half, and `MAC.W` with S = 1 sets MACH to 1 whenever MACL's sign changes. E4's trace will show whether 1.07 ever runs MAC with SR.S set.
 
 **E4: Machine skeleton and tracing.**
 - Bus with the E2 memory map: SDRAM, on-chip RAM, NOR flash with its command set, preloaded with the compressed app at 0x20080000.
