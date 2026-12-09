@@ -1,6 +1,6 @@
 # Symbols for Roland's SP-404SX/A application 1.07 (image at 0x0C080000).
 # Names and addresses only (no code). Seeded from EXTRAfirmware's notes (firmware/docs/DEV_NOTES.md)
-# and our own reading of the start-up, flash and kernel code (E3–E5). Format: see crates/sp404-machine/src/symbols.rs.
+# and our own reading of the start-up, flash, kernel and SD code (E3–E6). Format: see crates/sp404-machine/src/symbols.rs.
 
 # Start-up
 0C080800 reset 0x30              # reset vector: IMASK = 15, SP, hook, then crt_start
@@ -12,7 +12,8 @@
 # Kernel and tasks
 0C0F1558 start_task              # first task the kernel dispatches
 0C0F127C card_wait               # waits up to 3 s for the card
-0C0F0F78 update_check
+0C0F0F78 update_check            # runs the update from /sp404sx_up.bin; FIN or E 1…E 6, then loops
+0C0F0F64 update_run
 0C0EF4AC irq_disable
 0C0EF4BC irq_enable
 0C0EE838 lock
@@ -47,6 +48,28 @@
 0C0D21AC flash_cfi_geometry      # reads the erase-region table into a geometry record
 0C0D23D0 flash_init
 0C0EFE88 flash_app_valid         # sum check of the update file at 0x20080000
+
+# SD card (SDHI at 0xFFFF3000; see docs/hardware/sd.md)
+0C0D32E8 sd_vectors_install      # SDHI3 (228) card detect, SDHI0 (229) access, two DMAC ends
+0C0D3320 sd_detect_isr 0x40      # SD_INFO1 insert/remove → SD event flag bits 6/7
+0C0D3360 sd_access_isr 0xA4      # SD_INFO1/SD_INFO2 → SD event flag bits 2, 4, 8, 16, 32
+0C0D3424 sd_error 0x60           # SD_INFO2 error bits → error code -121…-128
+0C0D3484 sd_wait_idle 0x40       # up to 100 ms for SD_INFO2.CBSY (bit 14) to clear
+0C0D34C4 sd_status_read          # CMD55 + ACMD13, 64 bytes
+0C0D3594 sd_high_speed           # CMD6 check, then switch
+0C0D373C sd_card_init            # CMD0 … CMD16: identification, CSD, bus width, block length
+0C0D3CD8 sd_card_removed
+0C0D3D30 sd_read_block           # CMD17
+0C0D3DF4 sd_read_blocks          # CMD18, automatic CMD12
+0C0D404C sd_write_blocks         # CMD25, automatic CMD12
+0C0D41B8 sd_erase                # CMD32, CMD33, CMD38
+0C0D4318 sd_host_init
+0C0D43E8 sd_task
+0C0EE6E0 flag_wait               # wait for event flag bits (r4), clears only those
+0C0D2738 fs_mount
+0C0D4F78 fs_format_mbr           # writes the MBR with the SP-404's mark at byte 32
+0C0D5CD0 fs_statfs
+0C0E26D0 fs_has_sp404_mark       # compares the MBR with the FAT library's name
 
 # Files on the card
 0C0D2940 file_open

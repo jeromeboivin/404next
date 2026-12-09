@@ -2,17 +2,20 @@
 //! DSP stand-in and the scheduler. It depends on no UI, no audio backend and no host file layout,
 //! so the flash gate can run headless.
 //!
-//! So far (milestone steps E4–E5): the memory map with SDRAM, on-chip RAM and the NOR flash,
-//! direct boot, latched configuration registers, the interrupt controller, the CMT and MTU2
-//! timers, the DMAC and a minimal I²C interface on a deterministic clock, stand-ins for devices
-//! later steps model, the access log, the instruction history, the trace and its hash, symbols
-//! and the stop report.
+//! So far (milestone steps E4–E6): the memory map with SDRAM, on-chip RAM and the NOR flash,
+//! direct boot and power cycles, latched configuration registers, the interrupt controller, the
+//! CMT and MTU2 timers, the DMAC, a minimal I²C interface, the SD host with an SD card and its
+//! FAT contents, all on a deterministic clock; stand-ins for devices later steps model, the access
+//! log, the instruction history, the trace and its hash, symbols, the stop report and the flash
+//! gate.
 
 pub mod bus;
+pub mod card;
 pub mod clock;
 pub mod cmt;
 pub mod dmac;
 pub mod flash;
+pub mod gate;
 pub mod iic3;
 pub mod intc;
 pub mod machine;
@@ -20,6 +23,8 @@ pub mod mtu2;
 pub mod registers;
 pub mod regs;
 pub mod report;
+pub mod sd;
+pub mod sdhi;
 pub mod symbols;
 
 pub use bus::{Access, AccessLog, Fault, SystemBus, Unknown, UnknownAccess};

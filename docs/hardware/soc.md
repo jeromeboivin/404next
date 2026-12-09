@@ -36,8 +36,8 @@ and no 0xE8xxxxxx peripherals: the SH7203 and the SH7263.
    hand. The SH7203 explains the same set except points 1 and 2.
 
 Renesas documents the SDHI only under NDA: section 28 of the public manual is a single page saying so.
-So the emulator (E6) will take the SDHI register behaviour from public sources: the TMIO/Renesas SDHI
-drivers in Linux and U-Boot, and the SD Physical Layer Simplified Specification. Each register the
+So the emulator (E6) takes the SDHI register behaviour from public sources: the TMIO/Renesas SDHI
+drivers in Linux and U-Boot, and the SD Physical Layer Simplified Specification (see `sd.md`). Each register the
 firmware uses will be checked against what the firmware does with it.
 
 ## Clocks
@@ -71,7 +71,7 @@ boot (E4) has to do the same.
 | SCIF0 | SCSMR, SCBRR, SCSCR, SCFSR, SCFCR, SCFDR, SCLSR, SCEMR (0xFFFE8000) | MIDI (31.25 kbaud) | yes (MSTP47) |
 | CMT0 | CMSTR, CMCSR0, CMCNT0, CMCOR0 (0xFFFEC000) | 1 ms system tick, interrupt level 7. The handler (0x0C0E6210) reloads CMCOR0 on every tick: 4166 twice, then 4165, a 4,166.67-count average, which is exactly 1 ms at Pφ = 33.333 MHz. | yes (MSTP42) |
 | IIC3 channel 1 | ICCR1, ICCR2, ICMR, ICIER, ICSR, ICDRT (0xFFFEE400) | one device, 7-bit address 0x20, written with a 16-bit register address then data, by polling (no interrupts). Boot writes 10 bytes at register 0x0000; later, register 0x0005 counts down from 0xFE, like a level fade. Likely the audio codec (E9). | yes (MSTP56) |
-| SDHI | 0xFFFF3000–0xFFFF30F0 | SD card | no: the bootloader enables it |
+| SDHI | 0xFFFF3000–0xFFFF30F0 | SD card: TMIO layout plus EXT_SWAP (0xF0); card detect on SDHI3 (228), access on SDHI0 (229), level 7; PIO through SD_BUF0, no DMA (E6, `sd.md`) | no: the bootloader enables it |
 | Cache | address arrays 0xF0000000 (instruction), 0xF0800000 (operand) | cache purge | – |
 
 Interrupts (E5): every source the application enables runs at level 7 (IPR05, 06, 08, 10, 12, 16), and IBNR.BE = 01 puts every

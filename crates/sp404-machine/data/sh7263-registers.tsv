@@ -1,6 +1,6 @@
 # SH7263 on-chip registers: address, module, name, bits, access sizes, initial value ('-': not given).
 # From Renesas R01UH0459EJ0400 Rev. 4.00, section 34.1 and each module's register table.
-# SDHI (documented by Renesas only under NDA): names and offsets of the TMIO SD host, from Linux tmio_mmc.h.
+# SDHI (documented by Renesas only under NDA): names and offsets of the TMIO SD host, from Linux tmio_mmc.h, and EXT_SWAP from U-Boot's sh_sdhi.h.
 FFFC0000	BSC	CMNCR	32	32	00001010
 FFFC0004	BSC	CS0BCR	32	32	36DB0600
 FFFC0008	BSC	CS1BCR	32	32	36DB0600
@@ -632,6 +632,7 @@ FFFF30D8	SDHI	CC_EXT_MODE	16	16	-
 FFFF30E0	SDHI	SOFT_RST	16	16	-
 FFFF30E2	SDHI	VERSION	16	16	-
 FFFF30E6	SDHI	EXT_ACC	16	16	-
+FFFF30F0	SDHI	EXT_SWAP	16	16	-
 FFFF4000	SRC	SRCID	32	16,32	00000000
 FFFF4004	SRC	SRCOD	32	16,32	00000000
 FFFF4008	SRC	SRCIDCTRL	16	16	0000

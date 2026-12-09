@@ -13,7 +13,7 @@ pub fn report(m: &Machine, stop: &Stop, symbols: &Symbols) -> String {
     let at = match stop {
         Stop::Unknown(f) => Some(f.pc),
         Stop::Exception { pc, .. } | Stop::Sleep { pc } => Some(*pc),
-        Stop::Breakpoint(_) | Stop::Limit => None,
+        Stop::Breakpoint(_) | Stop::Watchpoint { .. } | Stop::Limit => None,
     };
     let _ = writeln!(out, "stopped: {stop}");
     if let Some(pc) = at {
@@ -55,6 +55,36 @@ pub fn report(m: &Machine, stop: &Stop, symbols: &Symbols) -> String {
         for t in &i2c[i2c.len().saturating_sub(16)..] {
             let bytes: Vec<String> = t.bytes.iter().map(|b| format!("{b:02X}")).collect();
             let _ = writeln!(out, "  channel {}: {}", t.channel, bytes.join(" "));
+        }
+    }
+
+    let sd = &m.bus.sdhi;
+    if sd.card.is_some() || sd.commands > 0 {
+        let card = match &sd.card {
+            Some(c) => format!(
+                "{} MB {}",
+                c.contents.bytes() >> 20,
+                if c.high_capacity() { "SDHC" } else { "SD" }
+            ),
+            None => "none".into(),
+        };
+        let _ = writeln!(
+            out,
+            "\nSD card: {card}; {} commands, {} blocks read, {} written; last {}:",
+            sd.commands,
+            sd.blocks_read,
+            sd.blocks_written,
+            sd.log.len().min(24)
+        );
+        for c in &sd.log[sd.log.len().saturating_sub(24)..] {
+            let _ = writeln!(
+                out,
+                "  {}{:<2} {:#010x}{}",
+                if c.app { "ACMD" } else { "CMD" },
+                c.index,
+                c.arg,
+                if c.answered { "" } else { "  no answer" }
+            );
         }
     }
 

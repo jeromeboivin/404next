@@ -6,10 +6,11 @@ use std::io::Write;
 
 use sh2a::cpu::vector;
 use sh2a::{Cpu, Decoder, Insn, Step, decode32};
-use sp404_image::UpdateFile;
+use sp404_image::{TAG_LEN, UpdateFile};
 
 use crate::bus::{Access, Fault, SDRAM_BASE, SystemBus, UnknownAccess};
 use crate::clock::{CYCLES_PER_INSTRUCTION, NEVER};
+use crate::flash::{self, Flash};
 use crate::intc;
 use crate::registers::Registers;
 
@@ -50,6 +51,11 @@ pub enum Stop {
         pc: u32,
     },
     Breakpoint(u32),
+    /// A data write touched a watched address (`addr`), made by the instruction at `pc`.
+    Watchpoint {
+        addr: u32,
+        pc: u32,
+    },
     /// The instruction budget ran out.
     Limit,
 }
@@ -71,6 +77,9 @@ impl fmt::Display for Stop {
             }
             Stop::Sleep { .. } => write!(f, "SLEEP, and no device event can wake the CPU"),
             Stop::Breakpoint(a) => write!(f, "breakpoint at {a:#010x}"),
+            Stop::Watchpoint { addr, pc } => {
+                write!(f, "write to watched address {addr:#010x} by {pc:#010x}")
+            }
             Stop::Limit => write!(f, "instruction limit reached"),
         }
     }
@@ -115,6 +124,8 @@ pub fn interrupt_name(vector: u32) -> String {
 pub enum BootError {
     File(sp404_image::Error),
     TooLarge(usize),
+    /// The flash holds no update file at 0x20080000 (its length field is erased or too large).
+    NoApp,
 }
 
 impl fmt::Display for BootError {
@@ -122,11 +133,20 @@ impl fmt::Display for BootError {
         match self {
             BootError::File(e) => write!(f, "{e}"),
             BootError::TooLarge(n) => write!(f, "{n} bytes do not fit in the flash after 0x80000"),
+            BootError::NoApp => write!(f, "no update file in the flash at 0x20080000"),
         }
     }
 }
 
 impl std::error::Error for BootError {}
+
+/// The update file the flash holds at 0x20080000, if its length field is plausible: the bytes up
+/// to the end of its tag.
+pub fn app_in_flash(flash: &[u8]) -> Option<&[u8]> {
+    let app = &flash[APP_IN_FLASH..];
+    let tag_offset = u32::from_be_bytes(app[..4].try_into().unwrap()) as usize;
+    app.get(..tag_offset.checked_add(TAG_LEN)?)
+}
 
 const HASH_SEED: u64 = 0xCBF2_9CE4_8422_2325;
 
@@ -151,6 +171,8 @@ pub struct Machine {
     trace: Option<Box<dyn Write + Send>>,
     /// Interrupts accepted, by vector.
     pub interrupts: BTreeMap<u32, u64>,
+    /// Addresses whose writes stop [`Machine::run`] (watchpoints).
+    pub watch: Vec<u32>,
 }
 
 impl Machine {
@@ -164,23 +186,38 @@ impl Machine {
             history_accesses: Ring::new(options.history * 8),
             trace: None,
             interrupts: BTreeMap::new(),
+            watch: Vec::new(),
         }
     }
 
     /// Starts the application as Roland's bootloader would leave it, without the bootloader:
     /// - the update file sits in the flash at 0x20080000, as the updater writes it, and the rest
     ///   of the flash is erased (we do not have the bootloader);
-    /// - the unpacked image sits in SDRAM at 0x0C080000;
+    /// - then as [`Machine::boot`].
+    pub fn direct_boot(update_file: &[u8], options: &Options) -> Result<Machine, BootError> {
+        UpdateFile::parse(update_file).map_err(BootError::File)?;
+        if update_file.len() > flash::SIZE - APP_IN_FLASH {
+            return Err(BootError::TooLarge(update_file.len()));
+        }
+        let mut flash = Flash::erased();
+        flash.load(APP_IN_FLASH, update_file);
+        Machine::boot(flash, options)
+    }
+
+    /// Powers on with `flash`, standing in for Roland's bootloader:
+    /// - the update file at 0x20080000 is checked and its image unpacked into SDRAM at
+    ///   0x0C080000;
     /// - the module clocks the application uses without enabling them are on: MTU2 and SDHI0
     ///   (STBCR3.MSTP35 and MSTP34 cleared);
     /// - the CPU starts at the image's reset vector with its stack pointer, IMASK = 15.
-    pub fn direct_boot(update_file: &[u8], options: &Options) -> Result<Machine, BootError> {
-        let file = UpdateFile::parse(update_file).map_err(BootError::File)?;
-        if update_file.len() > crate::flash::SIZE - APP_IN_FLASH {
-            return Err(BootError::TooLarge(update_file.len()));
-        }
+    ///
+    /// What the real bootloader does with a bad update file is unknown; here it is an error.
+    pub fn boot(mut flash: Flash, options: &Options) -> Result<Machine, BootError> {
+        let file = app_in_flash(flash.contents()).ok_or(BootError::NoApp)?;
+        let file = UpdateFile::parse(file).map_err(BootError::File)?;
+        flash.power_on();
         let mut bus = SystemBus::new(options.unknown);
-        bus.flash.load(APP_IN_FLASH, update_file);
+        bus.flash = flash;
         let at = (IMAGE_BASE - SDRAM_BASE) as usize;
         bus.sdram[at..at + file.image.len()].copy_from_slice(&file.image);
         let stbcr3 = Registers::sh7263().find(0xFFFE_0408).expect("STBCR3");
@@ -191,6 +228,17 @@ impl Machine {
         cpu.pc = word(0);
         cpu.r[15] = word(4);
         Ok(Machine::new(cpu, bus, options))
+    }
+
+    /// Turns the machine off and on again: the flash and the card in the slot keep their
+    /// contents, everything else starts over.
+    pub fn power_cycle(self, options: &Options) -> Result<Machine, BootError> {
+        let card = self.bus.sdhi.card.map(|c| c.contents);
+        let mut m = Machine::boot(self.bus.flash, options)?;
+        if let Some(c) = card {
+            m.bus.sdhi.insert(c);
+        }
+        Ok(m)
     }
 
     /// Writes one line per instruction to `out` from now on: count, address, opcode, disassembly
@@ -263,6 +311,16 @@ impl Machine {
         }
     }
 
+    /// The first watched address the last step wrote to.
+    fn watched_write(&self) -> Option<u32> {
+        self.bus.accesses.iter().filter(|a| a.write).find_map(|a| {
+            self.watch
+                .iter()
+                .copied()
+                .find(|&w| (a.addr..a.addr + a.size as u32).contains(&w))
+        })
+    }
+
     /// Interrupt exception processing for `req`.
     fn accept(&mut self, req: intc::Request) {
         let pc = self.cpu.pc;
@@ -324,6 +382,14 @@ impl Machine {
             }
             if breakpoints.contains(&self.cpu.pc) {
                 return Stop::Breakpoint(self.cpu.pc);
+            }
+            if !self.watch.is_empty()
+                && let Some(addr) = self.watched_write()
+            {
+                return Stop::Watchpoint {
+                    addr,
+                    pc: self.bus.pc,
+                };
             }
         }
         Stop::Limit

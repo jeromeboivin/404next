@@ -39,7 +39,7 @@ A read or write by the firmware to something the emulator neither models nor sta
 _Avoid_: bus error, unmapped access (that is only one kind)
 
 **Stand-in**:
-A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins are temporary, holding a device's place until a later step models it (the I/O ports, A/D converter, SD host and serial ports); the DSP stand-in is permanent.
+A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins are temporary, holding a device's place until a later step models it (the I/O ports, A/D converter and serial ports); the DSP stand-in is permanent.
 _Avoid_: stub, mock, fake
 
 **DSP stand-in**:
@@ -53,6 +53,14 @@ _Avoid_: emulated time, real time (that is the host's clock)
 **Flash gate**:
 The checks a patched build must pass in the emulator before it may be installed on real hardware.
 _Avoid_: smoke test, CI
+
+**Power cycle**:
+Turning the emulated machine off and on again: the flash and the card in the slot keep their contents, everything else starts over, and the bootloader's place is taken by booting whatever update file the flash holds.
+_Avoid_: reset, reboot (the firmware has its own meanings for those)
+
+**SP-404-formatted card**:
+An SD card formatted by an SP-404 itself, which marks the card's MBR; the stock firmware installs an update file only from such a card. The emulator's cards are SP-404-formatted unless asked otherwise.
+_Avoid_: initialized card, compatible card
 
 **Patcher**:
 The tool a user runs on their own copy of Roland's update file to produce an update file containing the extensions.

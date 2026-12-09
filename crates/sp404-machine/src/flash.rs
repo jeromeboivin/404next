@@ -67,6 +67,15 @@ impl Flash {
         }
     }
 
+    /// The flash after a power cycle: same contents, back in read mode, counters cleared.
+    pub fn power_on(&mut self) {
+        let data = std::mem::take(&mut self.data);
+        *self = Flash {
+            data,
+            ..Flash::erased()
+        };
+    }
+
     /// Fills `bytes` at `offset`, as if programmed earlier (direct boot).
     pub fn load(&mut self, offset: usize, bytes: &[u8]) {
         self.data[offset..offset + bytes.len()].copy_from_slice(bytes);

@@ -41,11 +41,23 @@ Write their outputs inside `official/` (or outside the repository): an unpacked 
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin             # direct boot until the first unknown access or the limit; prints a report
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --latch     # log unknown accesses and carry on
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --until card_wait --trace official/trace.txt
+cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --until update_check   # with an empty SD card
+cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card <folder> --card-out official/card.img
 cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step)
+cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate (about 65 s)
 ```
 
-The report gives the machine time, the interrupts accepted, the I²C transfers and every access to
-a stand-in or an unknown device. `symbols/1.07.sym` names addresses in the 1.07 image (names only,
+`--card <folder>` builds a 4 GB SDHC card holding a copy of the folder (for example a copy of a real card, or
+a folder with `sp404sx_up.bin` in it), formatted as the SP-404 formats cards: 1.07 updates only from such a
+card. `--watch <addr>` stops at the first data write to an address and `--from <addr>` starts the trace,
+breakpoints and watchpoints at a point in the boot.
+
+The gate boots the build with a card without an update file (to the update check, then the Play page), then
+with Roland's file on the card (the update must flash it back), then power-cycles into the flashed firmware.
+It exits with status 0 only if every check passes (see `docs/plans/emulator-milestone.md`, E6).
+
+The report gives the machine time, the interrupts accepted, the I²C transfers, the SD commands and every
+access to a stand-in or an unknown device. `symbols/1.07.sym` names addresses in the 1.07 image (names only,
 no code). Traces contain Roland's
 code addresses and data: keep them in `official/` or outside the repository.
 

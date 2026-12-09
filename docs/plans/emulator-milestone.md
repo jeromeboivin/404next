@@ -26,7 +26,7 @@
 | ~~Exact SoC part number and CPU clock~~ | E2 | Resolved: SH7263 with SDHI; Pφ 33.33 MHz, Iφ probably 200 MHz (`docs/hardware/soc.md`) |
 | What the missing bootloader leaves set up (bus/SDRAM/clock registers, interrupt state) | E4 | Partly resolved: the app sets SR, SP and VBR itself, and runs MTU2 and SDHI0 without enabling their clocks, so direct boot clears STBCR3.MSTP35/34. BSC and FRQCR stay at their reset values, since the app never reads them. A wrong guess will show as a hang, not a crash |
 | RTOS (task/event-flag/lock API; µITRON-like) | E5 | Partly resolved: the interrupt prologue and epilogue, the tick handler, task delay and event-flag set are named in `symbols/1.07.sym`. Task creation and the rest of the API are still unnamed |
-| SD card interface: the SH7263 SDHI at 0xFFFF3000 (E2). Its register behaviour is under NDA at Renesas. | E6 | Take the behaviour from the public TMIO/Renesas SDHI drivers (Linux, U-Boot) and the SD Simplified Specification; check each register against what the firmware does with it |
+| ~~SD card interface: the SH7263 SDHI at 0xFFFF3000 (E2). Its register behaviour is under NDA at Renesas.~~ | E6 | Resolved as far as 1.07 uses it: TMIO behaviour from Linux and U-Boot, checked against 1.07's driver (`docs/hardware/sd.md`). Open: the VERSION value, real timing |
 | Flash part, size (probably 4 MB) and command set | E4/E6 | Command set resolved: AMD/Spansion 16-bit, with the geometry read through CFI. The part and its real sector layout are still unknown; the app adapts to whatever CFI reports |
 | Panel scan: which port pins drive the decoders, LEDs, 7-segment and keys; knob A/D channels | E7 | Trace the LED scan routine 0x0C0ADEF8 and the knob source 0x0C0AD538 |
 | How sample blocks reach the WSP (DMA vs CPU writes), what the WSP reports back, and who drives the audio codec (CPU SSI or the WSP itself) | E9 | Partly seen in E5: DMA channels 0 and 1 move 512-byte blocks between on-chip RAM and the WSP, paced by the WSP's DREQ; the CPU uploads programs and tables itself. One I²C device (address 0x20 on IIC3 channel 1) gets a level that fades, which suggests the codec. Trace `CWSPDrv` / `CXVDSPDrv` and the DMAC during pad playback |
@@ -109,7 +109,7 @@ Each step ends with something runnable and a check that proves it.
 - **Stand-ins.** The I/O ports (E7), the A/D converter (E7), the SD host (E6), the serial ports (E8) and the WSP DSP (E9) hold what is written, so boot can get past them. Their accesses are in the log, marked as stand-ins, and never stop a run.
 - **Result on 1.07.** The kernel first dispatches the start task after 103 ms of machine time. Its card wait runs 30 task delays of 100 ms, while the 1 ms task runs about 100 times in each. With no card, it gives up at 3.10 s, sets event flag 0x8000 and releases the other tasks (620.6 M instructions, 3,067 ticks). The run continues with MTU2 channel 2 and SCIF0 configured, and goes 10 s of machine time with no unknown access. `tests/boot.rs` checks the card wait, the task switching and determinism; it skips without `official/`.
 - **MTU2's tick.** The first MTU2 model set the compare-match flag when TCNT reached TGRA. The hardware sets it on the count that leaves TGRA, as the counter clears. 1.07's handler shortens every sixth period by writing TGRA = 519 while TCNT still read 520, so the counter missed the match and wrapped: one tick in 126 ms instead of one per ms. Matching on the count that leaves the value fixed it. Six seconds of machine time now give 5,964 CMT0 ticks and 2,797 MTU2 ticks, which is one per ms from the moment each timer starts.
-- **Card detection.** `card_ready` (0x0C0EF484) reads the card state through a stand-in, which says "no card". E6 decides where the real card-detect signal comes from.
+- **Card detection.** `card_ready` (0x0C0EF484) reads a flag in RAM that the SD task sets once a card is initialised; with the SD host still a stand-in, no card ever arrives. E6 found the real signal: the SDHI's insert interrupt.
 
 **E6: SD card and flash gate v1.**
 - Emulate the SD interface found in E6's trace, plus the SD protocol, over a FAT32 card image. Also offer "card from a directory": a builder that makes the image from a folder such as a copy of your real card.
@@ -120,6 +120,20 @@ Each step ends with something runnable and a check that proves it.
   3. then boot continues to the first page.
 
 *Done when* the stock file and EXTRAfirmware v2.30 both pass, and a deliberately broken build that faults before the update check fails the gate.
+*Status: done.* `docs/hardware/sd.md` has the details.
+- **SD host** (`sdhi.rs`): the TMIO register set, plus EXT_SWAP from U-Boot. Every command completes at once, data moves through SD_BUF0, and card detect and access interrupts go to vectors 228 and 229. SD_INFO2.CBSY reads 0 (never busy); a CBSY stuck at 1 costs 1.07 a 100 ms timeout per clock change. Where TMIO leaves a behaviour open, 1.07 decides: EXT_SWAP puts the first byte in the upper half of each 16-bit read, which is what makes the MBR and FAT parse.
+- **SD card** (`sd.rs`): the protocol states and registers (CID, CSD v1/v2, OCR, SCR, SD status, CMD6 switch). Standard capacity up to 2 GB, SDHC above.
+- **Card contents** (`card.rs`): sparse 512-byte sectors, with an MBR and FAT16/FAT32 written by the `fatfs` crate. Cards can be blank, made from a folder (`--card <dir>`) or loaded from a raw image, and can be written back out (`--card-out`).
+- **The SP-404's mark.** 1.07 runs an update only from a card formatted on an SP-404: its formatter writes the FAT library's name at byte 32 of the MBR, and 0x0C0E26D0 checks for it. Emulated cards carry the mark, unless made with `Card::formatted_on_pc`.
+- **Flash writes**: the E4 flash model already completes program and erase at once. The updater erases 9 sectors and programs 512 KB.
+- **Power cycle**: `Machine::boot` starts from whatever the flash holds, standing in for the bootloader: it decodes the update file at 0x20080000. `Machine::power_cycle` keeps the flash and the card.
+- **The gate** (`gate.rs`, `sp404-emu gate <file>`) boots the build three times from power-on, each with a fresh 4 GB card:
+  1. a card without an update file must reach the update check (0.30 s) and then the Play page (`set_page` slot 1, 2.82 s);
+  2. with the stock file on the card, boot must reach the update check, and the update must show FIN with the flash holding the stock file, which decodes to the stock image (FIN at 2.79 s);
+  3. with the file taken off the card, a power cycle must boot the flashed firmware to the Play page.
+  Any unknown access or CPU exception fails the check it happens in, and the checks that depend on it are skipped.
+- **Result**: the stock file and EXTRAfirmware v2.30 pass, in about 65 s of host time each. A build with an illegal instruction at the start task fails the first check: the report gives the exception and its address (`tests/gate.rs`, skipped without `official/`).
+- **Tools**: `run` gains `--card`, `--card-size`, `--card-out`, `--watch <addr>` (stop on a data write), and `--from <addr>` (trace, breakpoints and watchpoints start there). The report lists the SD commands. `debug` takes `--card` too.
 
 **E7: Panel.**
 - Model the key/LED matrix and 7-segment scan from E7's traces, with the three knobs on the A/D.

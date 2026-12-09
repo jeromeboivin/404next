@@ -2,11 +2,10 @@
 //!
 //! Each address is SDRAM, on-chip RAM, the NOR flash, the cache address arrays, a modelled
 //! peripheral register, a **stand-in**, or **unknown**.
-//! - Modelled peripherals: INTC, CMT, MTU2, DMAC and IIC3 with behaviour; BSC, CPG, power-down,
-//!   PFC and cache control as latches.
+//! - Modelled peripherals: INTC, CMT, MTU2, DMAC, IIC3 and the SD host with behaviour; BSC, CPG,
+//!   power-down, PFC and cache control as latches.
 //! - Stand-ins are devices a later step models, latched for now so boot can get past them: the
-//!   I/O ports (E7), the A/D converter (E7), the SD host (E6), the serial ports (E8) and the WSP
-//!   DSP (E9).
+//!   I/O ports (E7), the A/D converter (E7), the serial ports (E8) and the WSP DSP (E9).
 //! - Unknown: an unmapped area, or a peripheral register no model handles.
 //!
 //! Stand-in and unknown accesses go into the [`AccessLog`]. Under [`UnknownAccess::Stop`] the first
@@ -29,6 +28,7 @@ use crate::intc::{self, Intc, Request};
 use crate::mtu2::{self, Mtu2};
 use crate::registers::{Register, Registers};
 use crate::regs::{self, Regs};
+use crate::sdhi::{self, Sdhi};
 
 pub const SDRAM_BASE: u32 = 0x0C00_0000;
 pub const SDRAM_SIZE: usize = 16 << 20;
@@ -42,11 +42,10 @@ pub const IO_BASE: u32 = 0xFFFC_0000;
 const LATCHED_MODULES: &[&str] = &["BSC", "CPG", "Power-down", "PFC", "Cache"];
 
 /// Peripheral modules latched as stand-ins until a later step models them.
-const STAND_IN_MODULES: &[&str] = &["Port", "ADC", "SDHI", "SCIF"];
+const STAND_IN_MODULES: &[&str] = &["Port", "ADC", "SCIF"];
 
-/// The SD host block: offsets the TMIO register list does not name are stand-ins too.
-const SDHI_BASE: u32 = 0xFFFF_3000;
-const SDHI_OTHER: Unknown = Unknown::Device("SDHI register outside the TMIO list");
+/// An SD host offset the model has no register for.
+const SDHI_OTHER: Unknown = Unknown::Device("SDHI register the model does not know");
 
 /// The WSP DSP's chip select.
 const WSP: Unknown = Unknown::Device("WSP DSP on CS4");
@@ -218,6 +217,7 @@ pub struct SystemBus {
     pub mtu2: Mtu2,
     pub dmac: Dmac,
     pub iic3: Iic3,
+    pub sdhi: Sdhi,
     /// Machine time in CPU cycles ([`crate::clock`]).
     pub now: u64,
     /// When a device next changes state on its own.
@@ -252,6 +252,7 @@ impl SystemBus {
             mtu2: Mtu2::new(),
             dmac: Dmac::new(),
             iic3: Iic3::new(),
+            sdhi: Sdhi::new(),
             now: 0,
             next_event: NEVER,
             irq: None,
@@ -382,6 +383,8 @@ impl SystemBus {
             go(&mut self.dmac, a, size, write, now)
         } else if iic3::contains(a) {
             go(&mut self.iic3, a, size, write, now)
+        } else if sdhi::contains(a) {
+            go(&mut self.sdhi, a, size, write, now)
         } else {
             return None;
         };
@@ -436,6 +439,7 @@ impl SystemBus {
             self.mtu2.requests(&mut v);
             self.dmac.requests(&mut v);
             self.iic3.requests(&mut v);
+            self.sdhi.requests(&mut v);
             self.irq = self.intc.select(v.iter().copied());
             self.requesting = v;
         }
@@ -447,7 +451,7 @@ impl SystemBus {
             Some(r) if latched(r) => Io::Latch,
             Some(r) if STAND_IN_MODULES.contains(&r.module) => Io::StandIn(Unknown::Register(r)),
             Some(r) => Io::Unknown(Unknown::Register(r)),
-            None if (SDHI_BASE..SDHI_BASE + 0x100).contains(&a) => Io::StandIn(SDHI_OTHER),
+            None if sdhi::contains(a) => Io::Unknown(SDHI_OTHER),
             None => Io::Unknown(Unknown::UnnamedIo),
         }
     }

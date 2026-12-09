@@ -9,6 +9,8 @@ rust-version.workspace = true
 [dependencies]
 sh2a = { path = "../sh2a" }
 sp404-image = { path = "../sp404-image" }
+# FAT file system for the emulated SD card. No chrono: files get a fixed date, so runs stay deterministic.
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
 
 [lints]
 workspace = true

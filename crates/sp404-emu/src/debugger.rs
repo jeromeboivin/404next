@@ -2,6 +2,7 @@
 //! unknown-access log and the stop report, next to the (still inert) panel view.
 
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
+use sp404_machine::card::Card;
 use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
 
 /// Instructions per frame while running: about 10 ms of emulation.
@@ -19,6 +20,8 @@ enum Tab {
 
 pub struct Debugger {
     file: Vec<u8>,
+    /// The card put in the slot at each power-on, as it was at the start.
+    card: Option<Card>,
     name: String,
     symbols: Symbols,
     latch: bool,
@@ -39,10 +42,12 @@ impl Debugger {
         name: String,
         symbols: Symbols,
         latch: bool,
+        card: Option<Card>,
     ) -> Result<Debugger, String> {
-        let machine = boot(&file, latch)?;
+        let machine = boot(&file, latch, card.clone())?;
         Ok(Debugger {
             file,
+            card,
             name,
             symbols,
             latch,
@@ -59,7 +64,7 @@ impl Debugger {
     }
 
     fn reset(&mut self) {
-        match boot(&self.file, self.latch) {
+        match boot(&self.file, self.latch, self.card.clone()) {
             Ok(m) => {
                 self.machine = m;
                 self.stop = None;
@@ -387,7 +392,7 @@ impl eframe::App for Debugger {
     }
 }
 
-fn boot(file: &[u8], latch: bool) -> Result<Machine, String> {
+fn boot(file: &[u8], latch: bool, card: Option<Card>) -> Result<Machine, String> {
     let options = Options {
         unknown: if latch {
             UnknownAccess::Latch
@@ -396,7 +401,11 @@ fn boot(file: &[u8], latch: bool) -> Result<Machine, String> {
         },
         ..Options::default()
     };
-    Machine::direct_boot(file, &options).map_err(|e| e.to_string())
+    let mut m = Machine::direct_boot(file, &options).map_err(|e| e.to_string())?;
+    if let Some(c) = card {
+        m.bus.sdhi.insert(c);
+    }
+    Ok(m)
 }
 
 /// The SP-404SX/A front panel, drawn but not wired yet (milestone step E7): the 3-character
