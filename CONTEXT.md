@@ -34,6 +34,10 @@ _Avoid_: boot ROM, BIOS
 Starting the emulator straight into the unpacked application, standing in for the bootloader we don't have.
 _Avoid_: fast boot, cold boot
 
+**Unknown access**:
+A read or write by the firmware to something the emulator does not model yet: a peripheral register, a device, or an area with nothing connected. The emulator logs every one and, by default, stops at the first.
+_Avoid_: bus error, unmapped access (that is only one kind)
+
 **DSP stand-in**:
 The emulator's replacement for the sampler's audio DSPs: it accepts what the firmware sends them and mixes the voices dry, with every effect bypassed.
 _Avoid_: DSP emulation, fake DSP

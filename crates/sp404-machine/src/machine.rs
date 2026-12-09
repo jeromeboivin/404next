@@ -1,0 +1,342 @@
+//! The machine: CPU and bus, direct boot, stepping and the trace.
+
+use std::fmt;
+use std::io::Write;
+
+use sh2a::cpu::vector;
+use sh2a::{Cpu, Decoder, Insn, Step, decode32};
+use sp404_image::UpdateFile;
+
+use crate::bus::{Access, Fault, SDRAM_BASE, SystemBus, UnknownAccess};
+use crate::registers::Registers;
+
+/// Where the application image runs.
+pub const IMAGE_BASE: u32 = 0x0C08_0000;
+/// Where the updater writes the update file in the flash (offset from the flash base).
+pub const APP_IN_FLASH: usize = 0x8_0000;
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub unknown: UnknownAccess,
+    /// How many recent instructions to keep for reports.
+    pub history: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            unknown: UnknownAccess::Stop,
+            history: 64,
+        }
+    }
+}
+
+/// Why a run stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stop {
+    /// An access to something the emulator does not model.
+    Unknown(Fault),
+    /// A CPU exception no correct run raises (illegal instruction, address error…). `pc` is the
+    /// instruction that raised it.
+    Exception {
+        vector: u32,
+        pc: u32,
+    },
+    /// SLEEP (at `pc`), with no interrupt source modelled to wake the CPU.
+    Sleep {
+        pc: u32,
+    },
+    Breakpoint(u32),
+    /// The instruction budget ran out.
+    Limit,
+}
+
+impl fmt::Display for Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Stop::Unknown(fault) => {
+                let a = fault.access;
+                let dir = if a.write { "write of" } else { "read" };
+                write!(f, "unknown access: {}-bit {dir}", a.size * 8)?;
+                if a.write {
+                    write!(f, " {:#x}", a.value)?;
+                }
+                write!(f, " at {:#010x}, {}", a.addr, fault.what)
+            }
+            Stop::Exception { vector, .. } => {
+                write!(f, "CPU exception: {}", exception_name(*vector))
+            }
+            Stop::Sleep { .. } => write!(f, "SLEEP, and no interrupt source is modelled"),
+            Stop::Breakpoint(a) => write!(f, "breakpoint at {a:#010x}"),
+            Stop::Limit => write!(f, "instruction limit reached"),
+        }
+    }
+}
+
+pub fn exception_name(v: u32) -> String {
+    match v {
+        vector::ILLEGAL => "general illegal instruction (vector 4)".into(),
+        vector::SLOT_ILLEGAL => "slot illegal instruction (vector 6)".into(),
+        vector::ADDRESS_ERROR => "address error (vector 9)".into(),
+        vector::FPU => "FPU exception (vector 13)".into(),
+        vector::BANK_OVERFLOW => "register bank overflow (vector 15)".into(),
+        vector::BANK_UNDERFLOW => "register bank underflow (vector 16)".into(),
+        vector::DIVIDE_BY_ZERO => "integer divide by zero (vector 17)".into(),
+        vector::DIVIDE_OVERFLOW => "integer divide overflow (vector 18)".into(),
+        v => format!("vector {v}"),
+    }
+}
+
+/// One executed instruction in the history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Record {
+    /// Instructions executed before this one.
+    pub n: u64,
+    pub pc: u32,
+}
+
+#[derive(Debug)]
+pub enum BootError {
+    File(sp404_image::Error),
+    TooLarge(usize),
+}
+
+impl fmt::Display for BootError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BootError::File(e) => write!(f, "{e}"),
+            BootError::TooLarge(n) => write!(f, "{n} bytes do not fit in the flash after 0x80000"),
+        }
+    }
+}
+
+impl std::error::Error for BootError {}
+
+const HASH_SEED: u64 = 0xCBF2_9CE4_8422_2325;
+
+/// Folds one word into the trace hash (a multiply-rotate mix: fast, and stable across platforms
+/// and Rust versions, unlike `std`'s hashers).
+fn mix(h: u64, v: u32) -> u64 {
+    (h ^ v as u64)
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .rotate_left(23)
+}
+
+pub struct Machine {
+    pub cpu: Cpu,
+    pub bus: SystemBus,
+    /// A hash of every executed instruction's address and every data access, in order.
+    hash: u64,
+    history: Ring<Record>,
+    /// Data accesses of recent instructions, tagged with their `n`.
+    history_accesses: Ring<(u64, Access)>,
+    trace: Option<Box<dyn Write + Send>>,
+}
+
+impl Machine {
+    pub fn new(cpu: Cpu, bus: SystemBus, options: &Options) -> Machine {
+        Machine {
+            cpu,
+            bus,
+            hash: HASH_SEED,
+            history: Ring::new(options.history),
+            history_accesses: Ring::new(options.history * 8),
+            trace: None,
+        }
+    }
+
+    /// Starts the application as Roland's bootloader would leave it, without the bootloader:
+    /// - the update file sits in the flash at 0x20080000, as the updater writes it, and the rest
+    ///   of the flash is erased (we do not have the bootloader);
+    /// - the unpacked image sits in SDRAM at 0x0C080000;
+    /// - the module clocks the application uses without enabling them are on: MTU2 and SDHI0
+    ///   (STBCR3.MSTP35 and MSTP34 cleared);
+    /// - the CPU starts at the image's reset vector with its stack pointer, IMASK = 15.
+    pub fn direct_boot(update_file: &[u8], options: &Options) -> Result<Machine, BootError> {
+        let file = UpdateFile::parse(update_file).map_err(BootError::File)?;
+        if update_file.len() > crate::flash::SIZE - APP_IN_FLASH {
+            return Err(BootError::TooLarge(update_file.len()));
+        }
+        let mut bus = SystemBus::new(options.unknown);
+        bus.flash.load(APP_IN_FLASH, update_file);
+        let at = (IMAGE_BASE - SDRAM_BASE) as usize;
+        bus.sdram[at..at + file.image.len()].copy_from_slice(&file.image);
+        let stbcr3 = Registers::sh7263().find(0xFFFE_0408).expect("STBCR3");
+        bus.set_register(stbcr3, 0x7E & !0x30);
+
+        let mut cpu = Cpu::new();
+        let word = |i: usize| u32::from_be_bytes(file.image[i..i + 4].try_into().unwrap());
+        cpu.pc = word(0);
+        cpu.r[15] = word(4);
+        Ok(Machine::new(cpu, bus, options))
+    }
+
+    /// Writes one line per instruction to `out` from now on: count, address, opcode, disassembly
+    /// and data accesses.
+    pub fn set_trace(&mut self, out: Option<Box<dyn Write + Send>>) {
+        self.trace = out;
+    }
+
+    pub fn trace_hash(&self) -> u64 {
+        self.hash
+    }
+
+    /// Recent instructions, oldest first.
+    pub fn history(&self) -> impl Iterator<Item = &Record> {
+        self.history.iter()
+    }
+
+    /// The data accesses of the instruction `n` in the history.
+    pub fn accesses_of(&self, n: u64) -> impl Iterator<Item = &Access> {
+        self.history_accesses
+            .iter()
+            .filter(move |(i, _)| *i == n)
+            .map(|(_, a)| a)
+    }
+
+    /// Executes one instruction (a delayed branch with its slot), or returns why it can't go on.
+    pub fn step(&mut self) -> Option<Stop> {
+        let pc = self.cpu.pc;
+        let n = self.cpu.instructions;
+        self.bus.pc = pc;
+        self.bus.accesses.clear();
+        let result = self.cpu.step(&mut self.bus);
+
+        self.hash = mix(self.hash, pc);
+        for a in &self.bus.accesses {
+            self.hash = mix(mix(self.hash, a.addr), a.value ^ (a.write as u32) << 31);
+        }
+        self.history.push(Record { n, pc });
+        for a in &self.bus.accesses {
+            self.history_accesses.push((n, *a));
+        }
+        if self.trace.is_some() {
+            let line = self.trace_line(n, pc);
+            if let Some(out) = &mut self.trace {
+                // A failing trace writer must not change the run; drop the trace instead.
+                if writeln!(out, "{line}").is_err() {
+                    self.trace = None;
+                }
+            }
+        }
+
+        if let Some(fault) = self.bus.fault.take() {
+            return Some(Stop::Unknown(fault));
+        }
+        match result {
+            Step::Exception { vector, .. } if fatal(vector) => Some(Stop::Exception { vector, pc }),
+            // SLEEP leaves the PC after itself: report the SLEEP.
+            Step::Executed if self.cpu.sleeping => Some(Stop::Sleep { pc }),
+            Step::Sleeping => Some(Stop::Sleep {
+                pc: pc.wrapping_sub(2),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Runs until something stops it, at most `max` more instructions.
+    pub fn run(&mut self, max: u64, breakpoints: &[u32]) -> Stop {
+        let end = self.cpu.instructions.saturating_add(max);
+        while self.cpu.instructions < end {
+            if let Some(stop) = self.step() {
+                return stop;
+            }
+            if breakpoints.contains(&self.cpu.pc) {
+                return Stop::Breakpoint(self.cpu.pc);
+            }
+        }
+        Stop::Limit
+    }
+
+    /// The instruction at `addr`: its text with PC-relative operands resolved, and its length.
+    pub fn disassemble(&self, addr: u32) -> (String, u32) {
+        let Some(op) = self.bus.peek(addr, 2) else {
+            return ("(no memory)".into(), 2);
+        };
+        let op = op as u16;
+        match Decoder::get().first(op) {
+            Insn::Ext32 => {
+                let second = self.bus.peek(addr + 2, 2).unwrap_or(0) as u16;
+                (decode32(op, second).text_at(addr), 4)
+            }
+            insn => {
+                let mut text = insn.text_at(addr);
+                if let (Insn::MovLPc { .. }, Some(t)) = (insn, insn.pc_target(addr))
+                    && let Some(v) = self.bus.peek(t, 4)
+                {
+                    text = format!("{text:<24} ! {v:x}");
+                }
+                (text, 2)
+            }
+        }
+    }
+
+    fn trace_line(&self, n: u64, pc: u32) -> String {
+        let (text, len) = self.disassemble(pc);
+        let op = match len {
+            4 => format!("{:08X}", self.bus.peek(pc, 4).unwrap_or(0)),
+            _ => format!("{:04X}    ", self.bus.peek(pc, 2).unwrap_or(0)),
+        };
+        let mut line = format!("{n:>10} {pc:08X} {op} {text:<36}");
+        for a in &self.bus.accesses {
+            line.push(' ');
+            line.push_str(&a.to_string());
+        }
+        line.trim_end().to_string()
+    }
+}
+
+/// A fixed-size ring that overwrites its oldest entry (capacity rounded up to a power of two;
+/// capacity 0 keeps nothing).
+struct Ring<T> {
+    items: Vec<T>,
+    next: usize,
+    len: usize,
+}
+
+impl<T: Copy + Default> Ring<T> {
+    fn new(capacity: usize) -> Ring<T> {
+        let cap = if capacity == 0 {
+            0
+        } else {
+            capacity.next_power_of_two()
+        };
+        Ring {
+            items: vec![T::default(); cap],
+            next: 0,
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, v: T) {
+        let cap = self.items.len();
+        if cap == 0 {
+            return;
+        }
+        self.items[self.next & (cap - 1)] = v;
+        self.next = self.next.wrapping_add(1);
+        self.len = (self.len + 1).min(cap);
+    }
+
+    /// Oldest first.
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        let mask = self.items.len().wrapping_sub(1);
+        (self.next - self.len..self.next).map(move |i| &self.items[i & mask])
+    }
+}
+
+/// Exceptions a correct run never raises. TRAPA and interrupts are not stops.
+fn fatal(v: u32) -> bool {
+    matches!(
+        v,
+        vector::ILLEGAL
+            | vector::SLOT_ILLEGAL
+            | vector::ADDRESS_ERROR
+            | vector::FPU
+            | vector::BANK_OVERFLOW
+            | vector::BANK_UNDERFLOW
+            | vector::DIVIDE_BY_ZERO
+            | vector::DIVIDE_OVERFLOW
+    )
+}

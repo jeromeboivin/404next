@@ -1,0 +1,93 @@
+# Symbols for Roland's SP-404SX/A application 1.07 (image at 0x0C080000).
+# Names and addresses only (no code). Seeded from EXTRAfirmware's notes (firmware/docs/DEV_NOTES.md)
+# and our own reading of the start-up and flash code (E3, E4). Format: see crates/sp404-machine/src/symbols.rs.
+
+# Start-up
+0C080800 reset 0x30              # reset vector: IMASK = 15, SP, hook, then crt_start
+0C080830 cache_purge             # r3 = address-array purge address (0xF0000008, 0xF0800008)
+0C080900 crt_start
+0C0E6154 vector_install
+0C0EF038 reset_hook              # empty rts: EXTRAfirmware's relocator hook
+
+# Kernel and tasks
+0C0F1558 start_task              # first task the kernel dispatches
+0C0F127C card_wait               # waits up to 3 s for the card
+0C0F0F78 update_check
+0C0EF4AC irq_disable
+0C0EF4BC irq_enable
+0C0EE838 lock
+0C0EE844 unlock
+0C0EF458 timer_task              # calls the 100 ms auto-save
+
+# Library
+0C0F4004 memcpy
+0C0F48AC divide
+0C0EFE60 read_be16
+
+# NOR flash (CS0, 0x20000000)
+0C0D1DBC flash_reset
+0C0D1DC4 flash_cfi_read          # (base, bank, offset): 0x98 at word 0x55, read, 0xF0
+0C0D1DE4 flash_program_word
+0C0D1E04 flash_erase_sector
+0C0D21AC flash_cfi_geometry      # reads the erase-region table into a geometry record
+0C0D23D0 flash_init
+0C0EFE88 flash_app_valid         # sum check of the update file at 0x20080000
+
+# Files on the card
+0C0D2940 file_open
+0C0D2A04 file_create
+0C0D2A80 file_read
+0C0D2B30 file_write
+0C0D2B8C file_close
+0C0D2C50 file_delete
+0C0EF484 card_ready
+
+# Parameters and pads
+0C082B34 param_get               # (id, pad)
+0C082B98 param_set               # (id, value, pad, flag)
+0C089DE4 pad_info_save
+0C08A68C pad_info_load
+0C08A700 autosave                # every 100 ms
+0C0892AC pad_event               # (kind, pad, velocity)
+0C089330 note_handler
+0C093D28 pad_request
+0C093DE4 pad_release
+0C084974 play_pad                # (kind, pad, velocity)
+0C084B48 pad_stop
+
+# Sample playback
+0C08EE9C blocks_to_dsp
+0C09066C copy_mono
+0C090760 copy_stereo
+0C0914B8 fill_blocks             # source to 4096-frame L/R blocks
+0C0921FC fill_blocks_reverse
+0C0963C0 player_start
+
+# Sampler
+0C08FD70 sampler_idle
+0C08FDDC sampler_note_check
+0C0901FC sampler_query
+
+# Panel
+0C0AD538 knob_scan
+0C0ADEF8 led_scan
+0C0AE9E4 segment_glyph
+0C0BDEE0 knob_dispatch
+0C0BE884 set_page
+0C0BEA7C button_held             # (id): 1 while held
+0C0CB5D4 page_display
+0C0CBB7C ctrl_knob               # (page, ctrl, value 0-127)
+0C0CC0D8 page_refresh
+0C0CFF84 show_text               # (string, 1)
+0C0CFFF8 show_number
+0C0D0150 show_string
+0C0F112C version_digits
+
+# Tempo, MIDI
+0C0F1A34 pattern_tempo_get
+0C0F1A3C pattern_tempo_set
+0C0F2528 midi_receive
+
+# Test pages
+0C0BFDE0 test_detect
+0C0C26FC page_hard_check

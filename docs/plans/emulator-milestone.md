@@ -24,10 +24,10 @@
 | Unknown | Needed by | How we find out |
 |---|---|---|
 | ~~Exact SoC part number and CPU clock~~ | E2 | Resolved: SH7263 with SDHI; Pφ 33.33 MHz, Iφ probably 200 MHz (`docs/hardware/soc.md`) |
-| What the missing bootloader leaves set up (bus/SDRAM/clock registers, interrupt state) | E4 | Read the app's start-up code for the registers it assumes are already set; emulate a "direct boot" that sets those values |
+| What the missing bootloader leaves set up (bus/SDRAM/clock registers, interrupt state) | E4 | Partly resolved: the app sets SR, SP and VBR itself, and runs MTU2 and SDHI0 without enabling their clocks, so direct boot clears STBCR3.MSTP35/34. BSC and FRQCR stay at their reset values, since the app never reads them. A wrong guess will show as a hang, not a crash |
 | RTOS (task/event-flag/lock API; µITRON-like) | E5 | Trace task creation and event flags; name the kernel calls in our symbol file |
 | SD card interface: the SH7263 SDHI at 0xFFFF3000 (E2). Its register behaviour is under NDA at Renesas. | E6 | Take the behaviour from the public TMIO/Renesas SDHI drivers (Linux, U-Boot) and the SD Simplified Specification; check each register against what the firmware does with it |
-| Flash part, size (probably 4 MB) and command set | E4/E6 | Read the app's flash routines (around 0x0C0D23E0) |
+| Flash part, size (probably 4 MB) and command set | E4/E6 | Command set resolved: AMD/Spansion 16-bit, with the geometry read through CFI. The part and its real sector layout are still unknown; the app adapts to whatever CFI reports |
 | Panel scan: which port pins drive the decoders, LEDs, 7-segment and keys; knob A/D channels | E7 | Trace the LED scan routine 0x0C0ADEF8 and the knob source 0x0C0AD538 |
 | How sample blocks reach the WSP (DMA vs CPU writes), what the WSP reports back, and who drives the audio codec (CPU SSI or the WSP itself) | E9 | Trace `CWSPDrv` / `CXVDSPDrv` methods and the DMAC channels during pad playback |
 | MIDI port (which SCIF channel), USB | E8 | Trace the MIDI receiver 0x0C0F2528 back to its interrupt |
@@ -84,6 +84,20 @@ Each step ends with something runnable and a check that proves it.
 - The egui window opens here as a debugger: registers, disassembly, memory, trace and the unknown-access log. The panel view sits next to it, still inert.
 
 *Done when* a run is deterministic (same inputs give the same trace hash) and stops at the first missing peripheral, with a readable report.
+*Status: done.* `crates/sp404-machine` and `sp404-emu run` / `sp404-emu debug`.
+- **Bus.** SDRAM (16 MB, cached and uncached views), on-chip RAM, the cache address arrays (writes accepted, nothing cached), and the NOR flash on CS0. Configuration-only modules (BSC, CPG, power-down, PFC, cache control) are latches that start at their reset values. Everything else is an *unknown access*: other peripheral modules, the WSP DSP on CS4, empty areas. The register names come from `data/sh7263-registers.tsv`: section 34 of the SH7263 manual, plus the SDHI's TMIO names.
+- **Flash.** 16-bit, AMD command set with a CFI query: that is what the app's flash code uses (0x0C0D1DC4 and on). The real part is unknown. The model answers CFI with 4 MB in 64 uniform 64 KB sectors, which fits every flash address the app uses. Program and erase complete at once.
+- **Direct boot.** The update file goes in flash at 0x20080000, as the updater writes it, and the image goes in SDRAM. The rest of the flash is erased (no bootloader). STBCR3 starts with MTU2 and SDHI0 clocked. PC and SP come from the image's vectors.
+- **Tracing.** Every unknown access is logged with its first and last PC. The machine keeps the last 64 instructions with their data accesses, and `--trace` writes every instruction. The trace hash covers each instruction address and each data access. It is the same whether a run goes in one call or step by step (`tests/boot.rs`).
+- **Symbols.** `symbols/1.07.sym` was seeded from EXTRAfirmware's notes. An address gets a name only within that symbol's size (default 0x100 bytes), because a sparse list otherwise names the wrong function.
+- **Debugger window** (eframe 0.35): registers, disassembly with click-to-toggle breakpoints, memory, trace, the unknown-access log and the stop report, next to the inert panel view. F5 runs or pauses, F10 steps.
+- **Result on 1.07.** The stock file stops after 7,060,253 instructions, at the first peripheral access that needs behaviour: a 16-bit read of DMAC DMAOR at 0x0C0E49B8. `--latch` shows what comes next before the first task:
+  - INTC: IPR05/06/08/12/16, PINTER, IBNR;
+  - DMAC channels 0 and 1, between on-chip RAM and the WSP;
+  - port data registers B, C, E and F;
+  - WSP program and table uploads;
+  - a wait on IIC3 channel 1's ICSR at 0x0C0AEE00, which never ends on a latch. **E5 therefore also needs a minimal IIC3**, not only the modules listed below.
+- **Speed.** About 25–30 M instructions per second in a release build, with history and hash; the bare interpreter does about 40. Real time needs much more: see E9.
 
 **E5: Interrupts, timers and the RTOS.** INTC, CMT, MTU2, DMAC, CPG and WDT, as far as the firmware uses them, on a single scheduler that orders CPU time and device events deterministically.
 *Done when* the RTOS tick runs, tasks switch, and the start task reaches the card-wait loop at 0x0C0F127C.

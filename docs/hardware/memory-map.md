@@ -45,8 +45,14 @@ correct each row.
 
 ## Still open
 
-- **Flash part and geometry**: size, sector layout, command set. They come from the app's flash
-  routines (E4/E6) and are needed for the updater emulation in gate v1.
+- **Flash part and geometry**: the command set is known (E4). It is the AMD/Spansion 16-bit set:
+  unlock 0xAA at word 0x555 and 0x55 at word 0x2AA, then 0xA0 to program, 0x80/0x30 to erase a
+  sector, and 0xF0 to reset. The app reads the geometry through a CFI query (0x98 at word 0x55,
+  erase regions from word 0x2C). The part and its sector layout are not known. The emulator reports
+  4 MB in 64 uniform 64 KB sectors. The app checks the update file stored at 0x20080000 with its
+  16-bit sum (0x0C0EFE88).
 - **CS1/CS2/CS5–CS7**: the static scan found nothing; E4 logs any access.
-- **What the bootloader leaves set up**: FRQCR, the BSC/SDRAM registers, and the module-standby bits for
-  SDHI and MTU2 (the app uses both without enabling them). Read at E4 from what the app assumes.
+- **What the bootloader leaves set up**: FRQCR and the BSC/SDRAM registers are never read by the app,
+  so direct boot leaves them at their reset values. The module-standby bits for MTU2 and SDHI0
+  (STBCR3.MSTP35 and MSTP34) must be clear, because the app uses both modules without enabling them.
+  Direct boot clears them.

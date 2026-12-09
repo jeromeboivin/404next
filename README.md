@@ -35,6 +35,18 @@ cargo run -p sp404-emu -- image repack official/sp404sx_sys_v107/sp404sx_up.bin 
 
 Write their outputs inside `official/` (or outside the repository): an unpacked or repacked image is Roland's code.
 
+## Emulator
+
+```sh
+cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin             # direct boot until the first unknown access; prints a report
+cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --latch     # log unknown accesses and carry on
+cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --until start_task --trace official/trace.txt
+cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step)
+```
+
+`symbols/1.07.sym` names addresses in the 1.07 image (names only, no code). Traces contain Roland's
+code addresses and data: keep them in `official/` or outside the repository.
+
 ## Checks
 
 ```sh

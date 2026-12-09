@@ -655,6 +655,44 @@ pub enum BitOp {
 }
 
 impl Insn {
+    /// The absolute address a PC-relative operand refers to, for this instruction at `pc`: a
+    /// branch target, or the literal that a PC-relative load or `mova` addresses.
+    pub fn pc_target(&self, pc: u32) -> Option<u32> {
+        use Insn::*;
+        let pc4 = pc.wrapping_add(4);
+        match *self {
+            Bf { disp }
+            | Bfs { disp }
+            | Bt { disp }
+            | Bts { disp }
+            | Bra { disp }
+            | Bsr { disp } => Some(pc4.wrapping_add(disp as i32 as u32)),
+            MovWPc { disp, .. } => Some(pc4.wrapping_add(disp as u32)),
+            MovLPc { disp, .. } | Mova { disp } => Some((pc4 & !3).wrapping_add(disp as u32)),
+            _ => None,
+        }
+    }
+
+    /// The instruction in assembler syntax, with PC-relative operands resolved for an instruction
+    /// at `pc`, as objdump writes them: `bra 0xc080830`, `mov.l 0xc08086c,r3`.
+    pub fn text_at(&self, pc: u32) -> String {
+        use Insn::*;
+        let Some(t) = self.pc_target(pc) else {
+            return self.to_string();
+        };
+        match *self {
+            Bf { .. } => format!("bf 0x{t:x}"),
+            Bfs { .. } => format!("bf/s 0x{t:x}"),
+            Bt { .. } => format!("bt 0x{t:x}"),
+            Bts { .. } => format!("bt/s 0x{t:x}"),
+            Bra { .. } => format!("bra 0x{t:x}"),
+            Bsr { .. } => format!("bsr 0x{t:x}"),
+            MovWPc { n, .. } => format!("mov.w 0x{t:x},r{n}"),
+            MovLPc { n, .. } => format!("mov.l 0x{t:x},r{n}"),
+            _ => format!("mova 0x{t:x},r0"),
+        }
+    }
+
     /// The instruction changes the PC (illegal in a delay slot).
     pub fn modifies_pc(&self) -> bool {
         use Insn::*;
@@ -1584,6 +1622,10 @@ mod tests {
         assert_eq!(decode(0x0009), Insn::Nop);
         assert_eq!(decode(0xAFFE), Insn::Bra { disp: -4 });
         assert_eq!(decode(0x8BF4), Insn::Bf { disp: -24 });
+        assert_eq!(decode(0x8BF4).text_at(0x0C08_0000), "bf 0xc07ffec");
+        assert_eq!(decode(0xD312).text_at(0x0C08_0822), "mov.l 0xc08086c,r3");
+        assert_eq!(decode(0x9001).text_at(0x0C08_0822), "mov.w 0xc080828,r0");
+        assert_eq!(decode(0x0009).text_at(0), "nop");
         assert_eq!(decode(0xF3FD), Insn::Fschg);
         assert_eq!(decode(0x8678), Insn::Bset { bit: 0, n: 7 });
     }
