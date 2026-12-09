@@ -175,6 +175,24 @@ pub struct Machine {
     pub watch: Vec<u32>,
 }
 
+/// A copy of the whole machine, for trying something from the same state. The copy writes no
+/// trace.
+impl Clone for Machine {
+    fn clone(&self) -> Machine {
+        Machine {
+            cpu: self.cpu.clone(),
+            bus: self.bus.clone(),
+            hash: self.hash,
+            seq: self.seq,
+            history: self.history.clone(),
+            history_accesses: self.history_accesses.clone(),
+            trace: None,
+            interrupts: self.interrupts.clone(),
+            watch: self.watch.clone(),
+        }
+    }
+}
+
 impl Machine {
     pub fn new(cpu: Cpu, bus: SystemBus, options: &Options) -> Machine {
         Machine {
@@ -435,6 +453,7 @@ impl Machine {
 
 /// A fixed-size ring that overwrites its oldest entry (capacity rounded up to a power of two;
 /// capacity 0 keeps nothing).
+#[derive(Clone)]
 struct Ring<T> {
     items: Vec<T>,
     next: usize,

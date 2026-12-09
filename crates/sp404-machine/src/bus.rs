@@ -5,7 +5,7 @@
 //! - Modelled peripherals: INTC, CMT, MTU2, DMAC, IIC3 and the SD host with behaviour; BSC, CPG,
 //!   power-down, PFC and cache control as latches.
 //! - Stand-ins are devices a later step models, latched for now so boot can get past them: the
-//!   I/O ports (E7), the A/D converter (E7), the serial ports (E8) and the WSP DSP (E9).
+//!   serial ports (E8) and the WSP DSP (E9).
 //! - Unknown: an unmapped area, or a peripheral register no model handles.
 //!
 //! Stand-in and unknown accesses go into the [`AccessLog`]. Under [`UnknownAccess::Stop`] the first
@@ -19,6 +19,7 @@ use std::fmt;
 
 use sh2a::Bus;
 
+use crate::adc::{self, Adc};
 use crate::clock::NEVER;
 use crate::cmt::{self, Cmt};
 use crate::dmac::{self, Dmac};
@@ -26,6 +27,8 @@ use crate::flash::{self, Flash};
 use crate::iic3::{self, Iic3};
 use crate::intc::{self, Intc, Request};
 use crate::mtu2::{self, Mtu2};
+use crate::panel::{self, Button};
+use crate::ports::{self, Ports};
 use crate::registers::{Register, Registers};
 use crate::regs::{self, Regs};
 use crate::sdhi::{self, Sdhi};
@@ -42,7 +45,11 @@ pub const IO_BASE: u32 = 0xFFFC_0000;
 const LATCHED_MODULES: &[&str] = &["BSC", "CPG", "Power-down", "PFC", "Cache"];
 
 /// Peripheral modules latched as stand-ins until a later step models them.
-const STAND_IN_MODULES: &[&str] = &["Port", "ADC", "SCIF"];
+const STAND_IN_MODULES: &[&str] = &["SCIF"];
+
+/// The analog inputs at power-on: the knobs at their centre (CTRL 1–3 on AN2, AN1, AN0) and
+/// the supply on the AC adaptor (AN3).
+const DEFAULT_ANALOG: [u16; 8] = [512, 512, 512, 1023, 0, 0, 0, 0];
 
 /// An SD host offset the model has no register for.
 const SDHI_OTHER: Unknown = Unknown::Device("SDHI register the model does not know");
@@ -217,6 +224,8 @@ pub struct SystemBus {
     pub mtu2: Mtu2,
     pub dmac: Dmac,
     pub iic3: Iic3,
+    pub ports: Ports,
+    pub adc: Adc,
     pub sdhi: Sdhi,
     /// Machine time in CPU cycles ([`crate::clock`]).
     pub now: u64,
@@ -252,6 +261,8 @@ impl SystemBus {
             mtu2: Mtu2::new(),
             dmac: Dmac::new(),
             iic3: Iic3::new(),
+            ports: Ports::new(),
+            adc: Adc::with_inputs(DEFAULT_ANALOG),
             sdhi: Sdhi::new(),
             now: 0,
             next_event: NEVER,
@@ -385,6 +396,10 @@ impl SystemBus {
             go(&mut self.iic3, a, size, write, now)
         } else if sdhi::contains(a) {
             go(&mut self.sdhi, a, size, write, now)
+        } else if ports::contains(a) {
+            go(&mut self.ports, a, size, write, now)
+        } else if adc::contains(a) {
+            go(&mut self.adc, a, size, write, now)
         } else {
             return None;
         };
@@ -412,14 +427,33 @@ impl SystemBus {
     /// A device's state changed: its interrupt requests and next event may have too.
     fn changed(&mut self) {
         self.irq_dirty = true;
-        self.next_event = self.cmt.next_event().min(self.mtu2.next_event());
+        self.next_event = self
+            .cmt
+            .next_event()
+            .min(self.mtu2.next_event())
+            .min(self.adc.next_event());
     }
 
     /// Brings the devices up to `now` (called when `now` reaches `next_event`).
     pub fn update(&mut self) {
         self.cmt.update(self.now);
         self.mtu2.update(self.now);
+        self.adc.update(self.now);
         self.changed();
+    }
+
+    /// Presses or releases a panel button.
+    pub fn button(&mut self, b: &Button, down: bool) {
+        if down {
+            self.ports.panel.press(b);
+        } else {
+            self.ports.panel.release(b);
+        }
+    }
+
+    /// Turns knob `k` (0 = CTRL 1 … 2 = CTRL 3) to `position`, 0–1023.
+    pub fn knob(&mut self, k: usize, position: u16) {
+        self.adc.inputs[panel::KNOBS[k].1] = position.min(1023);
     }
 
     /// A DREQ edge on DMA channel `i` (0–3).
@@ -440,6 +474,7 @@ impl SystemBus {
             self.dmac.requests(&mut v);
             self.iic3.requests(&mut v);
             self.sdhi.requests(&mut v);
+            self.adc.requests(&mut v);
             self.irq = self.intc.select(v.iter().copied());
             self.requesting = v;
         }

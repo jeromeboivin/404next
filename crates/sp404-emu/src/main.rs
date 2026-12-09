@@ -1,6 +1,7 @@
 //! `sp404-emu`: runs SP-404SX/A update files. Emulator commands arrive with milestone steps E4 to E10.
 
 mod debugger;
+mod panel_view;
 
 use std::path::Path;
 use std::process::ExitCode;

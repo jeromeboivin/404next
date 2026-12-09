@@ -28,7 +28,7 @@
 | RTOS (task/event-flag/lock API; µITRON-like) | E5 | Partly resolved: the interrupt prologue and epilogue, the tick handler, task delay and event-flag set are named in `symbols/1.07.sym`. Task creation and the rest of the API are still unnamed |
 | ~~SD card interface: the SH7263 SDHI at 0xFFFF3000 (E2). Its register behaviour is under NDA at Renesas.~~ | E6 | Resolved as far as 1.07 uses it: TMIO behaviour from Linux and U-Boot, checked against 1.07's driver (`docs/hardware/sd.md`). Open: the VERSION value, real timing |
 | Flash part, size (probably 4 MB) and command set | E4/E6 | Command set resolved: AMD/Spansion 16-bit, with the geometry read through CFI. The part and its real sector layout are still unknown; the app adapts to whatever CFI reports |
-| Panel scan: which port pins drive the decoders, LEDs, 7-segment and keys; knob A/D channels | E7 | Trace the LED scan routine 0x0C0ADEF8 and the knob source 0x0C0AD538 |
+| ~~Panel scan: which port pins drive the decoders, LEDs, 7-segment and keys; knob A/D channels~~ | E7 | Resolved (`docs/hardware/panel.md`). Open: LED 67, PF bits 5, 10, 12 and 13, and the names marked provisional there |
 | How sample blocks reach the WSP (DMA vs CPU writes), what the WSP reports back, and who drives the audio codec (CPU SSI or the WSP itself) | E9 | Partly seen in E5: DMA channels 0 and 1 move 512-byte blocks between on-chip RAM and the WSP, paced by the WSP's DREQ; the CPU uploads programs and tables itself. One I²C device (address 0x20 on IIC3 channel 1) gets a level that fades, which suggests the codec. Trace `CWSPDrv` / `CXVDSPDrv` and the DMAC during pad playback |
 | MIDI port (which SCIF channel), USB | E8 | Trace the MIDI receiver 0x0C0F2528 back to its interrupt |
 
@@ -140,6 +140,16 @@ Each step ends with something runnable and a check that proves it.
 - The egui panel becomes live: 12 pads with velocity-less clicks and keyboard shortcuts, every button, three knobs, LEDs and the display. It also supports power-on key combos: MARK shows the version, CANCEL turns protection off, plus the factory-reset combo.
 
 *Done when* power-on shows `- - -` then the BPM, MARK at power-on shows `1.07` (or `2.30` for EXTRAfirmware), bank and pad presses light what they light on the hardware, and SHIFT + pad 3 with an empty IMPORT folder shows `ENP`.
+*Status: done, with three corrections to the done-when.* `docs/hardware/panel.md` has the details.
+- **Corrections.** On a fresh card the Play page stays at `---`: there is no BPM to show. The shift button is FUNC (SHIFT is the SP-404MK2's name). `ENP` and `EMP` look the same, because 1.07 draws M and N alike. The message is most likely `EMP`, which is in 1.07's strings.
+- **Keys** (`panel.rs`, `ports.rs`): the 8 × 6 matrix behind a row decoder on PE14, PE15 and PB8, read on PE8–PE13, plus one key on PB1. Ports B, C, E and F are now real port registers. The pins come from the panel, and the PR registers read the pins.
+- **LEDs and display**: the port F multiplex (three digits and three LED rows) and the two serial LED chains on PB9–PB11. Brightness is each LED's share of on-time over 48 ms, so blinking shows.
+- **A/D converter** (`adc.rs`): single, multi and scan modes, conversion time from CKS, and ADF with the ADI interrupt (vector 171). AN0–AN2 are the knobs. AN3 is the supply voltage, held at the AC adaptor's level.
+- **Button names** come from what 1.07 does with each id: the battery gauge and the format page for the banks; the PAD_INFO.BIN fields toggled by LO-FI, GATE, LOOP and REVERSE; the version and protection messages for MARK and CANCEL. `panel.md` marks the names that are still provisional: HOLD/SUB PAD, MIC, TAP TEMPO, MFX, LENGTH/QUANTIZE, RESAMPLE, and the order of FX 1–5.
+- **Cards.** 1.07 works with samples only on a card the SP-404 formatted: the MBR mark is not enough. It also wants Roland's folders and PAD_INFO.BIN/STPINFO.BIN, and shows `EJC` on any other card. `operate::format_card` has the emulated firmware format a card through the panel: bank button, bank button again, then DEL. The emulator therefore never imitates Roland's files.
+- **Debugger window**: a live panel with pads, buttons, knobs (drag; double-click centres), LEDs and the display. A click presses a button, and a right-click keeps it held, through resets too, for the power-on combinations. Keyboard: pads on Q W E R / A S D F / Z X C V, effects on 1–5, banks on 6–0.
+- **Tests**: `tests/panel.rs` covers `---` at power-on, MARK showing `1.07` and `2.30`, CANCEL showing `P.oF`, the bank LEDs, REC blinking the pads, EXT SOURCE, `EMP` from an empty IMPORT folder and `EJC` from a PC-formatted card. It is skipped without `official/` and takes about 90 s.
+- **Open**: LED 67 and PF bits 5, 10, 12 and 13; the factory test page (FUNC + TAP TEMPO at power-on); the factory-reset combination.
 
 **E8: MIDI and USB.** SCIF-based MIDI in and out, connected to a host MIDI port or a file. USB is reported as not connected. *Done when* MIDI notes play pads (as far as is visible without audio) and MIDI clock is accepted.
 

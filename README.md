@@ -47,6 +47,12 @@ cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.b
 cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate (about 65 s)
 ```
 
+The debugger window has a live panel. A click presses a pad or button. A right-click keeps a button held,
+through ⟲ Reset too: hold MARK and reset to see the version, or CANCEL to turn protection off. Drag a knob
+to turn it, and double-click it to centre it. Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5,
+banks on 6–0. Card actions such as FUNC + pad 3 need a card the SP-404 formatted. Press a bank button, then
+the same bank button again, then DEL, to have the emulated firmware format the card in the slot.
+
 `--card <folder>` builds a 4 GB SDHC card holding a copy of the folder (for example a copy of a real card, or
 a folder with `sp404sx_up.bin` in it), formatted as the SP-404 formats cards: 1.07 updates only from such a
 card. `--watch <addr>` stops at the first data write to an address and `--from <addr>` starts the trace,

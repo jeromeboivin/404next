@@ -39,7 +39,7 @@ A read or write by the firmware to something the emulator neither models nor sta
 _Avoid_: bus error, unmapped access (that is only one kind)
 
 **Stand-in**:
-A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins are temporary, holding a device's place until a later step models it (the I/O ports, A/D converter and serial ports); the DSP stand-in is permanent.
+A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins are temporary, holding a device's place until a later step models it (the serial ports); the DSP stand-in is permanent.
 _Avoid_: stub, mock, fake
 
 **DSP stand-in**:
@@ -54,12 +54,16 @@ _Avoid_: emulated time, real time (that is the host's clock)
 The checks a patched build must pass in the emulator before it may be installed on real hardware.
 _Avoid_: smoke test, CI
 
+**FUNC**:
+The SP-404SX's shift button, held with another button or a pad for its second function, such as FUNC + pad 3 for the stock import.
+_Avoid_: SHIFT (that is the SP-404MK2's name for it)
+
 **Power cycle**:
 Turning the emulated machine off and on again: the flash and the card in the slot keep their contents, everything else starts over, and the bootloader's place is taken by booting whatever update file the flash holds.
 _Avoid_: reset, reboot (the firmware has its own meanings for those)
 
 **SP-404-formatted card**:
-An SD card formatted by an SP-404 itself, which marks the card's MBR; the stock firmware installs an update file only from such a card. The emulator's cards are SP-404-formatted unless asked otherwise.
+An SD card formatted by an SP-404 itself: the format marks the card's MBR and writes Roland's folders and pad data files. The stock firmware installs an update file from any card with the mark, but works with samples only on a card that also holds the folders and files; on any other card every card action says `EJC`. The emulator's blank cards carry the mark only; a fully SP-404-formatted card comes from letting the emulated firmware format one.
 _Avoid_: initialized card, compatible card
 
 **Patcher**:
@@ -112,5 +116,5 @@ Playing a library file from the sample browser before it is loaded, without chan
 _Avoid_: audition, prelisten
 
 **Stock import**:
-Roland's built-in SHIFT + pad 3 action that moves every file in the IMPORT folder onto consecutive pads, deleting them from the folder.
+Roland's built-in FUNC + pad 3 action that moves every file in the IMPORT folder onto consecutive pads, deleting them from the folder.
 _Avoid_: import (unqualified)

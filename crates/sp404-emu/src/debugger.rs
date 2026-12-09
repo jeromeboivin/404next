@@ -1,9 +1,11 @@
 //! The debugger window: registers, disassembly with breakpoints, memory, the recent trace, the
-//! unknown-access log and the stop report, next to the (still inert) panel view.
+//! unknown-access log and the stop report, next to the live front panel ([`PanelView`]).
 
-use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, RichText, Sense};
 use sp404_machine::card::Card;
 use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
+
+use crate::panel_view::PanelView;
 
 /// Instructions per frame while running: about 10 ms of emulation.
 const SLICE: u64 = 300_000;
@@ -34,6 +36,7 @@ pub struct Debugger {
     memory_addr: u32,
     tab: Tab,
     message: String,
+    panel: PanelView,
 }
 
 impl Debugger {
@@ -60,12 +63,17 @@ impl Debugger {
             memory_addr: 0x0C08_0000,
             tab: Tab::Trace,
             message: String::new(),
+            panel: PanelView::default(),
         })
     }
 
     fn reset(&mut self) {
         match boot(&self.file, self.latch, self.card.clone()) {
-            Ok(m) => {
+            Ok(mut m) => {
+                // The knobs stay where they were; buttons held with a right-click stay held, so
+                // they are down at power-on.
+                m.bus.adc.inputs = self.machine.bus.adc.inputs;
+                self.panel.apply(&mut m);
                 self.machine = m;
                 self.stop = None;
                 self.running = false;
@@ -383,7 +391,7 @@ impl eframe::App for Debugger {
             .show(ui, |ui| self.registers(ui));
         egui::Panel::right("panel")
             .default_size(380.0)
-            .show(ui, panel_view);
+            .show(ui, |ui| self.panel.ui(ui, &mut self.machine));
         egui::Panel::bottom("tabs")
             .resizable(true)
             .default_size(300.0)
@@ -406,98 +414,4 @@ fn boot(file: &[u8], latch: bool, card: Option<Card>) -> Result<Machine, String>
         m.bus.sdhi.insert(c);
     }
     Ok(m)
-}
-
-/// The SP-404SX/A front panel, drawn but not wired yet (milestone step E7): the 3-character
-/// display, the three CTRL knobs, the function buttons and the 12 pads.
-fn panel_view(ui: &mut egui::Ui) {
-    ui.heading("Panel");
-    ui.label("Not connected yet (E7).");
-    let width = ui.available_width().min(360.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width * 1.45), Sense::hover());
-    let p = ui.painter_at(rect);
-    let s = width / 360.0;
-    let at = |x: f32, y: f32| rect.min + Vec2::new(x * s, y * s);
-    let dim = Color32::from_gray(90);
-    let text = Color32::from_gray(170);
-    p.rect_filled(rect, 8.0 * s, Color32::from_gray(28));
-
-    // Display
-    let display = egui::Rect::from_min_size(at(20.0, 20.0), Vec2::new(120.0, 48.0) * s);
-    p.rect_filled(display, 4.0 * s, Color32::from_rgb(25, 5, 5));
-    p.text(
-        display.center(),
-        Align2::CENTER_CENTER,
-        "- - -",
-        FontId::monospace(26.0 * s),
-        Color32::from_rgb(120, 30, 30),
-    );
-
-    // Knobs
-    for (i, label) in ["CTRL 1", "CTRL 2", "CTRL 3"].iter().enumerate() {
-        let c = at(185.0 + i as f32 * 60.0, 44.0);
-        p.circle(
-            c,
-            20.0 * s,
-            Color32::from_gray(50),
-            Stroke::new(1.5 * s, dim),
-        );
-        p.line_segment(
-            [c, c + Vec2::new(0.0, -16.0 * s)],
-            Stroke::new(2.0 * s, text),
-        );
-        p.text(
-            c + Vec2::new(0.0, 30.0 * s),
-            Align2::CENTER_CENTER,
-            *label,
-            FontId::proportional(10.0 * s),
-            text,
-        );
-    }
-
-    // Function buttons: two rows.
-    let rows: [&[&str]; 2] = [
-        &["FILTER", "PITCH", "DELAY", "ISOLATOR", "VINYL", "BANK"],
-        &["REC", "PATTERN", "HOLD", "SUB PAD", "DEL", "CANCEL"],
-    ];
-    for (r, row) in rows.iter().enumerate() {
-        for (i, label) in row.iter().enumerate() {
-            let b = egui::Rect::from_min_size(
-                at(20.0 + i as f32 * 55.0, 100.0 + r as f32 * 42.0),
-                Vec2::new(48.0, 26.0) * s,
-            );
-            p.rect_stroke(
-                b,
-                3.0 * s,
-                Stroke::new(1.0 * s, dim),
-                egui::StrokeKind::Inside,
-            );
-            p.text(
-                b.center(),
-                Align2::CENTER_CENTER,
-                *label,
-                FontId::proportional(9.0 * s),
-                text,
-            );
-        }
-    }
-
-    // Pads: 3 rows of 4.
-    for row in 0..3 {
-        for col in 0..4 {
-            let n = row * 4 + col + 1;
-            let pad = egui::Rect::from_min_size(
-                at(20.0 + col as f32 * 82.0, 200.0 + row as f32 * 98.0),
-                Vec2::new(74.0, 88.0) * s,
-            );
-            p.rect_filled(pad, 6.0 * s, Color32::from_gray(55));
-            p.text(
-                pad.center(),
-                Align2::CENTER_CENTER,
-                n.to_string(),
-                FontId::proportional(14.0 * s),
-                text,
-            );
-        }
-    }
 }
