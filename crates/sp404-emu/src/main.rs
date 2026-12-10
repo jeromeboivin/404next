@@ -1,5 +1,6 @@
 //! `sp404-emu`: runs SP-404SX/A update files. Emulator commands arrive with milestone steps E4 to E10.
 
+mod audio_out;
 mod debugger;
 mod midi_port;
 mod panel_view;
@@ -10,8 +11,9 @@ use std::process::ExitCode;
 use sp404_image::{UpdateFile, repack};
 use sp404_machine::card::{self, Card};
 use sp404_machine::clock::ms;
-use sp404_machine::midi;
+use sp404_machine::wav;
 use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
+use sp404_machine::{midi, wsp};
 
 /// The symbols shipped for 1.07, used unless `--symbols` replaces them.
 const SYMBOLS: &str = include_str!("../../../symbols/1.07.sym");
@@ -36,15 +38,23 @@ const USAGE: &str = "usage:
       --card-out <file>  write the card as a raw image when the run stops
       --midi <file.mid>  play a Standard MIDI File into MIDI IN
       --midi-at <ms>     machine time at which the file starts (default 3500: the Play page is up)
+      --line-in <file.wav>
+                         play a 44.1 kHz WAV file into the line input (what sampling records)
+      --line-in-at <ms>  machine time at which it starts (default 3500)
+      --audio-out <file.wav>
+                         write what the SP-404 plays as a 16-bit stereo WAV file
   sp404-emu gate <update-file> [--stock <file>]
       The flash gate: boots the build with a card without an update file (to the update check,
       then the Play page), then with Roland's file on the card (the update must flash it), then
       power-cycles into the flashed firmware. Exit status 0 only if every check passes.
       --stock <file>     Roland's 1.07 file (default: official/sp404sx_sys_v107/sp404sx_up.bin)
   sp404-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
-                 [--midi <file.mid>] [--midi-at <ms>]
+                 [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
+                 [--line-in-at <ms>] [--audio-out <file.wav>]
       Direct boot in the debugger window (registers, disassembly, breakpoints, memory, trace,
-      unknown-access log, panel, MIDI IN from a host port). F5 runs or pauses, F10 steps.
+      unknown-access log, panel, MIDI IN from a host port, audio out to the host). F5 runs or
+      pauses, F10 steps. The MIDI file and the line input start again at each reset;
+      --audio-out records from the start until the window closes.
   sp404-emu image info <update-file>
   sp404-emu image unpack <update-file> <image-out>
   sp404-emu image repack <original-update-file> <new-image> <update-file-out>
@@ -137,6 +147,9 @@ struct RunArgs {
     card_out: Option<String>,
     midi: Option<String>,
     midi_at: u64,
+    line_in: Option<String>,
+    line_in_at: u64,
+    audio_out: Option<String>,
 }
 
 fn run_args(opts: &[&str]) -> Result<RunArgs> {
@@ -153,6 +166,9 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
         card_out: None,
         midi: None,
         midi_at: 3500,
+        line_in: None,
+        line_in_at: 3500,
+        audio_out: None,
     };
     let mut it = opts.iter();
     while let Some(o) = it.next() {
@@ -182,6 +198,9 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
             "--card-out" => a.card_out = Some(value()?),
             "--midi" => a.midi = Some(value()?),
             "--midi-at" => a.midi_at = value()?.parse().map_err(|_| "bad --midi-at")?,
+            "--line-in" => a.line_in = Some(value()?),
+            "--line-in-at" => a.line_in_at = value()?.parse().map_err(|_| "bad --line-in-at")?,
+            "--audio-out" => a.audio_out = Some(value()?),
             other => return Err(format!("unknown option {other}\n\n{USAGE}").into()),
         }
     }
@@ -218,6 +237,42 @@ fn midi_file(args: &RunArgs) -> Result<Option<Vec<midi::Event>>> {
     Ok(Some(events))
 }
 
+/// The frames of `--line-in`, if given: a WAV file at the WSP's rate.
+fn line_in(args: &RunArgs) -> Result<Option<Vec<[i16; 2]>>> {
+    let Some(path) = &args.line_in else {
+        return Ok(None);
+    };
+    let sound = wav::read(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
+    if sound.rate != wsp::RATE_1_07 {
+        return Err(format!(
+            "{path}: {} Hz; the line input runs at {} Hz (resample the file first)",
+            sound.rate,
+            wsp::RATE_1_07
+        )
+        .into());
+    }
+    Ok(Some(sound.frames))
+}
+
+/// Writes `frames`, played at the WSP's rate, as a WAV file.
+fn write_audio(path: &str, frames: &[[i16; 2]]) -> Result<()> {
+    write(path, &wav::write_frames(wsp::RATE_1_07, frames))
+}
+
+/// Runs until `limit` instructions in all, or something else stops the machine, collecting what
+/// the WSP plays as it goes.
+fn run_collecting(m: &mut Machine, limit: u64, until: &[u32], audio: &mut Vec<[i16; 2]>) -> Stop {
+    loop {
+        let left = limit.saturating_sub(m.cpu.instructions);
+        let stop = m.run(left.min(50_000_000), until);
+        audio.extend(m.bus.wsp.take_output());
+        match stop {
+            Stop::Limit if m.cpu.instructions < limit => continue,
+            stop => return stop,
+        }
+    }
+}
+
 fn address(text: &str, symbols: &Symbols) -> Result<u32> {
     symbols
         .get(text)
@@ -248,6 +303,10 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
     if let Some(events) = midi_file(&args)? {
         midi::schedule(&mut m.bus, &events, ms(args.midi_at));
     }
+    if let Some(frames) = line_in(&args)? {
+        m.bus.wsp.line_in_at(ms(args.line_in_at), frames);
+    }
+    let mut audio = Vec::new();
     m.watch = args
         .watch
         .iter()
@@ -258,7 +317,7 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
     let mut stop = None;
     if let Some(from) = &args.from {
         let at = address(from, &symbols)?;
-        match m.run(args.limit, &[at]) {
+        match run_collecting(&mut m, args.limit, &[at], &mut audio) {
             Stop::Breakpoint(_) => {}
             s => stop = Some(s),
         }
@@ -270,11 +329,18 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
     }
     let stop = match stop {
         Some(s) => s,
-        None => m.run(args.limit.saturating_sub(m.cpu.instructions), &until),
+        None => run_collecting(&mut m, args.limit, &until, &mut audio),
     };
     let secs = started.elapsed().as_secs_f64();
     m.set_trace(None);
     print!("{}", report::report(&m, &stop, &symbols));
+    if let Some(out) = &args.audio_out {
+        write_audio(out, &audio)?;
+        eprintln!(
+            "{out}: {:.2} s of audio",
+            audio.len() as f64 / wsp::RATE_1_07 as f64
+        );
+    }
     if let (Some(out), Some(c)) = (&args.card_out, &m.bus.sdhi.card) {
         let mut f =
             std::io::BufWriter::new(std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?);
@@ -320,8 +386,16 @@ fn debug(path: &str, opts: &[&str]) -> Result<()> {
         Some(spec) => Some(make_card(spec, args.card_size)?),
         None => None,
     };
-    let midi_file = midi_file(&args)?.map(|e| (e, args.midi_at));
-    let app = debugger::Debugger::new(read(path)?, name, symbols, args.latch, card, midi_file)
+    let inputs = debugger::Inputs {
+        card,
+        midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
+        line_in: line_in(&args)?.map(|f| (f, args.line_in_at)),
+    };
+    let capture = args.audio_out.clone().map(|path| debugger::Capture {
+        path,
+        frames: Vec::new(),
+    });
+    let app = debugger::Debugger::new(read(path)?, name, symbols, args.latch, inputs, capture)
         .map_err(|e| format!("{path}: {e}"))?;
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1500.0, 950.0]),

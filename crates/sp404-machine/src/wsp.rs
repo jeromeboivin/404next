@@ -1,0 +1,416 @@
+//! The WSP: Roland's mixing and effects DSP on CS4 (0x10000000, used uncached at 0x30000000),
+//! with its own SDRAM and the audio converters behind it (`docs/hardware/wsp.md`).
+//!
+//! Its programs, which 1.07 uploads at power-on, are not run: this is a stand-in that does what
+//! 1.07 relies on, and mixes what it is sent with every effect bypassed.
+//! - **Frame clock.** The rate comes from register 0x7E of the first core: 44.1 kHz with 1.07's
+//!   setting 0x543F (48 and 96 kHz exist too). The clock starts when the rate is written.
+//! - **Data requests.** Each frame, the WSP asks DMA channel 0 to read 16 bytes from it, if
+//!   bit 13 of the interface word at 0x1800 is set, and channel 1 to write 16 bytes to it, if
+//!   bit 14 is.
+//! - **Blocks.** 1.07 moves 512-byte blocks: eight channels of 32 16-bit samples, one channel
+//!   after another. Into the WSP (0x2400): four stereo buses (channels 0/1, 4/5, 2/3, 6/7), each
+//!   voice on one of them. Out of the WSP (0x3000): channels 0/1 are what 1.07 records when
+//!   sampling, which here is the line input.
+//! - **Mix.** The four buses are summed and multiplied by [`OUTPUT_GAIN`], saturating at 16
+//!   bits, so a voice at level 127 comes out at about its sample's own level.
+//! - **Busy flags.** A write to register 0x1E of either core starts an operation that 1.07
+//!   waits for (until the register reads 0); it completes at once.
+//!
+//! The other registers, and the program and table uploads, stay stand-ins on the bus.
+
+use std::collections::VecDeque;
+
+use crate::clock::{CPU_HZ, NEVER};
+
+/// The frame rate 1.07 sets.
+pub const RATE_1_07: u32 = 44_100;
+/// Bytes in a block, either way.
+pub const BLOCK: usize = 512;
+/// Frames in a block.
+pub const FRAMES: usize = 32;
+/// The stand-in's gain from the buses to the output: 1.07 scales each voice by
+/// level × 128 / 2¹⁷ (127/1024 at level 127), leaving room for 12 voices.
+pub const OUTPUT_GAIN: i32 = 8;
+/// Output frames kept for the host at most (ten seconds at 44.1 kHz); older ones are dropped.
+const OUTPUT_LIMIT: usize = 441_000;
+
+// Offsets in CS4 (16-bit registers, big-endian).
+const BUSY_A: u32 = 0x001E;
+const BUSY_A_LOW: u32 = BUSY_A + 1;
+const BUSY_B: u32 = 0x021E;
+const BUSY_B_LOW: u32 = BUSY_B + 1;
+const RATE: u32 = 0x007E;
+const RATE_LOW: u32 = RATE + 1;
+const CONTROL: u32 = 0x1800;
+const CONTROL_END: u32 = 0x1818;
+const TO_WSP: u32 = 0x2400;
+const FROM_WSP: u32 = 0x3000;
+/// Data-request enables in the interface word (as a 32-bit word).
+const REQUEST_FROM: u32 = 1 << 29;
+const REQUEST_TO: u32 = 1 << 30;
+
+/// Channel pairs of the four buses in a block sent to the WSP.
+const BUSES: [usize; 4] = [0, 4, 2, 6];
+
+/// The CS4 offset of `a`, if `a` is in CS4 (cached or uncached).
+pub fn offset(a: u32) -> Option<u32> {
+    (a >> 26 & 7 == 4 && a >> 29 <= 1).then_some(a & 0x03FF_FFFF)
+}
+
+/// Whether the model handles the CS4 offset `o` (the rest is a stand-in).
+pub fn handles(o: u32) -> bool {
+    matches!(
+        o,
+        BUSY_A | BUSY_A_LOW | BUSY_B | BUSY_B_LOW | RATE | RATE_LOW
+    ) || (CONTROL..CONTROL_END).contains(&o)
+        || (TO_WSP..TO_WSP + BLOCK as u32).contains(&o)
+        || (FROM_WSP..FROM_WSP + BLOCK as u32).contains(&o)
+}
+
+/// Counts for the report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Frames the clock has made.
+    pub frames: u64,
+    /// Blocks 1.07 sent and the WSP mixed.
+    pub blocks_in: u64,
+    /// Blocks 1.07 read from the WSP.
+    pub blocks_out: u64,
+    /// Output frames with no mixed audio to give since audio started (dropouts).
+    pub underruns: u64,
+    /// Line input frames taken from the host.
+    pub line_in: u64,
+    /// Output frames dropped because the host did not take them.
+    pub dropped: u64,
+}
+
+#[derive(Clone)]
+pub struct Wsp {
+    /// Register 0x7E of the first core.
+    rate_setting: u16,
+    /// Frames per second, 0 before the rate is set.
+    pub rate: u32,
+    origin: u64,
+    /// Frames since `origin`.
+    frame: u64,
+    /// The interface words at 0x1800–0x1817.
+    control: [u32; 6],
+    to_wsp: [u8; BLOCK],
+    from_wsp: [u8; BLOCK],
+    /// Mixed frames waiting for their turn.
+    mixed: VecDeque<[i16; 2]>,
+    /// Whether a block has arrived since the clock started.
+    started: bool,
+    /// What the WSP played, for the host to take ([`Wsp::take_output`]).
+    output: VecDeque<[i16; 2]>,
+    /// Line input from the host, one frame per clock frame from `line_in_from`; silence when
+    /// empty.
+    line_in: VecDeque<[i16; 2]>,
+    line_in_from: u64,
+    /// Line input frames captured, for the next block 1.07 reads.
+    captured: VecDeque<[i16; 2]>,
+    pub stats: Stats,
+}
+
+impl Default for Wsp {
+    fn default() -> Self {
+        Wsp::new()
+    }
+}
+
+impl Wsp {
+    pub fn new() -> Wsp {
+        Wsp {
+            rate_setting: 0,
+            rate: 0,
+            origin: 0,
+            frame: 0,
+            control: [0; 6],
+            to_wsp: [0; BLOCK],
+            from_wsp: [0; BLOCK],
+            mixed: VecDeque::new(),
+            started: false,
+            output: VecDeque::new(),
+            line_in: VecDeque::new(),
+            line_in_from: 0,
+            captured: VecDeque::new(),
+            stats: Stats::default(),
+        }
+    }
+
+    /// A read of `size` bytes at CS4 offset `o`, which [`handles`] accepts.
+    pub fn read(&mut self, o: u32, size: u8) -> u32 {
+        (0..size as u32).fold(0, |v, i| v << 8 | self.read8(o + i) as u32)
+    }
+
+    fn read8(&mut self, o: u32) -> u8 {
+        match o {
+            BUSY_A | BUSY_A_LOW | BUSY_B | BUSY_B_LOW => 0,
+            RATE => (self.rate_setting >> 8) as u8,
+            RATE_LOW => self.rate_setting as u8,
+            CONTROL..CONTROL_END => {
+                let i = (o - CONTROL) as usize;
+                (self.control[i / 4] >> (8 * (3 - i % 4))) as u8
+            }
+            _ if o >= FROM_WSP => {
+                let i = (o - FROM_WSP) as usize;
+                if i == 0 {
+                    self.next_block_from_wsp();
+                }
+                self.from_wsp[i]
+            }
+            _ => self.to_wsp[(o - TO_WSP) as usize],
+        }
+    }
+
+    /// A write of `size` bytes at CS4 offset `o`, which [`handles`] accepts, at machine time
+    /// `now`.
+    pub fn write(&mut self, o: u32, size: u8, v: u32, now: u64) {
+        for i in 0..size as u32 {
+            self.write8(o + i, (v >> (8 * (size as u32 - 1 - i))) as u8, now);
+        }
+    }
+
+    fn write8(&mut self, o: u32, v: u8, now: u64) {
+        match o {
+            // The operation started here completes at once.
+            BUSY_A | BUSY_A_LOW | BUSY_B | BUSY_B_LOW => {}
+            RATE => self.rate_setting = self.rate_setting & 0x00FF | (v as u16) << 8,
+            RATE_LOW => {
+                self.rate_setting = self.rate_setting & 0xFF00 | v as u16;
+                self.set_rate(now);
+            }
+            CONTROL..CONTROL_END => {
+                let i = (o - CONTROL) as usize;
+                let shift = 8 * (3 - i % 4);
+                let w = &mut self.control[i / 4];
+                *w = *w & !(0xFF << shift) | (v as u32) << shift;
+            }
+            _ if o >= FROM_WSP => {}
+            _ => {
+                let i = (o - TO_WSP) as usize;
+                self.to_wsp[i] = v;
+                if i == BLOCK - 1 {
+                    self.mix_block();
+                }
+            }
+        }
+    }
+
+    /// Register 0x7E: bit 13 picks the 48 kHz family, and bit 5 clear doubles the rate
+    /// (1.07's 0x0C0EED9C: 0x543F for 44.1 kHz, 0x743F for 48 kHz, 0x741F for 96 kHz).
+    fn set_rate(&mut self, now: u64) {
+        let s = self.rate_setting;
+        let base = if s & 0x2000 != 0 { 48_000 } else { 44_100 };
+        let rate = if s & 0x0020 != 0 { base } else { 2 * base };
+        if rate != self.rate {
+            self.rate = rate;
+            self.origin = now;
+            self.frame = 0;
+        }
+    }
+
+    /// When the next frame starts.
+    pub fn next_event(&self) -> u64 {
+        if self.rate == 0 {
+            NEVER
+        } else {
+            self.frame_time(self.frame + 1)
+        }
+    }
+
+    fn frame_time(&self, frame: u64) -> u64 {
+        self.origin + frame * CPU_HZ / self.rate as u64
+    }
+
+    /// Makes the next frame if it is due at `now`: plays one mixed frame, captures one line
+    /// input frame, and returns the DMA channels it requests data from (bit 0: channel 0,
+    /// reading from the WSP; bit 1: channel 1, writing to it).
+    pub fn tick(&mut self, now: u64) -> Option<u8> {
+        if self.rate == 0 || self.frame_time(self.frame + 1) > now {
+            return None;
+        }
+        self.frame += 1;
+        self.stats.frames += 1;
+        let out = match self.mixed.pop_front() {
+            Some(f) => f,
+            None => {
+                if self.started {
+                    self.stats.underruns += 1;
+                }
+                [0, 0]
+            }
+        };
+        if self.output.len() == OUTPUT_LIMIT {
+            self.output.pop_front();
+            self.stats.dropped += 1;
+        }
+        self.output.push_back(out);
+        let input = if self.frame_time(self.frame) >= self.line_in_from {
+            self.line_in.pop_front()
+        } else {
+            None
+        };
+        self.stats.line_in += input.is_some() as u64;
+        self.captured.push_back(input.unwrap_or([0, 0]));
+        if self.captured.len() > 2 * FRAMES {
+            self.captured.pop_front();
+        }
+        let c = self.control[0];
+        Some((c & REQUEST_FROM != 0) as u8 | ((c & REQUEST_TO != 0) as u8) << 1)
+    }
+
+    /// A whole block has arrived: mixes its buses into frames.
+    fn mix_block(&mut self) {
+        self.stats.blocks_in += 1;
+        self.started = true;
+        let sample = |c: usize, f: usize| {
+            let i = 2 * (c * FRAMES + f);
+            i16::from_be_bytes([self.to_wsp[i], self.to_wsp[i + 1]]) as i32
+        };
+        for f in 0..FRAMES {
+            let side = |s: usize| {
+                let sum: i32 = BUSES.iter().map(|&c| sample(c + s, f)).sum();
+                (sum * OUTPUT_GAIN).clamp(i16::MIN as i32, i16::MAX as i32) as i16
+            };
+            let frame = [side(0), side(1)];
+            self.mixed.push_back(frame);
+        }
+    }
+
+    /// 1.07 starts reading a block: fill it with the oldest captured line input.
+    fn next_block_from_wsp(&mut self) {
+        self.stats.blocks_out += 1;
+        self.from_wsp = [0; BLOCK];
+        for f in 0..FRAMES {
+            let [l, r] = self.captured.pop_front().unwrap_or([0, 0]);
+            self.from_wsp[2 * f..2 * f + 2].copy_from_slice(&l.to_be_bytes());
+            let ri = 2 * (FRAMES + f);
+            self.from_wsp[ri..ri + 2].copy_from_slice(&r.to_be_bytes());
+        }
+    }
+
+    /// Queues line input frames, played into the WSP one per frame after those queued.
+    pub fn line_in(&mut self, frames: impl IntoIterator<Item = [i16; 2]>) {
+        self.line_in.extend(frames);
+    }
+
+    /// Queues line input frames to start no earlier than machine time `at`.
+    pub fn line_in_at(&mut self, at: u64, frames: impl IntoIterator<Item = [i16; 2]>) {
+        self.line_in_from = at;
+        self.line_in.extend(frames);
+    }
+
+    /// Line input frames still waiting.
+    pub fn line_in_pending(&self) -> usize {
+        self.line_in.len()
+    }
+
+    /// Takes what the WSP has played since the last call.
+    pub fn take_output(&mut self) -> Vec<[i16; 2]> {
+        self.output.drain(..).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A WSP at 44.1 kHz from time 0, with both data requests on.
+    fn running() -> Wsp {
+        let mut w = Wsp::new();
+        w.write(RATE, 2, 0x543F, 0);
+        w.write(CONTROL, 4, REQUEST_FROM | REQUEST_TO, 0);
+        w
+    }
+
+    #[test]
+    fn the_rate_register_sets_the_frame_clock() {
+        let mut w = Wsp::new();
+        assert_eq!(w.next_event(), NEVER);
+        assert_eq!(w.tick(1 << 40), None);
+        for (setting, rate) in [(0x543F, 44_100), (0x743F, 48_000), (0x741F, 96_000)] {
+            w.write(RATE, 2, setting, 1000);
+            assert_eq!((w.rate, w.read(RATE, 2)), (rate, setting));
+        }
+        let w = running();
+        // Frame k starts at k × CPU_HZ / rate cycles.
+        assert_eq!(w.next_event(), CPU_HZ / 44_100);
+        // 1.07 waits for register 0x1E to read 0 after starting an operation.
+        let mut w = running();
+        w.write(BUSY_A, 2, 0x0400, 0);
+        assert_eq!(w.read(BUSY_A, 2), 0);
+    }
+
+    #[test]
+    fn each_frame_requests_the_enabled_channels() {
+        let mut w = running();
+        let t = w.next_event();
+        assert_eq!(w.tick(t - 1), None);
+        assert_eq!(w.tick(t), Some(0b11));
+        w.write(CONTROL, 2, REQUEST_TO >> 16, t);
+        assert_eq!(w.tick(w.next_event()), Some(0b10));
+        w.write(CONTROL, 4, 0, t);
+        assert_eq!(w.tick(w.next_event()), Some(0));
+        assert_eq!(w.stats.frames, 3);
+    }
+
+    #[test]
+    fn blocks_sent_are_summed_over_the_buses_and_played_in_order() {
+        let mut w = running();
+        // Frame f of channel c holds c + 1 (left) or 10 × (c + 1) (right): the buses add up to
+        // 1 + 5 + 3 + 7 = 16 on the left and 20 + 60 + 40 + 80 = 200 on the right.
+        for c in 0..8 {
+            for f in 0..FRAMES {
+                let v = if c % 2 == 0 {
+                    c / 2 * 2 + 1
+                } else {
+                    10 * (c + 1)
+                };
+                w.write(TO_WSP + 2 * (c * FRAMES + f) as u32, 2, v as u32, 0);
+            }
+        }
+        assert_eq!(w.stats.blocks_in, 1);
+        let t = w.next_event();
+        w.tick(t);
+        assert_eq!(w.take_output(), vec![[16 * 8, 200 * 8]]);
+        // Loud blocks saturate; when the mixed frames run out, the output is silent and counted.
+        for f in 0..FRAMES {
+            w.write(TO_WSP + 2 * f as u32, 2, 0x7000, 0);
+        }
+        for o in (2 * FRAMES as u32..BLOCK as u32).step_by(2) {
+            w.write(TO_WSP + o, 2, 0, 0);
+        }
+        while w.mixed.len() > FRAMES {
+            w.tick(w.next_event());
+        }
+        w.tick(w.next_event());
+        assert_eq!(w.take_output().last(), Some(&[i16::MAX, 0]));
+        for _ in 0..FRAMES {
+            w.tick(w.next_event());
+        }
+        assert_eq!(w.stats.underruns, 1);
+    }
+
+    #[test]
+    fn blocks_read_carry_the_line_input_on_channels_0_and_1() {
+        let mut w = running();
+        w.line_in((0..40).map(|i| [i, -i]));
+        for _ in 0..40 {
+            w.tick(w.next_event());
+        }
+        let block: Vec<u8> = (0..BLOCK as u32)
+            .map(|o| w.read(FROM_WSP + o, 1) as u8)
+            .collect();
+        let at = |c: usize, f: usize| {
+            i16::from_be_bytes([block[2 * (c * FRAMES + f)], block[2 * (c * FRAMES + f) + 1]])
+        };
+        assert_eq!((at(0, 0), at(1, 0)), (0, 0));
+        assert_eq!((at(0, 31), at(1, 31)), (31, -31));
+        assert!((2 * FRAMES..BLOCK / 2).all(|i| block[2 * i] == 0 && block[2 * i + 1] == 0));
+        assert_eq!((w.stats.line_in, w.stats.blocks_out), (40, 1));
+        // The next block starts where this one ended.
+        assert_eq!(w.read(FROM_WSP, 2), 32);
+    }
+}

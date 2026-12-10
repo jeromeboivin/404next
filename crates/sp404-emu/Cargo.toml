@@ -7,8 +7,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+cpal = "0.18"
 eframe = "0.35.0"
-midir = "0.10"
+midir = "0.11"
 sp404-image = { path = "../sp404-image" }
 sp404-machine = { path = "../sp404-machine" }
 

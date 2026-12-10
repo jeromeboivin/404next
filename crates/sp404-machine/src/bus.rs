@@ -2,10 +2,11 @@
 //!
 //! Each address is SDRAM, on-chip RAM, the NOR flash, the cache address arrays, a modelled
 //! peripheral register, a **stand-in**, or **unknown**.
-//! - Modelled peripherals: INTC, CMT, MTU2, DMAC, IIC3 and the SD host with behaviour; BSC, CPG,
-//!   power-down, PFC and cache control as latches.
-//! - Stand-ins are devices a later step models, latched for now so boot can get past them: the
-//!   unused serial ports 1–3 and the WSP DSP (E9).
+//! - Modelled peripherals: INTC, CMT, MTU2, DMAC, IIC3, the I/O ports, the A/D converter, SCIF0
+//!   and the SD host with behaviour; BSC, CPG, power-down, PFC and cache control as latches; the
+//!   WSP DSP's audio path ([`crate::wsp`]).
+//! - Stand-ins are devices latched so the firmware can get past them: the unused serial ports
+//!   1–3, and the WSP's registers beyond its audio path (programs, tables, effect settings).
 //! - Unknown: an unmapped area, or a peripheral register no model handles.
 //!
 //! Stand-in and unknown accesses go into the [`AccessLog`]. Under [`UnknownAccess::Stop`] the first
@@ -33,6 +34,7 @@ use crate::registers::{Register, Registers};
 use crate::regs::{self, Regs};
 use crate::scif::{self, Scif};
 use crate::sdhi::{self, Sdhi};
+use crate::wsp::{self, Wsp};
 
 pub const SDRAM_BASE: u32 = 0x0C00_0000;
 pub const SDRAM_SIZE: usize = 16 << 20;
@@ -56,7 +58,7 @@ const DEFAULT_ANALOG: [u16; 8] = [512, 512, 512, 1023, 0, 0, 0, 0];
 /// An SD host offset the model has no register for.
 const SDHI_OTHER: Unknown = Unknown::Device("SDHI register the model does not know");
 
-/// The WSP DSP's chip select.
+/// The WSP DSP's chip select, beyond what [`Wsp`] models.
 const WSP: Unknown = Unknown::Device("WSP DSP on CS4");
 
 /// What an access to something unknown does.
@@ -153,6 +155,7 @@ enum Target {
     Flash(usize),
     CacheArray,
     Io,
+    Wsp(u32),
     StandIn(Unknown),
     Unknown(Unknown),
 }
@@ -167,6 +170,7 @@ fn decode(a: u32) -> Target {
                 0 => Target::Unknown(Unknown::Unmapped("CS0 beyond the flash")),
                 3 if offset < SDRAM_SIZE => Target::Sdram(offset),
                 3 => Target::Unknown(Unknown::Unmapped("CS3 beyond the SDRAM")),
+                4 if wsp::handles(offset as u32) => Target::Wsp(offset as u32),
                 4 => Target::StandIn(WSP),
                 1 => Target::Unknown(Unknown::Unmapped("CS1")),
                 2 => Target::Unknown(Unknown::Unmapped("CS2")),
@@ -230,6 +234,7 @@ pub struct SystemBus {
     pub adc: Adc,
     pub scif: Scif,
     pub sdhi: Sdhi,
+    pub wsp: Wsp,
     /// Machine time in CPU cycles ([`crate::clock`]).
     pub now: u64,
     /// When a device next changes state on its own.
@@ -268,6 +273,7 @@ impl SystemBus {
             adc: Adc::with_inputs(DEFAULT_ANALOG),
             scif: Scif::new(),
             sdhi: Sdhi::new(),
+            wsp: Wsp::new(),
             now: 0,
             next_event: NEVER,
             irq: None,
@@ -323,6 +329,7 @@ impl SystemBus {
                     Io::Unknown(what) => self.unknown(a, size, None, what),
                 },
             },
+            Target::Wsp(o) => self.wsp.read(o, size),
             Target::StandIn(what) => self.stand_in(a, size, None, what),
             Target::Unknown(what) => self.unknown(a, size, None, what),
         };
@@ -368,6 +375,10 @@ impl SystemBus {
                         }
                     }
                 }
+            }
+            Target::Wsp(o) => {
+                self.wsp.write(o, size, value, self.now);
+                self.changed();
             }
             Target::StandIn(what) => {
                 self.stand_in(a, size, Some(value), what);
@@ -438,7 +449,8 @@ impl SystemBus {
             .next_event()
             .min(self.mtu2.next_event())
             .min(self.adc.next_event())
-            .min(self.scif.next_event());
+            .min(self.scif.next_event())
+            .min(self.wsp.next_event());
     }
 
     /// Brings the devices up to `now` (called when `now` reaches `next_event`).
@@ -447,6 +459,14 @@ impl SystemBus {
         self.mtu2.update(self.now);
         self.adc.update(self.now);
         self.scif.update(self.now);
+        while let Some(requests) = self.wsp.tick(self.now) {
+            for i in 0..2 {
+                if requests >> i & 1 != 0 {
+                    self.dmac.dreq(i);
+                }
+            }
+            self.run_dma();
+        }
         self.changed();
     }
 

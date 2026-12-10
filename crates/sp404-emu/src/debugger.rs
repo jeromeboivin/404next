@@ -1,18 +1,30 @@
 //! The debugger window: registers, disassembly with breakpoints, memory, the recent trace, the
-//! unknown-access log and the stop report, next to the live front panel ([`PanelView`]) and
-//! MIDI IN ([`MidiPort`], and a MIDI file replayed at each power-on).
+//! unknown-access log and the stop report, next to the live front panel ([`PanelView`]), MIDI
+//! IN ([`MidiPort`], and a MIDI file replayed at each power-on) and the audio output
+//! ([`AudioOut`], and a WAV file played into the line input at each power-on).
+//!
+//! While running, the machine is paced by the wall clock: each frame runs the machine time
+//! that has passed since the last, as far as the host keeps up.
+
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText, Sense};
 use sp404_machine::card::Card;
-use sp404_machine::clock::ms;
+use sp404_machine::clock::{CPU_HZ, ms};
 use sp404_machine::midi::{self, Event};
-use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
+use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report, wav, wsp};
 
+use crate::audio_out::AudioOut;
 use crate::midi_port::MidiPort;
 use crate::panel_view::PanelView;
 
-/// Instructions per frame while running: about 10 ms of emulation.
+/// Instructions per run call while running (a breakpoint check costs nothing; this only bounds
+/// how long one call takes).
 const SLICE: u64 = 300_000;
+/// Host time a frame may spend running the machine.
+const FRAME_BUDGET: Duration = Duration::from_millis(25);
+/// Machine time a frame may catch up at most, when the window was held up.
+const MAX_CATCH_UP: u64 = CPU_HZ / 10;
 /// Disassembly lines shown.
 const LINES: usize = 48;
 
@@ -24,10 +36,19 @@ enum Tab {
     Report,
 }
 
+/// What goes into the machine at each power-on.
+pub struct Inputs {
+    /// The card put in the slot, as it was at the start.
+    pub card: Option<Card>,
+    /// A MIDI file played into MIDI IN, from the given time in ms.
+    pub midi_file: Option<(Vec<Event>, u64)>,
+    /// Line input played into the WSP, from the given time in ms.
+    pub line_in: Option<(Vec<[i16; 2]>, u64)>,
+}
+
 pub struct Debugger {
     file: Vec<u8>,
-    /// The card put in the slot at each power-on, as it was at the start.
-    card: Option<Card>,
+    inputs: Inputs,
     name: String,
     symbols: Symbols,
     latch: bool,
@@ -42,8 +63,32 @@ pub struct Debugger {
     message: String,
     panel: PanelView,
     midi_port: MidiPort,
-    /// A MIDI file played into MIDI IN at each power-on, from the given time in ms.
-    midi_file: Option<(Vec<Event>, u64)>,
+    audio: AudioOut,
+    capture: Option<Capture>,
+    /// When the last frame ran, for the pacing.
+    last_frame: Option<Instant>,
+    /// Machine seconds per host second over the last frames.
+    speed: f64,
+}
+
+/// `--audio-out`: everything played, written when the window closes.
+pub struct Capture {
+    pub path: String,
+    pub frames: Vec<[i16; 2]>,
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let bytes = wav::write_frames(wsp::RATE_1_07, &self.frames);
+        match std::fs::write(&self.path, bytes) {
+            Ok(()) => eprintln!(
+                "{}: {:.2} s of audio",
+                self.path,
+                self.frames.len() as f64 / wsp::RATE_1_07 as f64
+            ),
+            Err(e) => eprintln!("{}: {e}", self.path),
+        }
+    }
 }
 
 impl Debugger {
@@ -52,13 +97,13 @@ impl Debugger {
         name: String,
         symbols: Symbols,
         latch: bool,
-        card: Option<Card>,
-        midi_file: Option<(Vec<Event>, u64)>,
+        inputs: Inputs,
+        capture: Option<Capture>,
     ) -> Result<Debugger, String> {
-        let machine = boot(&file, latch, card.clone(), midi_file.as_ref())?;
+        let machine = boot(&file, latch, &inputs)?;
         Ok(Debugger {
             file,
-            card,
+            inputs,
             name,
             symbols,
             latch,
@@ -73,17 +118,15 @@ impl Debugger {
             message: String::new(),
             panel: PanelView::default(),
             midi_port: MidiPort::default(),
-            midi_file,
+            audio: AudioOut::open(),
+            capture,
+            last_frame: None,
+            speed: 0.0,
         })
     }
 
     fn reset(&mut self) {
-        match boot(
-            &self.file,
-            self.latch,
-            self.card.clone(),
-            self.midi_file.as_ref(),
-        ) {
+        match boot(&self.file, self.latch, &self.inputs) {
             Ok(mut m) => {
                 // The knobs stay where they were; buttons held with a right-click stay held, so
                 // they are down at power-on.
@@ -105,15 +148,73 @@ impl Debugger {
         }
     }
 
-    fn run_slice(&mut self) {
-        match self.machine.run(SLICE, &self.breakpoints) {
-            Stop::Limit => {}
-            stop => {
-                self.running = false;
-                if !matches!(stop, Stop::Breakpoint(_)) {
-                    self.tab = Tab::Report;
+    /// Runs the machine time that has passed since the last frame, as far as the host keeps up
+    /// within [`FRAME_BUDGET`], then hands what the WSP played to the audio output.
+    fn run_frame(&mut self) {
+        let started = Instant::now();
+        let wall = self
+            .last_frame
+            .map_or(Duration::from_millis(16), |t| started - t);
+        self.last_frame = Some(started);
+        let due = (wall.as_secs_f64() * CPU_HZ as f64) as u64;
+        let from = self.machine.bus.now;
+        let target = from + due.min(MAX_CATCH_UP);
+        while self.machine.bus.now < target && started.elapsed() < FRAME_BUDGET {
+            match self.machine.run(SLICE, &self.breakpoints) {
+                Stop::Limit => {}
+                stop => {
+                    self.running = false;
+                    self.last_frame = None;
+                    if !matches!(stop, Stop::Breakpoint(_)) {
+                        self.tab = Tab::Report;
+                    }
+                    self.stop = Some(stop);
+                    break;
                 }
-                self.stop = Some(stop);
+            }
+        }
+        let ran = (self.machine.bus.now - from) as f64 / CPU_HZ as f64;
+        if wall.as_secs_f64() > 0.0 {
+            let now = ran / wall.as_secs_f64();
+            self.speed = if self.speed == 0.0 {
+                now
+            } else {
+                0.9 * self.speed + 0.1 * now
+            };
+        }
+        self.take_audio();
+    }
+
+    /// Hands what the WSP played to the audio output and the capture.
+    fn take_audio(&mut self) {
+        let frames = self.machine.bus.wsp.take_output();
+        self.audio.push(&frames, self.machine.bus.wsp.rate);
+        if let Some(c) = &mut self.capture {
+            c.frames.extend_from_slice(&frames);
+        }
+    }
+
+    fn audio_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Audio out").strong());
+            ui.checkbox(&mut self.audio.muted, "mute");
+        });
+        ui.label(&self.audio.description);
+        let w = &self.machine.bus.wsp;
+        ui.label(format!(
+            "WSP: {:.2} s at {} Hz, {} dropouts, {} line input frames ({} to come)",
+            w.stats.frames as f64 / w.rate.max(1) as f64,
+            w.rate,
+            w.stats.underruns,
+            w.stats.line_in,
+            w.line_in_pending()
+        ));
+        if self.running {
+            let speed = format!("speed {:.0}% of real time", 100.0 * self.speed);
+            if self.speed < 0.97 {
+                ui.colored_label(Color32::YELLOW, format!("{speed}: the sound has gaps"));
+            } else {
+                ui.label(speed);
             }
         }
     }
@@ -397,8 +498,12 @@ impl eframe::App for Debugger {
         if self.running {
             self.stop = None;
             self.midi_port.feed(&mut self.machine);
-            self.run_slice();
+            self.run_frame();
             ui.ctx().request_repaint();
+        } else {
+            self.last_frame = None;
+            // Steps can make audio too; keep it out of the next run's way.
+            self.take_audio();
         }
 
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
@@ -419,6 +524,8 @@ impl eframe::App for Debugger {
                     s.overruns,
                     s.pending()
                 ));
+                ui.separator();
+                self.audio_ui(ui);
             });
         egui::Panel::bottom("tabs")
             .resizable(true)
@@ -428,12 +535,7 @@ impl eframe::App for Debugger {
     }
 }
 
-fn boot(
-    file: &[u8],
-    latch: bool,
-    card: Option<Card>,
-    midi_file: Option<&(Vec<Event>, u64)>,
-) -> Result<Machine, String> {
+fn boot(file: &[u8], latch: bool, inputs: &Inputs) -> Result<Machine, String> {
     let options = Options {
         unknown: if latch {
             UnknownAccess::Latch
@@ -443,11 +545,14 @@ fn boot(
         ..Options::default()
     };
     let mut m = Machine::direct_boot(file, &options).map_err(|e| e.to_string())?;
-    if let Some(c) = card {
-        m.bus.sdhi.insert(c);
+    if let Some(c) = &inputs.card {
+        m.bus.sdhi.insert(c.clone());
     }
-    if let Some((events, at)) = midi_file {
+    if let Some((events, at)) = &inputs.midi_file {
         midi::schedule(&mut m.bus, events, ms(*at));
+    }
+    if let Some((frames, at)) = &inputs.line_in {
+        m.bus.wsp.line_in_at(ms(*at), frames.iter().copied());
     }
     Ok(m)
 }

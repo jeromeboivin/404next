@@ -100,6 +100,21 @@ pub fn report(m: &Machine, stop: &Stop, symbols: &Symbols) -> String {
         );
     }
 
+    let w = &m.bus.wsp.stats;
+    if w.frames > 0 {
+        let _ = writeln!(
+            out,
+            "\nWSP: {} frames at {} Hz ({:.2} s), {} blocks mixed, {} read, {} dropouts, {} line input frames",
+            w.frames,
+            m.bus.wsp.rate,
+            w.frames as f64 / m.bus.wsp.rate.max(1) as f64,
+            w.blocks_in,
+            w.blocks_out,
+            w.underruns,
+            w.line_in
+        );
+    }
+
     let _ = writeln!(
         out,
         "\nstand-in and unknown accesses ({} addresses):",

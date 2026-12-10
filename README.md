@@ -44,8 +44,9 @@ cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --until update_check   # with an empty SD card
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card <folder> --card-out official/card.img
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --midi song.mid --limit 2000000000   # MIDI file into MIDI IN from 3.5 s
-cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step)
-cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate (about 65 s)
+cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --line-in in.wav --audio-out out.wav --limit 2000000000   # 44.1 kHz WAV into the line input from 3.5 s; what it plays to a WAV
+cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
+cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate (about 6 s)
 ```
 
 The debugger window has a live panel. A click presses a pad or button. A right-click keeps a button held,
@@ -53,7 +54,9 @@ through ⟲ Reset too: hold MARK and reset to see the version, or CANCEL to turn
 to turn it, and double-click it to centre it. Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5,
 banks on 6–0. The MIDI IN list under the panel connects a host MIDI port (a keyboard, or a sequencer's virtual port): notes on
 channel 1 play banks A–E from note 47, and channel 2 plays banks F–J. Card actions such as FUNC + pad 3 need a
-card the SP-404 formatted. Press a bank button, then
+card the SP-404 formatted. The sound goes to the host's default output (needs the ALSA development
+package on Linux to build). The emulator runs at about 40% of real time once audio starts, so the sound has gaps
+for now; `--audio-out` captures it whole. Press a bank button, then
 the same bank button again, then DEL, to have the emulated firmware format the card in the slot.
 
 `--card <folder>` builds a 4 GB SDHC card holding a copy of the folder (for example a copy of a real card, or

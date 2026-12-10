@@ -1,0 +1,148 @@
+//! WAV files for the audio the emulator plays and listens to: 16-bit PCM written, 8-, 16- and
+//! 24-bit PCM read (plain or WAVE_FORMAT_EXTENSIBLE), mono or stereo.
+
+/// A sound as stereo 16-bit frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sound {
+    pub rate: u32,
+    pub frames: Vec<[i16; 2]>,
+}
+
+const PCM: u16 = 1;
+const EXTENSIBLE: u16 = 0xFFFE;
+
+fn u16_at(b: &[u8], i: usize) -> u16 {
+    u16::from_le_bytes([b[i], b[i + 1]])
+}
+
+fn u32_at(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+}
+
+/// Reads a WAV file. Mono becomes the same sample on both sides; 8- and 24-bit samples are
+/// brought to 16 bits (24-bit by dropping the low byte).
+pub fn read(bytes: &[u8]) -> Result<Sound, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("not a WAV file".into());
+    }
+    let mut format = None;
+    let mut data = None;
+    let mut i = 12;
+    while i + 8 <= bytes.len() {
+        let id = &bytes[i..i + 4];
+        let len = u32_at(bytes, i + 4) as usize;
+        let body = &bytes[i + 8..(i + 8 + len).min(bytes.len())];
+        match id {
+            b"fmt " if body.len() >= 16 => format = Some(body),
+            b"data" => data = Some(body),
+            _ => {}
+        }
+        i += 8 + len + (len & 1);
+    }
+    let fmt = format.ok_or("no fmt chunk")?;
+    let data = data.ok_or("no data chunk")?;
+    let mut tag = u16_at(fmt, 0);
+    if tag == EXTENSIBLE && fmt.len() >= 26 {
+        tag = u16_at(fmt, 24);
+    }
+    let channels = u16_at(fmt, 2) as usize;
+    let rate = u32_at(fmt, 4);
+    let bits = u16_at(fmt, 14) as usize;
+    if tag != PCM {
+        return Err(format!("format {tag:#x}: only PCM is supported"));
+    }
+    if !(1..=2).contains(&channels) {
+        return Err(format!(
+            "{channels} channels: only mono and stereo are supported"
+        ));
+    }
+    let width = match bits {
+        8 | 16 | 24 => bits / 8,
+        _ => {
+            return Err(format!(
+                "{bits}-bit samples: only 8, 16 and 24 are supported"
+            ));
+        }
+    };
+    let sample = |s: &[u8]| match width {
+        1 => ((s[0] as i16) - 128) << 8,
+        2 => i16::from_le_bytes([s[0], s[1]]),
+        _ => i16::from_le_bytes([s[1], s[2]]),
+    };
+    let frames = data
+        .chunks_exact(width * channels)
+        .map(|f| {
+            let l = sample(&f[..width]);
+            let r = if channels == 2 {
+                sample(&f[width..])
+            } else {
+                l
+            };
+            [l, r]
+        })
+        .collect();
+    Ok(Sound { rate, frames })
+}
+
+/// A 16-bit PCM WAV file of `samples`, interleaved over `channels`.
+pub fn write(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
+    let data = 2 * samples.len() as u32;
+    let mut w = Vec::with_capacity(44 + data as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&PCM.to_le_bytes());
+    w.extend_from_slice(&channels.to_le_bytes());
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&(rate * 2 * channels as u32).to_le_bytes());
+    w.extend_from_slice(&(2 * channels).to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        w.extend_from_slice(&s.to_le_bytes());
+    }
+    w
+}
+
+/// A stereo 16-bit WAV file of `frames`.
+pub fn write_frames(rate: u32, frames: &[[i16; 2]]) -> Vec<u8> {
+    write(rate, 2, frames.as_flattened())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_mono() {
+        let frames = vec![[1, -2], [i16::MAX, i16::MIN], [300, 0]];
+        let s = read(&write_frames(44_100, &frames)).unwrap();
+        assert_eq!(
+            s,
+            Sound {
+                rate: 44_100,
+                frames: frames.clone()
+            }
+        );
+        let mono = read(&write(48_000, 1, &[5, -7])).unwrap();
+        assert_eq!(mono.rate, 48_000);
+        assert_eq!(mono.frames, vec![[5, 5], [-7, -7]]);
+    }
+
+    #[test]
+    fn other_widths_and_errors() {
+        // 24-bit stereo, one frame: 0x123456 and -1.
+        let mut w = write(44_100, 2, &[0, 0]);
+        w[34] = 24; // bits per sample
+        w.truncate(44);
+        w[40..44].copy_from_slice(&6u32.to_le_bytes());
+        w.extend_from_slice(&[0x56, 0x34, 0x12, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(read(&w).unwrap().frames, vec![[0x1234, -1]]);
+        assert!(read(b"RIFF....WAVX").is_err());
+        let mut float = write(44_100, 1, &[0]);
+        float[20] = 3;
+        assert!(read(&float).unwrap_err().contains("PCM"));
+    }
+}

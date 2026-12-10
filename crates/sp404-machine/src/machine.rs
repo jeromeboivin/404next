@@ -19,6 +19,35 @@ pub const IMAGE_BASE: u32 = 0x0C08_0000;
 /// Where the updater writes the update file in the flash (offset from the flash base).
 pub const APP_IN_FLASH: usize = 0x8_0000;
 
+/// Busy-wait loops that [`Machine::step`] runs many passes of at once. Each only reads RAM and
+/// changes registers, so until the next device event (the only thing that can change what it
+/// reads) each pass does the same. Matched by their instructions, not their address, so they
+/// work on any build.
+#[derive(Debug, Clone, Copy)]
+enum BusyLoop {
+    /// `mov r3,r4; add #-1,r3; cmp/pl r4; bt` back to the first: 1.07's `delay_loop`. With
+    /// r3 = n at the top it makes n + 1 passes (one if n ≤ 0).
+    Countdown,
+    /// `tst r3,r3; bt <wait>; mov.b @r5,r4; tst r4,r4; bt/s` back to the first, `add #-1,r3` in
+    /// the slot: `ms_task_wait` counting passes while the tick flag at r5 is 0.
+    TickCount,
+    /// `mov.b @r5,r4; tst r4,r4; bf <done>; tst r3,r3; bt` back to the first: the same wait once
+    /// the count reached 0.
+    TickWait,
+}
+
+const BUSY_LOOPS: [(&[u16], BusyLoop); 3] = [
+    (&[0x6433, 0x73FF, 0x4415, 0x89FB], BusyLoop::Countdown),
+    (
+        &[0x2338, 0x89FA, 0x6450, 0x2448, 0x8DFA, 0x73FF],
+        BusyLoop::TickCount,
+    ),
+    (
+        &[0x6450, 0x2448, 0x8B05, 0x2338, 0x89FA],
+        BusyLoop::TickWait,
+    ),
+];
+
 #[derive(Debug, Clone)]
 pub struct Options {
     pub unknown: UnknownAccess,
@@ -173,6 +202,9 @@ pub struct Machine {
     pub interrupts: BTreeMap<u32, u64>,
     /// Addresses whose writes stop [`Machine::run`] (watchpoints).
     pub watch: Vec<u32>,
+    /// Run the passes of known busy-wait loops at once (on by default). The result is the same
+    /// either way, except for the trace hash and the trace's lines; off, every pass is executed.
+    pub fast_forward: bool,
 }
 
 /// A copy of the whole machine, for trying something from the same state. The copy writes no
@@ -189,6 +221,7 @@ impl Clone for Machine {
             trace: None,
             interrupts: self.interrupts.clone(),
             watch: self.watch.clone(),
+            fast_forward: self.fast_forward,
         }
     }
 }
@@ -205,6 +238,7 @@ impl Machine {
             trace: None,
             interrupts: BTreeMap::new(),
             watch: Vec::new(),
+            fast_forward: true,
         }
     }
 
@@ -287,7 +321,9 @@ impl Machine {
     /// - accepting the interrupt the INTC sends, if the CPU's mask lets it in;
     /// - while the CPU sleeps, moving time on to the next device event;
     /// - executing one instruction (a delayed branch with its slot), then servicing the devices
-    ///   if their next event is due.
+    ///   if their next event is due;
+    /// - or the passes of a busy-wait loop up to the next device event, at once
+    ///   ([`Machine::fast_forward`]).
     pub fn step(&mut self) -> Option<Stop> {
         self.bus.intc.bank_number = self.cpu.bn as u8;
         if let Some(req) = self.bus.interrupt()
@@ -309,6 +345,9 @@ impl Machine {
             return None;
         }
 
+        if self.skip_busy_loop() {
+            return None;
+        }
         let pc = self.cpu.pc;
         let n = self.cpu.instructions;
         self.bus.pc = pc;
@@ -411,6 +450,72 @@ impl Machine {
             }
         }
         Stop::Limit
+    }
+
+    /// Runs whole passes of a busy-wait loop ([`BusyLoop`]) at the PC as one step, if there is
+    /// one and [`Machine::fast_forward`] is on: the registers, T, the instruction count and
+    /// machine time end exactly as if the passes had run one by one. The passes stop short of
+    /// the next device event and leave the pass that leaves the loop to the interpreter. No
+    /// memory is written, so only breakpoints inside a loop body are passed over. The trace gets
+    /// one line for the passes, and the hash one entry, so neither depends on how a run is split.
+    ///
+    /// 1.07 spends almost all of its time in such loops: the 1 ms task spins on the tick flag,
+    /// counting passes for its load figure, and the start task's background loop calls
+    /// `delay_loop` (0x0C0F03E4), about 40,000 passes a call, without end.
+    fn skip_busy_loop(&mut self) -> bool {
+        if !self.fast_forward {
+            return false;
+        }
+        let pc = self.cpu.pc;
+        let at = |m: &Self, words: &[u16]| {
+            words
+                .iter()
+                .enumerate()
+                .all(|(i, &w)| m.bus.peek(pc + 2 * i as u32, 2) == Some(w as u32))
+        };
+        let Some((words, kind)) = BUSY_LOOPS.iter().find(|(w, _)| at(self, w)) else {
+            return false;
+        };
+        let pass = words.len() as u64;
+        let r3 = self.cpu.r[3];
+        let flag_clear = || self.bus.peek(self.cpu.r[5], 1) == Some(0);
+        let passes = match kind {
+            BusyLoop::Countdown => (r3 as i32).max(0) as u64,
+            BusyLoop::TickCount if flag_clear() => r3 as u64,
+            // Until the next event, which a device always has while 1.07 runs.
+            BusyLoop::TickWait if r3 == 0 && flag_clear() => u32::MAX as u64,
+            _ => 0,
+        };
+        let cycles = pass * CYCLES_PER_INSTRUCTION;
+        let before_event = self.bus.next_event.saturating_sub(self.bus.now + 1) / cycles;
+        let k = passes.min(before_event);
+        if k == 0 {
+            return false;
+        }
+        match kind {
+            BusyLoop::Countdown => {
+                let r3 = (r3 as i32).wrapping_sub(k as i32);
+                self.cpu.r[3] = r3 as u32;
+                self.cpu.r[4] = r3.wrapping_add(1) as u32;
+            }
+            BusyLoop::TickCount => {
+                self.cpu.r[3] = r3 - k as u32;
+                self.cpu.r[4] = 0;
+            }
+            BusyLoop::TickWait => self.cpu.r[4] = 0,
+        }
+        self.cpu.set_t(true);
+        let first = self.cpu.instructions;
+        self.cpu.instructions += pass * k;
+        self.bus.now += cycles * k;
+        self.hash = mix(mix(self.hash, pc | 1), k as u32);
+        self.seq += 1;
+        if let Some(out) = &mut self.trace
+            && writeln!(out, "{first:>10} {pc:08X} busy loop: {k} passes at once").is_err()
+        {
+            self.trace = None;
+        }
+        true
     }
 
     /// The instruction at `addr`: its text with PC-relative operands resolved, and its length.

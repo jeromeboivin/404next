@@ -18,7 +18,7 @@ correct each row.
 | ↳ 0x0C000000–0x0C07FFFF | | below the image. 0x0C001000–0x0C07FFFF is unused by the app (EXTRAfirmware uses it) | EXTRAfirmware | Medium |
 | ↳ 0x0C080000–0x0C138FF3 | | unpacked application image (code and data). VBR = 0x0C080000: the vector table is filled at run time | update file, reset vector | High |
 | ↳ 0x0C138FF4–0x0CFFFFFF | | BSS, heap, sample buffers, stack (top 0x0D000000) | literal pointers (0x0C13…, 0x0C17…, 0x0CDA…–0x0CE3…) | Medium |
-| 0x10000000 / **0x30000000** | CS4 | **WSP mixing/effects DSP** (Roland custom), accessed uncached | Literals 0x30000000–0x30000038, 0x30000200–0x30000238, 0x30001800–0x30001814, 0x30002400 and 0x30003000; EXTRAfirmware | High |
+| 0x10000000 / **0x30000000** | CS4 | **WSP mixing/effects DSP** (Roland custom), accessed uncached: two register banks (+0x000, +0x200), the interface word (+0x1800), the block windows to (+0x2400) and from (+0x3000) the WSP. See [wsp.md](wsp.md) | Literals 0x30000000–0x30000038, 0x30000200–0x30000238, 0x30001800–0x30001814, 0x30002400 and 0x30003000; EXTRAfirmware; E9 traces | High |
 | 0x14000000 / 0x34000000 | CS5 | nothing found | no credible reference | Low (static only) |
 | 0x18000000 / 0x38000000 | CS6 | nothing found | no credible reference | Low (static only) |
 | 0x1C000000 / 0x3C000000 | CS7 | nothing found | no credible reference | Low (static only) |

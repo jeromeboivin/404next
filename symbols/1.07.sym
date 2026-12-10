@@ -31,6 +31,19 @@
 0C0B2570 mtu2_start 0x74         # channel 2: Pφ/64, clear on TGRA, TGIEA, level 7
 0C0B25E4 mtu2_count              # reads TCNT_2
 
+# Audio (WSP on CS4; see docs/hardware/wsp.md)
+0C0895F4 wsp_control_write       # the interface word at 0x30001800: DMA request enables
+0C0897E8 dma0_end                # channel 0 (WSP → CPU) block end: callback, next buffer
+0C08985C dma1_end                # channel 1 (CPU → WSP) block end: callback, next buffer
+0C093000 mixer                   # (buffer, 32): 12 voices, sample × level × gain >> 17
+0C0948D4 audio_out_block         # channel 1 callback: mixes the next block
+0C094814 sampling_block          # channel 0 callback: hands the block to sampling
+0C08D2FC sampling_copy_stereo    # copies channels 0/1 into the recording buffer
+0C095094 audio_watchdog          # restarts a stream that stalled
+0C0951B0 audio_task
+0C17931C stream_to_wsp           # stream object, channel 1
+0C179330 stream_from_wsp         # stream object, channel 0
+
 # I²C (IIC3 channel 1)
 0C0AEDC4 iic1_write              # start, address 0x40, 16-bit register, data bytes, stop
 0C0AEFE0 iic1_init

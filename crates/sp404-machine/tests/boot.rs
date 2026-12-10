@@ -236,6 +236,50 @@ fn runs_are_deterministic_and_independent_of_how_they_are_split() {
 }
 
 #[test]
+fn countdown_loops_run_at_once_with_the_same_result() {
+    // r3 = 100000; loop: mov r3,r4; add #-1,r3; cmp/pl r4; bt loop; then sleep.
+    let n = 100_000u32;
+    let file = update_file(
+        &[mov_l(0, 0, 3), 0x6433, 0x73FF, 0x4415, 0x89FB, SLEEP],
+        &[n],
+    );
+    let run = |chunk: u64, fast: bool| {
+        let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
+        m.fast_forward = fast;
+        let stop = loop {
+            match m.run(chunk, &[]) {
+                Stop::Limit => continue,
+                stop => break stop,
+            }
+        };
+        (
+            stop,
+            m.cpu.instructions,
+            m.bus.now,
+            m.cpu.r[3],
+            m.cpu.r[4],
+            m.cpu.sr,
+            m.trace_hash(),
+        )
+    };
+    let whole = run(u64::MAX, true);
+    assert_eq!(whole.0, Stop::Sleep { pc: 0x0C08_080A });
+    // n + 1 passes of 4 instructions, as the interpreter counts them.
+    assert_eq!(whole.1, 1 + 4 * (n as u64 + 1) + 1);
+    assert_eq!(whole.2, whole.1);
+    assert_eq!((whole.3, whole.4), (u32::MAX, 0));
+    assert_eq!(run(1, true), whole);
+    assert_eq!(run(3, true), whole);
+    // Executed pass by pass: the same machine, only the hash differs.
+    let slow = run(u64::MAX, false);
+    assert_eq!(
+        (&slow.0, slow.1, slow.2, slow.3, slow.4, slow.5),
+        (&whole.0, whole.1, whole.2, whole.3, whole.4, whole.5)
+    );
+    assert_ne!(slow.6, whole.6);
+}
+
+#[test]
 fn breakpoints_and_the_trace() {
     let file = busy_file();
     let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
@@ -282,6 +326,44 @@ mod v107 {
     pub const TASKS_RELEASED: u32 = 0x0C0F_12BA;
     /// The 1 ms task, each time a tick has woken it.
     pub const TICK_TASK: u32 = 0x0C0E_75EA;
+}
+
+/// 1.07's busy-wait loops run at once leave the machine as executing every pass would: the same
+/// CPU, time and memory each time the 1 ms task wakes.
+#[test]
+fn stock_busy_loops_run_at_once_change_nothing() {
+    let Some(file) = stock() else { return };
+    let run = |fast: bool| {
+        let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
+        m.fast_forward = fast;
+        let mut states = Vec::new();
+        for _ in 0..40 {
+            loop {
+                match m.run(u64::MAX, &[v107::TICK_TASK]) {
+                    Stop::Breakpoint(_) => break,
+                    Stop::Limit => continue,
+                    stop => panic!("{stop}"),
+                }
+            }
+            let c = &m.cpu;
+            states.push((
+                c.r,
+                c.sr,
+                c.pc,
+                c.pr,
+                c.gbr,
+                c.mach,
+                c.macl,
+                c.instructions,
+                m.bus.now,
+            ));
+        }
+        (states, m.bus.sdram, m.bus.on_chip)
+    };
+    let fast = run(true);
+    let slow = run(false);
+    assert_eq!(fast.0, slow.0);
+    assert!(fast.1 == slow.1 && fast.2 == slow.2, "memory differs");
 }
 
 #[test]

@@ -29,7 +29,7 @@
 | ~~SD card interface: the SH7263 SDHI at 0xFFFF3000 (E2). Its register behaviour is under NDA at Renesas.~~ | E6 | Resolved as far as 1.07 uses it: TMIO behaviour from Linux and U-Boot, checked against 1.07's driver (`docs/hardware/sd.md`). Open: the VERSION value, real timing |
 | Flash part, size (probably 4 MB) and command set | E4/E6 | Command set resolved: AMD/Spansion 16-bit, with the geometry read through CFI. The part and its real sector layout are still unknown; the app adapts to whatever CFI reports |
 | ~~Panel scan: which port pins drive the decoders, LEDs, 7-segment and keys; knob A/D channels~~ | E7 | Resolved (`docs/hardware/panel.md`). Open: LED 67, PF bits 5, 10, 12 and 13, and the names marked provisional there |
-| How sample blocks reach the WSP (DMA vs CPU writes), what the WSP reports back, and who drives the audio codec (CPU SSI or the WSP itself) | E9 | Partly seen in E5: DMA channels 0 and 1 move 512-byte blocks between on-chip RAM and the WSP, paced by the WSP's DREQ; the CPU uploads programs and tables itself. One I²C device (address 0x20 on IIC3 channel 1) gets a level that fades, which suggests the codec. Trace `CWSPDrv` / `CXVDSPDrv` and the DMAC during pad playback |
+| ~~How sample blocks reach the WSP (DMA vs CPU writes), what the WSP reports back, and who drives the audio codec (CPU SSI or the WSP itself)~~ | E9 | Resolved (`docs/hardware/wsp.md`): the CPU mixes 12 voices into four stereo buses, and DMA channel 1 sends them to the WSP block by block, one 16-byte unit per WSP request. Channel 0 brings the input back the same way. The WSP paces both streams, so it most likely drives the converters; 1.07 never touches the CPU's SSI. The I²C device at address 0x20 is still unexplained |
 | ~~MIDI port (which SCIF channel), USB~~ | E8 | Resolved (`docs/hardware/midi.md`): MIDI IN on SCIF0; no MIDI OUT and no USB |
 
 ## Repository shape
@@ -106,7 +106,7 @@ Each step ends with something runnable and a check that proves it.
 - **INTC.** Sources, vectors and IPR fields from tables 6.3 and 6.4. Table 6.4 gives TCI4V the wrong IPR11 field; table 6.3 is followed. The highest level wins, and ties go to the lower vector. IBNR and IBCR choose register banking (1.07 banks every interrupt). IRQ and PINT pins and NMI are not driven yet.
 - **CMT** (both channels), **MTU2** channels 0–4 (internal clocks, compare match, clearing, overflow; no capture, buffering, PWM or external clocks), **DMAC** (all eight channels; auto request moves the whole block at once, external request moves one unit per DREQ, peripheral requests and reload are not modelled), and a minimal **IIC3** (master only; every byte goes out at once and is acknowledged; reads give 0xFF; transfers are logged and shown in the report).
 - **CPG and WDT**: the CPG stays a latch, since the firmware never writes FRQCR. The firmware doesn't touch the WDT in the first 10 s, so it is not modelled.
-- **Stand-ins.** The I/O ports (E7), the A/D converter (E7), the SD host (E6), the serial ports (E8) and the WSP DSP (E9) hold what is written, so boot can get past them. Their accesses are in the log, marked as stand-ins, and never stop a run.
+- **Stand-ins.** The I/O ports (E7), the A/D converter (E7), the SD host (E6), the serial ports (E8) and the WSP DSP (E9, its audio path modelled since) hold what is written, so boot can get past them. Their accesses are in the log, marked as stand-ins, and never stop a run.
 - **Result on 1.07.** The kernel first dispatches the start task after 103 ms of machine time. Its card wait runs 30 task delays of 100 ms, while the 1 ms task runs about 100 times in each. With no card, it gives up at 3.10 s, sets event flag 0x8000 and releases the other tasks (620.6 M instructions, 3,067 ticks). The run continues with MTU2 channel 2 and SCIF0 configured, and goes 10 s of machine time with no unknown access. `tests/boot.rs` checks the card wait, the task switching and determinism; it skips without `official/`.
 - **MTU2's tick.** The first MTU2 model set the compare-match flag when TCNT reached TGRA. The hardware sets it on the count that leaves TGRA, as the counter clears. 1.07's handler shortens every sixth period by writing TGRA = 519 while TCNT still read 520, so the counter missed the match and wrapped: one tick in 126 ms instead of one per ms. Matching on the count that leaves the value fixed it. Six seconds of machine time now give 5,964 CMT0 ticks and 2,797 MTU2 ticks, which is one per ms from the moment each timer starts.
 - **Card detection.** `card_ready` (0x0C0EF484) reads a flag in RAM that the SD task sets once a card is initialised; with the SD host still a stand-in, no card ever arrives. E6 found the real signal: the SDHI's insert interrupt.
@@ -170,6 +170,37 @@ Each step ends with something runnable and a check that proves it.
 - a single pad at level 127 with no effects comes out sample-exact against its WAV file (allowing for an offset);
 - 12-voice polyphony and the 6 stereo voices play without dropouts in headless runs;
 - sampling from a WAV input writes a pad file that plays back the same audio.
+
+*Status: done, with one correction to the done-when and three gaps.* `docs/hardware/wsp.md` has the details.
+- **Correction.** No pad comes out equal to its WAV file, because 1.07 itself scales each voice by
+  level × 128 / 2¹⁷, which is 127/1024 at level 127, leaving room for 12 voices. It also fades each sample in
+  and out over fewer than 128 frames. The test therefore checks every frame past the fades against
+  (s × 127 >> 10) × 8, where 8 is the stand-in's output gain: exact, at an offset.
+- **The WSP stand-in** (`wsp.rs`): the frame clock from the rate register (44.1 kHz), DMA requests on the
+  channels the interface word enables, the four buses summed with every effect bypassed, the line input
+  returned on channels 0/1, and busy flags that clear at once. The uploads and the other registers stay
+  stand-ins. No second chip carries audio: CS4 is the only device 1.07 reaches besides flash and SDRAM. The
+  "second effects DSP" EXTRAfirmware names (`CXVDSPDrv`) is most likely the WSP's second core at +0x200, which
+  stays a stand-in.
+- **Host side**: `wav.rs` reads and writes WAV. `run` and `debug` take `--line-in`, `--line-in-at` and
+  `--audio-out`. The debugger plays the output through cpal 0.18 and paces the machine by the wall clock.
+  midir moved to 0.11 so both link the same ALSA library. The report gains a WSP line.
+- **Busy loops**: three of 1.07's busy loops run at once, for the same result. Boot to the Play page now takes
+  about its machine time on the host, and the flash gate takes 6 s instead of 65.
+- **Tests**: `tests/audio.rs` checks the three done-when items: pad A3 exact past the fades; 12 mono pads
+  and 6 stereo pads at once, each tone at its level and no dropout; sampling a second of noise from the line
+  input, which the recorded file holds exactly and pad C1 plays back exactly. `tests/boot.rs` checks that
+  the busy-loop skip leaves the machine state unchanged. Skipped without `official/`; about 40 s.
+- **Gaps**:
+  - **Speed.** With the audio streams running, emulation is at about 40% of real time, playing or not, since
+    1.07's mixer handles 12 voices per block. The debugger's sound has gaps. Real time needs a faster CPU
+    path (a block cache), which the exit criterion "dry audio close to real time" depends on.
+  - **Resampling and input monitoring.** Resampling (recording what the pads play) and EXT SOURCE monitoring
+    need WSP routing bits that the stand-in ignores. They are not modelled.
+  - **Input gain.** The line input reaches 1.07 at unity: the CTRL 3 input level is applied in the WSP and
+    not modelled.
+- **Found on the way**: the stock import puts every file in the IMPORT folder on successive pads. 1.07 turns
+  GATE and LOOP on for what it records.
 
 **E10: Scripted sessions and flash gate v2.**
 - A script format for panel sessions: press, hold, release, turn knob, insert or remove card, power cycle, wait until the display shows X, expect LED Y, capture audio.

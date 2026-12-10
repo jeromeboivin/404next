@@ -43,7 +43,7 @@ A part of the emulated machine that imitates a real device only as far as the fi
 _Avoid_: stub, mock, fake
 
 **DSP stand-in**:
-The emulator's replacement for the sampler's audio DSPs: it accepts what the firmware sends them and mixes the voices dry, with every effect bypassed.
+The emulator's replacement for the WSP, the sampler's audio DSP: it accepts what the firmware sends it, keeps its frame clock, plays the voice buses the firmware mixed, dry, with every effect bypassed, and returns the line input for sampling.
 _Avoid_: DSP emulation, fake DSP
 
 **Machine time**:
