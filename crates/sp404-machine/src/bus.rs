@@ -18,11 +18,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
-use sh2a::Bus;
+use sh2a::{Bus, Decoder, Insn, decode32};
 
 use crate::adc::{self, Adc};
 use crate::clock::NEVER;
 use crate::cmt::{self, Cmt};
+use crate::code::{CodeCache, Entry};
 use crate::dmac::{self, Dmac};
 use crate::flash::{self, Flash};
 use crate::iic3::{self, Iic3};
@@ -160,6 +161,20 @@ enum Target {
     Unknown(Unknown),
 }
 
+/// The on-chip RAM offset of `a`, if `a` is in on-chip RAM.
+#[inline]
+fn on_chip_offset(a: u32) -> Option<usize> {
+    let o = a.wrapping_sub(ON_CHIP_BASE) as usize;
+    (o < ON_CHIP_SIZE).then_some(o)
+}
+
+/// The SDRAM offset of `a`, if `a` is in SDRAM (CS3, cached or uncached).
+#[inline]
+fn sdram_offset(a: u32) -> Option<usize> {
+    let o = (a & 0x03FF_FFFF) as usize;
+    (a >> 26 & 7 == 3 && a >> 29 <= 1 && o < SDRAM_SIZE).then_some(o)
+}
+
 fn decode(a: u32) -> Target {
     match a >> 26 {
         // CS0–CS7, cached (0x0000_0000–0x1FFF_FFFF) and uncached (+0x2000_0000).
@@ -188,15 +203,22 @@ fn decode(a: u32) -> Target {
     }
 }
 
+/// The big-endian value of `size` bytes (1, 2 or 4) at `at`.
+#[inline]
 fn get(mem: &[u8], at: usize, size: u8) -> u32 {
-    mem[at..at + size as usize]
-        .iter()
-        .fold(0, |v, b| v << 8 | *b as u32)
+    match size {
+        1 => mem[at] as u32,
+        2 => u16::from_be_bytes([mem[at], mem[at + 1]]) as u32,
+        _ => u32::from_be_bytes(mem[at..at + 4].try_into().unwrap()),
+    }
 }
 
+#[inline]
 fn put(mem: &mut [u8], at: usize, size: u8, v: u32) {
-    for (i, b) in mem[at..at + size as usize].iter_mut().enumerate() {
-        *b = (v >> (8 * (size as usize - 1 - i))) as u8;
+    match size {
+        1 => mem[at] = v as u8,
+        2 => mem[at..at + 2].copy_from_slice(&(v as u16).to_be_bytes()),
+        _ => mem[at..at + 4].copy_from_slice(&v.to_be_bytes()),
     }
 }
 
@@ -210,7 +232,10 @@ fn mask(size: u8) -> u32 {
 
 #[derive(Clone)]
 pub struct SystemBus {
+    /// The SDRAM. Write it through the bus once the CPU runs: the bus keeps decoded
+    /// instructions, and only its writes clear them.
     pub sdram: Vec<u8>,
+    code: CodeCache,
     pub on_chip: Vec<u8>,
     pub flash: Flash,
     /// Peripheral latches by byte address: the latched modules, and unknown registers under
@@ -256,6 +281,7 @@ impl SystemBus {
     pub fn new(unknown: UnknownAccess) -> SystemBus {
         let mut bus = SystemBus {
             sdram: vec![0; SDRAM_SIZE],
+            code: CodeCache::default(),
             on_chip: vec![0; ON_CHIP_SIZE],
             flash: Flash::erased(),
             latches: HashMap::new(),
@@ -309,8 +335,27 @@ impl SystemBus {
         }
     }
 
+    #[inline]
     pub fn read(&mut self, a: u32, size: u8) -> u32 {
-        let value = match decode(a) {
+        // Memory first: most accesses are to SDRAM or on-chip RAM.
+        let value = if let Some(o) = sdram_offset(a) {
+            get(&self.sdram, o, size)
+        } else if let Some(o) = on_chip_offset(a) {
+            get(&self.on_chip, o, size)
+        } else {
+            self.read_other(a, size)
+        };
+        self.accesses.push(Access {
+            addr: a,
+            size,
+            value,
+            write: false,
+        });
+        value
+    }
+
+    fn read_other(&mut self, a: u32, size: u8) -> u32 {
+        match decode(a) {
             Target::Sdram(o) => get(&self.sdram, o, size),
             Target::OnChip(o) => get(&self.on_chip, o, size),
             Target::Flash(o) => match size {
@@ -332,16 +377,10 @@ impl SystemBus {
             Target::Wsp(o) => self.wsp.read(o, size),
             Target::StandIn(what) => self.stand_in(a, size, None, what),
             Target::Unknown(what) => self.unknown(a, size, None, what),
-        };
-        self.accesses.push(Access {
-            addr: a,
-            size,
-            value,
-            write: false,
-        });
-        value
+        }
     }
 
+    #[inline]
     pub fn write(&mut self, a: u32, size: u8, value: u32) {
         let value = value & mask(size);
         self.accesses.push(Access {
@@ -350,8 +389,22 @@ impl SystemBus {
             value,
             write: true,
         });
+        if let Some(o) = sdram_offset(a) {
+            put(&mut self.sdram, o, size, value);
+            self.code.written(o, size);
+        } else if let Some(o) = on_chip_offset(a) {
+            put(&mut self.on_chip, o, size, value);
+        } else {
+            self.write_other(a, size, value);
+        }
+    }
+
+    fn write_other(&mut self, a: u32, size: u8, value: u32) {
         match decode(a) {
-            Target::Sdram(o) => put(&mut self.sdram, o, size, value),
+            Target::Sdram(o) => {
+                put(&mut self.sdram, o, size, value);
+                self.code.written(o, size);
+            }
             Target::OnChip(o) => put(&mut self.on_chip, o, size, value),
             Target::Flash(o) => match size {
                 1 => self.flash.write16(o & !1, value as u16),
@@ -505,22 +558,28 @@ impl SystemBus {
     }
 
     /// The interrupt the INTC sends to the CPU now, if any.
+    #[inline]
     pub fn interrupt(&mut self) -> Option<Request> {
         if self.irq_dirty {
-            self.irq_dirty = false;
-            let mut v = std::mem::take(&mut self.requesting);
-            v.clear();
-            self.cmt.requests(&mut v);
-            self.mtu2.requests(&mut v);
-            self.dmac.requests(&mut v);
-            self.iic3.requests(&mut v);
-            self.sdhi.requests(&mut v);
-            self.adc.requests(&mut v);
-            self.scif.requests(&mut v);
-            self.irq = self.intc.select(v.iter().copied());
-            self.requesting = v;
+            self.select_interrupt();
         }
         self.irq
+    }
+
+    #[cold]
+    fn select_interrupt(&mut self) {
+        self.irq_dirty = false;
+        let mut v = std::mem::take(&mut self.requesting);
+        v.clear();
+        self.cmt.requests(&mut v);
+        self.mtu2.requests(&mut v);
+        self.dmac.requests(&mut v);
+        self.iic3.requests(&mut v);
+        self.sdhi.requests(&mut v);
+        self.adc.requests(&mut v);
+        self.scif.requests(&mut v);
+        self.irq = self.intc.select(v.iter().copied());
+        self.requesting = v;
     }
 
     fn io_kind(&self, a: u32) -> Io {
@@ -619,6 +678,42 @@ fn latched(r: &Register) -> bool {
     LATCHED_MODULES.contains(&r.module)
 }
 
+impl SystemBus {
+    /// The instruction at `a`, decoded from memory as [`Bus::fetch_insn`]'s default does.
+    fn decode_insn(&mut self, a: u32) -> Option<(Insn, u32)> {
+        let first = self.fetch16(a)?;
+        match Decoder::get().first(first) {
+            Insn::Ext32 => {
+                let second = self.fetch16(a.wrapping_add(2))?;
+                Some((decode32(first, second), 4))
+            }
+            insn => Some((insn, 2)),
+        }
+    }
+
+    /// The decoded instruction at `a` (even) in SDRAM, from the cache or decoded into it:
+    /// what [`Bus::fetch_insn`] gives, with no side effect. `None` outside SDRAM (and in its
+    /// last 4 bytes), where a fetch may have one.
+    #[inline]
+    pub(crate) fn code_entry(&mut self, a: u32) -> Option<Entry> {
+        if let Some(e) = self.code.get(a) {
+            return Some(e);
+        }
+        let o = sdram_offset(a)?;
+        if o + 4 > SDRAM_SIZE {
+            return None;
+        }
+        let word = get(&self.sdram, o, 2) as u16;
+        let (insn, len) = match Decoder::get().first(word) {
+            Insn::Ext32 => (decode32(word, get(&self.sdram, o + 2, 2) as u16), 4),
+            insn => (insn, 2),
+        };
+        let e = Entry { insn, word, len };
+        self.code.put(a, e);
+        Some(e)
+    }
+}
+
 impl Bus for SystemBus {
     fn read8(&mut self, a: u32) -> u8 {
         self.read(a, 1) as u8
@@ -637,6 +732,22 @@ impl Bus for SystemBus {
     }
     fn write32(&mut self, a: u32, v: u32) {
         self.write(a, 4, v)
+    }
+
+    fn fetch_insn(&mut self, a: u32) -> Option<(Insn, u32)> {
+        match self.code_entry(a) {
+            Some(e) => Some((e.insn, e.len as u32)),
+            None => self.decode_insn(a),
+        }
+    }
+
+    fn fetch_slot(&mut self, a: u32) -> Option<Insn> {
+        if let Some(e) = self.code.get(a) {
+            // A 32-bit instruction's first word decodes as Ext32 on its own.
+            return Some(if e.len == 4 { Insn::Ext32 } else { e.insn });
+        }
+        let word = self.fetch16(a)?;
+        Some(Decoder::get().first(word))
     }
 
     fn fetch16(&mut self, a: u32) -> Option<u16> {

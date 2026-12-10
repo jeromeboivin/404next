@@ -82,7 +82,6 @@ fn latch_mode_logs_and_carries_on() {
     let file = update_file(&[mov_l(0, 0, 1), 0xE001, 0x2100, 0x6210, SLEEP], &[SSCRH_0]);
     let options = Options {
         unknown: UnknownAccess::Latch,
-        ..Options::default()
     };
     let mut m = Machine::direct_boot(&file, &options).unwrap();
     assert_eq!(m.run(100, &[]), Stop::Sleep { pc: 0x0C08_0808 });
@@ -277,6 +276,30 @@ fn countdown_loops_run_at_once_with_the_same_result() {
         (&whole.0, whole.1, whole.2, whole.3, whole.4, whole.5)
     );
     assert_ne!(slow.6, whole.6);
+}
+
+#[test]
+fn code_rewritten_in_sdram_runs_as_rewritten() {
+    // The bus keeps decoded instructions; a write must replace what runs next. The program
+    // runs `mov #1,r0` at 0x0C080806, rewrites it to `mov #7,r0` through the uncached view and
+    // runs it again.
+    let code = [
+        mov_l(0, 0, 1), // r1 = 0x2C080806
+        mov_l(1, 1, 2), // r2 = mov #7,r0
+        0xE300,         // r3 = 0
+        0xE001,         // 0x0C080806: mov #1,r0
+        0x6603,         // r6 = r0
+        0x7301,         // r3 += 1
+        0x2121,         // mov.w r2,@r1
+        0x6033,         // r0 = r3
+        0x8801,         // cmp/eq #1,r0
+        0x89F8,         // bt 0x0C080806
+        SLEEP,
+    ];
+    let file = update_file(&code, &[0x2C08_0806, 0xE007]);
+    let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
+    assert_eq!(m.run(1000, &[]), Stop::Sleep { pc: 0x0C08_0814 });
+    assert_eq!((m.cpu.r[3], m.cpu.r[6]), (2, 7));
 }
 
 #[test]

@@ -107,20 +107,39 @@ from 220 Hz up in steps of 55 Hz. Each test is skipped without `official/`.
 
 ## Speed
 
-On this host, with 1.07 and a release build:
+With 1.07 and a release build, on a 2015 desktop CPU (Xeon E3-1245 v5, 3.5 GHz), best of three runs:
 
 | Run | Machine time | Host time | Share of real time |
 |---|---|---|---|
-| Boot to the Play page | 3.2 s | 3.3 s | about real time |
-| Idle on the Play page | 2 s | 4.9 s | 41% |
-| One pad playing | 2 s | 4.7 s | 43% |
+| Boot to the Play page | 3.2 s | 1.6 s | 200% |
+| Idle on the Play page | 2 s | 1.65 s | 121% |
+| One pad playing | 2 s | 1.65 s | 121% |
 
-- **Boot.** Busy loops run at once (see below).
-- **Idle and playing.** Once the audio streams run, 1.07's mixer processes 12 voices for every block, playing or
-  not.
+Once the audio streams run, 1.07's mixer processes 12 voices for every block, playing or not. Most of the host
+time goes there: about 38 million interpreted steps per second of machine time. At E9's commit the same runs
+took 4.5 s (45% of real time). These changes made the difference, and none of them changes what runs: the trace
+hashes of the three runs are the same as before.
 
-Real-time sound in the debugger needs a faster CPU path, such as a block cache. Until then the debugger's sound
-has gaps, and headless runs are unaffected.
+| Change | Host time for 1 s idle |
+|---|---|
+| E9 as committed | 2.35 s |
+| Memory words read and written whole, not byte by byte | 2.13 s |
+| The busy-loop check reads one word, and the rest only on a match | 1.84 s |
+| Decoded instructions cached on the bus (below), fetched once per step | 1.22 s |
+| Register numbers masked to 4 bits, so indexing needs no bounds check | 1.09 s |
+| A fast path for SDRAM and on-chip RAM accesses | 1.06 s |
+| The instruction step inlined into the machine's step | 0.91 s |
+| Fixed-size history rings (64 steps, 512 accesses) | 0.83 s |
+
+The two emulator crates are built as one codegen unit each in release builds (`Cargo.toml`). Fat LTO over
+the whole binary was no faster and took 4 minutes to link.
+
+**Decoded instructions** (`code.rs`). The bus keeps the decoded form of each instruction fetched from SDRAM in
+a direct-mapped table of 64K slots, keyed by address.
+- Every write to SDRAM empties the slots it may touch, including a 32-bit instruction starting in the halfword
+  before, so rewritten code runs as rewritten (`tests/boot.rs` checks this).
+- Code elsewhere (on-chip RAM, flash) is decoded at each fetch, as before.
+- A copy of the machine starts with an empty table.
 
 **Busy loops.** `Machine::step` recognises three of 1.07's busy loops by their code and runs as many passes at
 once as the next device event allows. The result is the same, and only the trace hash differs, since fewer

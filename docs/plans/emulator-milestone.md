@@ -97,7 +97,7 @@ Each step ends with something runnable and a check that proves it.
   - port data registers B, C, E and F;
   - WSP program and table uploads;
   - a wait on IIC3 channel 1's ICSR at 0x0C0AEE00, which never ends on a latch. **E5 therefore also needs a minimal IIC3**, not only the modules listed below.
-- **Speed.** About 25–30 M instructions per second in a release build, with history and hash; the bare interpreter does about 40. Real time needs much more: see E9.
+- **Speed.** About 25–30 M instructions per second in a release build, with history and hash; the bare interpreter does about 40. Real time needs much more: see E9 (since E9, real time is reached).
 
 **E5: Interrupts, timers and the RTOS.** INTC, CMT, MTU2, DMAC, CPG and WDT, as far as the firmware uses them, on a single scheduler that orders CPU time and device events deterministically.
 *Done when* the RTOS tick runs, tasks switch, and the start task reaches the card-wait loop at 0x0C0F127C.
@@ -192,9 +192,11 @@ Each step ends with something runnable and a check that proves it.
   input, which the recorded file holds exactly and pad C1 plays back exactly. `tests/boot.rs` checks that
   the busy-loop skip leaves the machine state unchanged. Skipped without `official/`; about 40 s.
 - **Gaps**:
-  - **Speed.** With the audio streams running, emulation is at about 40% of real time, playing or not, since
-    1.07's mixer handles 12 voices per block. The debugger's sound has gaps. Real time needs a faster CPU
-    path (a block cache), which the exit criterion "dry audio close to real time" depends on.
+  - ~~**Speed.** With the audio streams running, emulation is at about 40% of real time, playing or not, since
+    1.07's mixer handles 12 voices per block. The debugger's sound has gaps.~~ Closed after E9: 121% of real
+    time on a 2015 desktop CPU, idle or playing, with the same trace hashes (`docs/hardware/wsp.md`, Speed).
+    A cache of decoded instructions, an inlined step, cheaper memory accesses and fixed-size history rings
+    did it; no translation to native code was needed.
   - **Resampling and input monitoring.** Resampling (recording what the pads play) and EXT SOURCE monitoring
     need WSP routing bits that the stand-in ignores. They are not modelled.
   - **Input gain.** The line input reaches 1.07 at unity: the CTRL 3 input level is applied in the WSP and

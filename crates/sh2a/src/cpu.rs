@@ -21,6 +21,28 @@ pub trait Bus {
     fn fetch16(&mut self, addr: u32) -> Option<u16> {
         Some(self.read16(addr))
     }
+
+    /// The instruction at `addr` (even), decoded, with its length in bytes: a 32-bit
+    /// instruction's second word is fetched too. `None` is an address error. A bus may answer
+    /// from a cache of decoded instructions, as long as it gives what this default gives.
+    fn fetch_insn(&mut self, addr: u32) -> Option<(Insn, u32)> {
+        let first = self.fetch16(addr)?;
+        match Decoder::get().first(first) {
+            Insn::Ext32 => {
+                let second = self.fetch16(addr.wrapping_add(2))?;
+                Some((decode32(first, second), 4))
+            }
+            insn => Some((insn, 2)),
+        }
+    }
+
+    /// The instruction at `addr` (even) as a delay slot sees it: the first word only, so a
+    /// 32-bit instruction is [`Insn::Ext32`]. `None` is an address error. Like
+    /// [`Bus::fetch_insn`], it may come from a cache.
+    fn fetch_slot(&mut self, addr: u32) -> Option<Insn> {
+        let word = self.fetch16(addr)?;
+        Some(Decoder::get().first(word))
+    }
 }
 
 /// SR bits.
@@ -200,17 +222,24 @@ impl Cpu {
         let Some((insn, len)) = self.fetch(bus, addr) else {
             return self.raise(bus, vector::ADDRESS_ERROR, addr);
         };
+        self.step_decoded(bus, insn, len)
+    }
+
+    /// [`Cpu::step`] with the instruction at the PC already fetched and decoded, as
+    /// [`Bus::fetch_insn`] gives it (`len` 2 or 4). The CPU must be awake and the PC even.
+    #[inline(always)]
+    pub fn step_decoded<B: Bus>(&mut self, bus: &mut B, insn: Insn, len: u32) -> Step {
+        let addr = self.pc;
         self.instructions += 1;
         match self.exec(bus, insn, addr) {
             Flow::Next => self.pc = addr.wrapping_add(len),
             Flow::Jump(target) => self.pc = target,
             Flow::Delayed(target) => {
                 let slot = addr.wrapping_add(2);
-                let Some(word) = bus.fetch16(slot) else {
+                let Some(slot_insn) = bus.fetch_slot(slot) else {
                     self.pc = target;
                     return self.raise(bus, vector::ADDRESS_ERROR, target);
                 };
-                let slot_insn = Decoder::get().first(word);
                 self.pc = target;
                 if slot_insn.slot_illegal() {
                     return self.raise(bus, vector::SLOT_ILLEGAL, target);
@@ -251,14 +280,7 @@ impl Cpu {
         if addr & 1 != 0 {
             return None;
         }
-        let first = bus.fetch16(addr)?;
-        match Decoder::get().first(first) {
-            Insn::Ext32 => {
-                let second = bus.fetch16(addr.wrapping_add(2))?;
-                Some((decode32(first, second), 4))
-            }
-            insn => Some((insn, 2)),
-        }
+        bus.fetch_insn(addr)
     }
 
     /// Exception processing: saves SR and `pc` on the stack and jumps through the vector.
@@ -470,12 +492,14 @@ impl Cpu {
     }
 
     /// Executes one decoded instruction located at `addr`.
+    #[inline(always)]
     fn exec<B: Bus>(&mut self, bus: &mut B, insn: Insn, addr: u32) -> Flow {
         use Insn::*;
         let pc4 = addr.wrapping_add(4);
+        // Register fields are 4 bits: the mask only tells the compiler so.
         macro_rules! r {
             ($i:expr) => {
-                self.r[$i as usize]
+                self.r[$i as usize & 15]
             };
         }
         match insn {
@@ -1091,10 +1115,10 @@ impl Cpu {
         let old_q = self.flag(sr::Q);
         let mbit = self.flag(sr::M);
         let t = self.sr & sr::T;
-        let mut q = self.r[n as usize] >> 31 != 0;
-        self.r[n as usize] = (self.r[n as usize] << 1) | t;
-        let divisor = self.r[m as usize];
-        let rn = &mut self.r[n as usize];
+        let mut q = self.r[n as usize & 15] >> 31 != 0;
+        self.r[n as usize & 15] = (self.r[n as usize & 15] << 1) | t;
+        let divisor = self.r[m as usize & 15];
+        let rn = &mut self.r[n as usize & 15];
         let before = *rn;
         let subtract = old_q == mbit;
         let carry = if subtract {

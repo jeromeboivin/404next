@@ -542,7 +542,6 @@ fn boot(file: &[u8], latch: bool, inputs: &Inputs) -> Result<Machine, String> {
         } else {
             UnknownAccess::Stop
         },
-        ..Options::default()
     };
     let mut m = Machine::direct_boot(file, &options).map_err(|e| e.to_string())?;
     if let Some(c) = &inputs.card {

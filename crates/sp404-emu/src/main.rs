@@ -294,7 +294,6 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
         } else {
             UnknownAccess::Stop
         },
-        ..Options::default()
     };
     let mut m = Machine::direct_boot(&read(path)?, &options).map_err(|e| format!("{path}: {e}"))?;
     if let Some(spec) = &args.card {

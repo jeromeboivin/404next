@@ -36,6 +36,9 @@ enum BusyLoop {
     TickWait,
 }
 
+/// The first words of [`BUSY_LOOPS`], to rule most instructions out at once.
+const LOOP_FIRST_WORDS: [u16; 3] = [BUSY_LOOPS[0].0[0], BUSY_LOOPS[1].0[0], BUSY_LOOPS[2].0[0]];
+
 const BUSY_LOOPS: [(&[u16], BusyLoop); 3] = [
     (&[0x6433, 0x73FF, 0x4415, 0x89FB], BusyLoop::Countdown),
     (
@@ -51,18 +54,19 @@ const BUSY_LOOPS: [(&[u16], BusyLoop); 3] = [
 #[derive(Debug, Clone)]
 pub struct Options {
     pub unknown: UnknownAccess,
-    /// How many recent instructions to keep for reports.
-    pub history: usize,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Options {
             unknown: UnknownAccess::Stop,
-            history: 64,
         }
     }
 }
+
+/// Recent steps kept for reports and the debugger (a power of two: the history is a ring
+/// whose size is fixed, to keep each step cheap), with up to 8 data accesses each.
+pub const HISTORY: usize = 64;
 
 /// Why a run stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,9 +198,9 @@ pub struct Machine {
     hash: u64,
     /// Steps taken (see [`Record::seq`]).
     seq: u64,
-    history: Ring<Record>,
+    history: Ring<Record, HISTORY>,
     /// Data accesses of recent steps, tagged with their `seq`.
-    history_accesses: Ring<(u64, Access)>,
+    history_accesses: Ring<(u64, Access), { HISTORY * 8 }>,
     trace: Option<Box<dyn Write + Send>>,
     /// Interrupts accepted, by vector.
     pub interrupts: BTreeMap<u32, u64>,
@@ -227,14 +231,14 @@ impl Clone for Machine {
 }
 
 impl Machine {
-    pub fn new(cpu: Cpu, bus: SystemBus, options: &Options) -> Machine {
+    pub fn new(cpu: Cpu, bus: SystemBus) -> Machine {
         Machine {
             cpu,
             bus,
             hash: HASH_SEED,
             seq: 0,
-            history: Ring::new(options.history),
-            history_accesses: Ring::new(options.history * 8),
+            history: Ring::new(),
+            history_accesses: Ring::new(),
             trace: None,
             interrupts: BTreeMap::new(),
             watch: Vec::new(),
@@ -279,7 +283,7 @@ impl Machine {
         let word = |i: usize| u32::from_be_bytes(file.image[i..i + 4].try_into().unwrap());
         cpu.pc = word(0);
         cpu.r[15] = word(4);
-        Ok(Machine::new(cpu, bus, options))
+        Ok(Machine::new(cpu, bus))
     }
 
     /// Turns the machine off and on again: the flash and the card in the slot keep their
@@ -324,6 +328,7 @@ impl Machine {
     ///   if their next event is due;
     /// - or the passes of a busy-wait loop up to the next device event, at once
     ///   ([`Machine::fast_forward`]).
+    #[inline]
     pub fn step(&mut self) -> Option<Stop> {
         self.bus.intc.bank_number = self.cpu.bn as u8;
         if let Some(req) = self.bus.interrupt()
@@ -345,22 +350,32 @@ impl Machine {
             return None;
         }
 
-        if self.skip_busy_loop() {
+        let pc = self.cpu.pc;
+        // SDRAM code comes decoded from the bus's cache; anything else goes the CPU's own way.
+        let entry = if pc & 1 == 0 {
+            self.bus.code_entry(pc)
+        } else {
+            None
+        };
+        let may_loop = entry.is_none_or(|e| LOOP_FIRST_WORDS.contains(&e.word));
+        if may_loop && self.skip_busy_loop() {
             return None;
         }
-        let pc = self.cpu.pc;
         let n = self.cpu.instructions;
         self.bus.pc = pc;
         self.bus.accesses.clear();
-        let result = self.cpu.step(&mut self.bus);
+        let result = match entry {
+            Some(e) => self.cpu.step_decoded(&mut self.bus, e.insn, e.len as u32),
+            None => self.cpu.step(&mut self.bus),
+        };
         self.bus.now += (self.cpu.instructions - n) * CYCLES_PER_INSTRUCTION;
         self.record(n, pc, None);
         if self.bus.now >= self.bus.next_event {
             self.bus.update();
         }
 
-        if let Some(fault) = self.bus.fault.take() {
-            return Some(Stop::Unknown(fault));
+        if self.bus.fault.is_some() {
+            return self.bus.fault.take().map(Stop::Unknown);
         }
         match result {
             Step::Exception { vector, .. } if fatal(vector) => Some(Stop::Exception { vector, pc }),
@@ -394,36 +409,41 @@ impl Machine {
     }
 
     /// Hashes a step and adds it to the history and the trace.
+    #[inline]
     fn record(&mut self, n: u64, pc: u32, interrupt: Option<u32>) {
         let seq = self.seq;
         self.seq += 1;
-        self.hash = mix(self.hash, pc);
+        let mut hash = mix(self.hash, pc);
         for a in &self.bus.accesses {
-            self.hash = mix(mix(self.hash, a.addr), a.value ^ (a.write as u32) << 31);
+            hash = mix(mix(hash, a.addr), a.value ^ (a.write as u32) << 31);
+            self.history_accesses.push((seq, *a));
         }
+        self.hash = hash;
         self.history.push(Record {
             seq,
             n,
             pc,
             interrupt,
         });
-        for a in &self.bus.accesses {
-            self.history_accesses.push((seq, *a));
-        }
         if self.trace.is_some() {
-            let line = match interrupt {
-                None => self.trace_line(n, pc),
-                Some(v) => format!(
-                    "{n:>10} {pc:08X} interrupt {:<31} -> {:08X}",
-                    interrupt_name(v),
-                    self.cpu.pc
-                ),
-            };
-            if let Some(out) = &mut self.trace {
-                // A failing trace writer must not change the run; drop the trace instead.
-                if writeln!(out, "{line}").is_err() {
-                    self.trace = None;
-                }
+            self.write_trace(n, pc, interrupt);
+        }
+    }
+
+    #[cold]
+    fn write_trace(&mut self, n: u64, pc: u32, interrupt: Option<u32>) {
+        let line = match interrupt {
+            None => self.trace_line(n, pc),
+            Some(v) => format!(
+                "{n:>10} {pc:08X} interrupt {:<31} -> {:08X}",
+                interrupt_name(v),
+                self.cpu.pc
+            ),
+        };
+        if let Some(out) = &mut self.trace {
+            // A failing trace writer must not change the run; drop the trace instead.
+            if writeln!(out, "{line}").is_err() {
+                self.trace = None;
             }
         }
     }
@@ -433,16 +453,15 @@ impl Machine {
     pub fn run(&mut self, max: u64, breakpoints: &[u32]) -> Stop {
         let end = self.cpu.instructions.saturating_add(max);
         let steps = self.seq.saturating_add(max);
+        let (any_break, any_watch) = (!breakpoints.is_empty(), !self.watch.is_empty());
         while self.cpu.instructions < end && self.seq < steps {
             if let Some(stop) = self.step() {
                 return stop;
             }
-            if breakpoints.contains(&self.cpu.pc) {
+            if any_break && breakpoints.contains(&self.cpu.pc) {
                 return Stop::Breakpoint(self.cpu.pc);
             }
-            if !self.watch.is_empty()
-                && let Some(addr) = self.watched_write()
-            {
+            if any_watch && let Some(addr) = self.watched_write() {
                 return Stop::Watchpoint {
                     addr,
                     pc: self.bus.pc,
@@ -467,11 +486,15 @@ impl Machine {
             return false;
         }
         let pc = self.cpu.pc;
+        let Some(first) = self.bus.peek(pc, 2) else {
+            return false;
+        };
         let at = |m: &Self, words: &[u16]| {
-            words
-                .iter()
-                .enumerate()
-                .all(|(i, &w)| m.bus.peek(pc + 2 * i as u32, 2) == Some(w as u32))
+            words[0] as u32 == first
+                && words[1..]
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &w)| m.bus.peek(pc + 2 * (i as u32 + 1), 2) == Some(w as u32))
         };
         let Some((words, kind)) = BUSY_LOOPS.iter().find(|(w, _)| at(self, w)) else {
             return false;
@@ -556,44 +579,37 @@ impl Machine {
     }
 }
 
-/// A fixed-size ring that overwrites its oldest entry (capacity rounded up to a power of two;
-/// capacity 0 keeps nothing).
+/// A ring of `N` items (a power of two) that overwrites its oldest.
 #[derive(Clone)]
-struct Ring<T> {
-    items: Vec<T>,
+struct Ring<T, const N: usize> {
+    items: Box<[T; N]>,
+    /// Items ever pushed.
     next: usize,
-    len: usize,
 }
 
-impl<T: Copy + Default> Ring<T> {
-    fn new(capacity: usize) -> Ring<T> {
-        let cap = if capacity == 0 {
-            0
-        } else {
-            capacity.next_power_of_two()
-        };
+impl<T: Copy + Default, const N: usize> Ring<T, N> {
+    const MASK: usize = {
+        assert!(N.is_power_of_two());
+        N - 1
+    };
+
+    fn new() -> Ring<T, N> {
         Ring {
-            items: vec![T::default(); cap],
+            items: Box::new([T::default(); N]),
             next: 0,
-            len: 0,
         }
     }
 
     #[inline]
     fn push(&mut self, v: T) {
-        let cap = self.items.len();
-        if cap == 0 {
-            return;
-        }
-        self.items[self.next & (cap - 1)] = v;
-        self.next = self.next.wrapping_add(1);
-        self.len = (self.len + 1).min(cap);
+        self.items[self.next & Self::MASK] = v;
+        self.next += 1;
     }
 
     /// Oldest first.
     fn iter(&self) -> impl Iterator<Item = &T> {
-        let mask = self.items.len().wrapping_sub(1);
-        (self.next - self.len..self.next).map(move |i| &self.items[i & mask])
+        let len = self.next.min(N);
+        (self.next - len..self.next).map(move |i| &self.items[i & Self::MASK])
     }
 }
 

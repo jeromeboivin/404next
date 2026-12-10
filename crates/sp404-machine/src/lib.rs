@@ -16,6 +16,7 @@ pub mod bus;
 pub mod card;
 pub mod clock;
 pub mod cmt;
+mod code;
 pub mod dmac;
 pub mod flash;
 pub mod gate;
