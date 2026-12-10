@@ -5,7 +5,7 @@
 //! - Modelled peripherals: INTC, CMT, MTU2, DMAC, IIC3 and the SD host with behaviour; BSC, CPG,
 //!   power-down, PFC and cache control as latches.
 //! - Stand-ins are devices a later step models, latched for now so boot can get past them: the
-//!   serial ports (E8) and the WSP DSP (E9).
+//!   unused serial ports 1–3 and the WSP DSP (E9).
 //! - Unknown: an unmapped area, or a peripheral register no model handles.
 //!
 //! Stand-in and unknown accesses go into the [`AccessLog`]. Under [`UnknownAccess::Stop`] the first
@@ -31,6 +31,7 @@ use crate::panel::{self, Button};
 use crate::ports::{self, Ports};
 use crate::registers::{Register, Registers};
 use crate::regs::{self, Regs};
+use crate::scif::{self, Scif};
 use crate::sdhi::{self, Sdhi};
 
 pub const SDRAM_BASE: u32 = 0x0C00_0000;
@@ -44,7 +45,8 @@ pub const IO_BASE: u32 = 0xFFFC_0000;
 /// latches. Any other module is unknown until a later step models it.
 const LATCHED_MODULES: &[&str] = &["BSC", "CPG", "Power-down", "PFC", "Cache"];
 
-/// Peripheral modules latched as stand-ins until a later step models them.
+/// Peripheral modules latched as stand-ins until a later step models them. SCIF0 is modelled
+/// (MIDI IN); channels 1–3 are unused.
 const STAND_IN_MODULES: &[&str] = &["SCIF"];
 
 /// The analog inputs at power-on: the knobs at their centre (CTRL 1–3 on AN2, AN1, AN0) and
@@ -226,6 +228,7 @@ pub struct SystemBus {
     pub iic3: Iic3,
     pub ports: Ports,
     pub adc: Adc,
+    pub scif: Scif,
     pub sdhi: Sdhi,
     /// Machine time in CPU cycles ([`crate::clock`]).
     pub now: u64,
@@ -263,6 +266,7 @@ impl SystemBus {
             iic3: Iic3::new(),
             ports: Ports::new(),
             adc: Adc::with_inputs(DEFAULT_ANALOG),
+            scif: Scif::new(),
             sdhi: Sdhi::new(),
             now: 0,
             next_event: NEVER,
@@ -400,6 +404,8 @@ impl SystemBus {
             go(&mut self.ports, a, size, write, now)
         } else if adc::contains(a) {
             go(&mut self.adc, a, size, write, now)
+        } else if scif::contains(a) {
+            go(&mut self.scif, a, size, write, now)
         } else {
             return None;
         };
@@ -431,7 +437,8 @@ impl SystemBus {
             .cmt
             .next_event()
             .min(self.mtu2.next_event())
-            .min(self.adc.next_event());
+            .min(self.adc.next_event())
+            .min(self.scif.next_event());
     }
 
     /// Brings the devices up to `now` (called when `now` reaches `next_event`).
@@ -439,6 +446,7 @@ impl SystemBus {
         self.cmt.update(self.now);
         self.mtu2.update(self.now);
         self.adc.update(self.now);
+        self.scif.update(self.now);
         self.changed();
     }
 
@@ -454,6 +462,19 @@ impl SystemBus {
     /// Turns knob `k` (0 = CTRL 1 … 2 = CTRL 3) to `position`, 0–1023.
     pub fn knob(&mut self, k: usize, position: u16) {
         self.adc.inputs[panel::KNOBS[k].1] = position.min(1023);
+    }
+
+    /// Sends `bytes` to MIDI IN (SCIF0's RxD), starting now or after the bytes already queued.
+    pub fn midi_in(&mut self, bytes: &[u8]) {
+        self.midi_in_at(self.now, bytes);
+    }
+
+    /// Sends `bytes` to MIDI IN, starting no earlier than machine time `at`.
+    pub fn midi_in_at(&mut self, at: u64, bytes: &[u8]) {
+        for &b in bytes {
+            self.scif.receive(at, b);
+        }
+        self.changed();
     }
 
     /// A DREQ edge on DMA channel `i` (0–3).
@@ -475,6 +496,7 @@ impl SystemBus {
             self.iic3.requests(&mut v);
             self.sdhi.requests(&mut v);
             self.adc.requests(&mut v);
+            self.scif.requests(&mut v);
             self.irq = self.intc.select(v.iter().copied());
             self.requesting = v;
         }

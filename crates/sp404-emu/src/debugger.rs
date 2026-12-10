@@ -1,10 +1,14 @@
 //! The debugger window: registers, disassembly with breakpoints, memory, the recent trace, the
-//! unknown-access log and the stop report, next to the live front panel ([`PanelView`]).
+//! unknown-access log and the stop report, next to the live front panel ([`PanelView`]) and
+//! MIDI IN ([`MidiPort`], and a MIDI file replayed at each power-on).
 
 use eframe::egui::{self, Color32, RichText, Sense};
 use sp404_machine::card::Card;
+use sp404_machine::clock::ms;
+use sp404_machine::midi::{self, Event};
 use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
 
+use crate::midi_port::MidiPort;
 use crate::panel_view::PanelView;
 
 /// Instructions per frame while running: about 10 ms of emulation.
@@ -37,6 +41,9 @@ pub struct Debugger {
     tab: Tab,
     message: String,
     panel: PanelView,
+    midi_port: MidiPort,
+    /// A MIDI file played into MIDI IN at each power-on, from the given time in ms.
+    midi_file: Option<(Vec<Event>, u64)>,
 }
 
 impl Debugger {
@@ -46,8 +53,9 @@ impl Debugger {
         symbols: Symbols,
         latch: bool,
         card: Option<Card>,
+        midi_file: Option<(Vec<Event>, u64)>,
     ) -> Result<Debugger, String> {
-        let machine = boot(&file, latch, card.clone())?;
+        let machine = boot(&file, latch, card.clone(), midi_file.as_ref())?;
         Ok(Debugger {
             file,
             card,
@@ -64,11 +72,18 @@ impl Debugger {
             tab: Tab::Trace,
             message: String::new(),
             panel: PanelView::default(),
+            midi_port: MidiPort::default(),
+            midi_file,
         })
     }
 
     fn reset(&mut self) {
-        match boot(&self.file, self.latch, self.card.clone()) {
+        match boot(
+            &self.file,
+            self.latch,
+            self.card.clone(),
+            self.midi_file.as_ref(),
+        ) {
             Ok(mut m) => {
                 // The knobs stay where they were; buttons held with a right-click stay held, so
                 // they are down at power-on.
@@ -381,6 +396,7 @@ impl eframe::App for Debugger {
         }
         if self.running {
             self.stop = None;
+            self.midi_port.feed(&mut self.machine);
             self.run_slice();
             ui.ctx().request_repaint();
         }
@@ -391,7 +407,19 @@ impl eframe::App for Debugger {
             .show(ui, |ui| self.registers(ui));
         egui::Panel::right("panel")
             .default_size(380.0)
-            .show(ui, |ui| self.panel.ui(ui, &mut self.machine));
+            .show(ui, |ui| {
+                self.panel.ui(ui, &mut self.machine);
+                ui.separator();
+                self.midi_port.ui(ui);
+                let s = &self.machine.bus.scif;
+                ui.label(format!(
+                    "SCIF0: {} bytes received, {} lost (receiver off), {} overruns, {} to come",
+                    s.received,
+                    s.dropped,
+                    s.overruns,
+                    s.pending()
+                ));
+            });
         egui::Panel::bottom("tabs")
             .resizable(true)
             .default_size(300.0)
@@ -400,7 +428,12 @@ impl eframe::App for Debugger {
     }
 }
 
-fn boot(file: &[u8], latch: bool, card: Option<Card>) -> Result<Machine, String> {
+fn boot(
+    file: &[u8],
+    latch: bool,
+    card: Option<Card>,
+    midi_file: Option<&(Vec<Event>, u64)>,
+) -> Result<Machine, String> {
     let options = Options {
         unknown: if latch {
             UnknownAccess::Latch
@@ -412,6 +445,9 @@ fn boot(file: &[u8], latch: bool, card: Option<Card>) -> Result<Machine, String>
     let mut m = Machine::direct_boot(file, &options).map_err(|e| e.to_string())?;
     if let Some(c) = card {
         m.bus.sdhi.insert(c);
+    }
+    if let Some((events, at)) = midi_file {
+        midi::schedule(&mut m.bus, events, ms(*at));
     }
     Ok(m)
 }

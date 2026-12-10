@@ -1,6 +1,6 @@
 # Symbols for Roland's SP-404SX/A application 1.07 (image at 0x0C080000).
 # Names and addresses only (no code). Seeded from EXTRAfirmware's notes (firmware/docs/DEV_NOTES.md)
-# and our own reading of the start-up, flash, kernel and SD code (E3–E7). Format: see crates/sp404-machine/src/symbols.rs.
+# and our own reading of the start-up, flash, kernel and SD code (E3–E8). Format: see crates/sp404-machine/src/symbols.rs.
 
 # Start-up
 0C080800 reset 0x30              # reset vector: IMASK = 15, SP, hook, then crt_start
@@ -128,10 +128,14 @@
 0C0D0150 show_string
 0C0F112C version_digits
 
-# Tempo, MIDI
+# Tempo, MIDI (see docs/hardware/midi.md)
 0C0F1A34 pattern_tempo_get
 0C0F1A3C pattern_tempo_set
 0C0F2528 midi_receive
+0C0E5128 scif0_rxi               # vector 194: drains the FIFO into the MIDI parser, clears RDF
+0C0E516C scif0_error             # vectors 192 and 193: empties the FIFO, clears ORER and the errors
+0C0E51F8 scif0_init              # 8N1, SCBRR = 32, receiver and RIE on; the transmitter stays off
+0CDAA510 tempo                   # data, 16-bit: BPM × 100; follows MIDI clock in MIDI SYNC Auto or Tempo
 
 # Power and cards
 0C0F0438 card_usable             # 1 only on a card an SP-404 formatted, folders and pad files included

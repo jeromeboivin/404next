@@ -66,9 +66,9 @@ one.
 | 10 | row 1, PE10 | multiplex row 4, bit 2 | as pad 1 |
 | 11 | row 1, PE11 | multiplex row 3, bit 7 | as pad 1 |
 | 12 | row 0, PE12 | multiplex row 4, bit 7 | as pad 1 |
-| HOLD | row 2, PE13 | multiplex row 4, bit 1 | *provisional*: its LED toggles on each press |
-| SUB PAD | row 3, PE13 | multiplex row 3, bit 1 | *provisional*: does nothing with no sample played yet |
-| EXT SOURCE | row 0, PE13 | multiplex row 4, bit 4 | lit only while held, like a pad |
+| HOLD | row 3, PE13 | multiplex row 3, bit 1 | *provisional*, by elimination (E8) |
+| SUB PAD | row 0, PE13 | multiplex row 4, bit 4 | lit while held; it plays the pad played last again (E8) |
+| EXT SOURCE | row 2, PE13 | multiplex row 4, bit 1 | its LED toggles on each press, and MIDI note 46 (the external source, in the manual) switches it on (E8) |
 | BANK A/F … E/J | row 4 PE10, row 4 PE11, row 3 PE12, row 4 PE12, row 4 PE13 | chain 0 bits 10, 11; chain 1 bits 2, 1, 0 | REMAIN shows the battery gauge on these LEDs (the manual puts it on the bank buttons). The format page blinks all five. The current bank stays lit |
 | FUNC | row 5, PE13 | chain 1, bit 11 | FUNC + pad 3 imports (Roland's support article) |
 | MIC | row 1, PE13 | multiplex row 5, bit 3 | *provisional*, by elimination: a toggle with an LED |
@@ -123,5 +123,5 @@ On a fresh card the Play page shows `---`, not a BPM.
 ## Tests
 
 `crates/sp404-machine/tests/panel.rs` covers the power-on display, MARK (1.07 and v2.30), CANCEL, the bank
-LEDs, REC and the pads, EXT SOURCE, and the import message on an SP-404-formatted card and on a PC-formatted
+LEDs, REC and the pads, SUB PAD and EXT SOURCE, and the import message on an SP-404-formatted card and on a PC-formatted
 one. The tests are skipped without `official/`.

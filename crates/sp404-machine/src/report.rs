@@ -88,6 +88,18 @@ pub fn report(m: &Machine, stop: &Stop, symbols: &Symbols) -> String {
         }
     }
 
+    let s = &m.bus.scif;
+    if s.received + s.dropped + s.overruns > 0 || s.pending() > 0 {
+        let _ = writeln!(
+            out,
+            "\nMIDI IN: {} bytes received, {} lost with the receiver off, {} overruns, {} still to come",
+            s.received,
+            s.dropped,
+            s.overruns,
+            s.pending()
+        );
+    }
+
     let _ = writeln!(
         out,
         "\nstand-in and unknown accesses ({} addresses):",

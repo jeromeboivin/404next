@@ -77,9 +77,9 @@ pub const BUTTONS: [Button; 45] = [
     b("10", k(1, 2), m(4, 2), Some('x')),
     b("11", k(1, 3), m(3, 7), Some('c')),
     b("12", k(0, 4), m(4, 7), Some('v')),
-    b("SUB PAD", k(3, 5), m(3, 1), None),
-    b("HOLD", k(2, 5), m(4, 1), None),
-    b("EXT SOURCE", k(0, 5), m(4, 4), None),
+    b("HOLD", k(3, 5), m(3, 1), None),
+    b("EXT SOURCE", k(2, 5), m(4, 1), None),
+    b("SUB PAD", k(0, 5), m(4, 4), None),
     // Banks: their LEDs also show the battery gauge.
     b("BANK A/F", k(4, 2), c(0, 10), Some('6')),
     b("BANK B/G", k(4, 3), c(0, 11), Some('7')),

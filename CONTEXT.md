@@ -39,7 +39,7 @@ A read or write by the firmware to something the emulator neither models nor sta
 _Avoid_: bus error, unmapped access (that is only one kind)
 
 **Stand-in**:
-A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins are temporary, holding a device's place until a later step models it (the serial ports); the DSP stand-in is permanent.
+A part of the emulated machine that imitates a real device only as far as the firmware needs, instead of modelling the device itself. Its accesses are logged but never stop a run. Some stand-ins hold a device's place until a later step models it, others stay because the firmware never uses the device (serial ports 1–3); the DSP stand-in is permanent.
 _Avoid_: stub, mock, fake
 
 **DSP stand-in**:

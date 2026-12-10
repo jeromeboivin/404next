@@ -129,14 +129,18 @@ fn rec_blinks_the_pads_ready_to_sample() {
 }
 
 #[test]
-fn ext_source_lights_while_held() {
+fn sub_pad_lights_while_held_and_ext_source_toggles() {
     let Some(stock) = stock() else { return };
     let mut m = play_page(&stock);
-    m.bus.button(b("EXT SOURCE"), true);
+    m.bus.button(b("SUB PAD"), true);
     wait(&mut m, ms(100)).unwrap();
+    assert!(lit(&mut m, b("SUB PAD")));
+    m.bus.button(b("SUB PAD"), false);
+    wait(&mut m, ms(100)).unwrap();
+    assert!(!lit(&mut m, b("SUB PAD")));
+    tap(&mut m, b("EXT SOURCE")).unwrap();
     assert!(lit(&mut m, b("EXT SOURCE")));
-    m.bus.button(b("EXT SOURCE"), false);
-    wait(&mut m, ms(100)).unwrap();
+    tap(&mut m, b("EXT SOURCE")).unwrap();
     assert!(!lit(&mut m, b("EXT SOURCE")));
 }
 
