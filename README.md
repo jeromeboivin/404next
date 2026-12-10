@@ -46,7 +46,9 @@ cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --midi song.mid --limit 2000000000   # MIDI file into MIDI IN from 3.5 s
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --line-in in.wav --audio-out out.wav --limit 2000000000   # 44.1 kHz WAV into the line input from 3.5 s; what it plays to a WAV
 cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
-cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate (about 6 s)
+cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 13 s)
+cargo run --release -p sp404-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
+sh scripts/flash-gate.sh                                                                      # the gate on 1.07 and on the fork's build
 ```
 
 The debugger window has a live panel. A click presses a pad or button. A right-click keeps a button held,
@@ -67,7 +69,9 @@ breakpoints and watchpoints at a point in the boot.
 
 The gate boots the build with a card without an update file (to the update check, then the Play page), then
 with Roland's file on the card (the update must flash it back), then power-cycles into the flashed firmware.
-It exits with status 0 only if every check passes (see `docs/plans/emulator-milestone.md`, E6).
+Meanwhile it replays each scripted session in `tests/scripts/` (format: `tests/scripts/README.md`): the panel
+behaviours every build must keep. It prints pass or FAIL for each check with the reason, and exits with status
+0 only if every check passes (see `docs/plans/emulator-milestone.md`, E6 and E10).
 
 The report gives the machine time, the interrupts accepted, the I²C transfers, the SD commands and every
 access to a stand-in or an unknown device. `symbols/1.07.sym` names addresses in the 1.07 image (names only,

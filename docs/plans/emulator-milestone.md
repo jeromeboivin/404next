@@ -211,12 +211,55 @@ Each step ends with something runnable and a check that proves it.
 
 *Done when* `sp404-emu gate` runs headless in CI (skipped without `official/`), and its report says pass or fail, with the reason for each failure.
 
+*Status: done.* `tests/scripts/README.md` describes the format.
+- **Scripts** (`script.rs`): TOML, one action per `[[step]]`. The actions:
+  - tap, hold or release buttons (several together if listed), turn a knob;
+  - pull or put back the card, power-cycle with buttons held;
+  - send MIDI bytes, play a sound into the line input;
+  - wait, wait until the display shows a text or a card folder is empty;
+  - expect a display text, lit or dark LEDs;
+  - capture the output and expect a sound in it as a pad at level 127 plays it; expect a pad's sample file
+    to hold a sound.
+
+  A script declares its card (formatted by the build under test, formatted on a computer, or none), the
+  buttons held at power-on, sounds made at run time (tones and noise), and files put on the card before
+  power-on. Unknown keys, unknown buttons, text the display cannot show and missing sounds are errors with
+  the file and line.
+- **Runner**: no golden files. Expectations are written in the scripts, so nothing recorded from Roland's
+  firmware is stored. A failure gives the file, the line of the step, the step and the reason (what the
+  display showed meanwhile, which LED was dark, how many dropouts). The card the build formats is made once
+  per run and copied; sessions run in parallel, one per core.
+- **The scripts**: thirteen, for the stock behaviours of E7–E9 that every build must keep:
+  - power-on to the Play page; CANCEL at power-on; the bank LEDs; REC arming the pads; SUB PAD and EXT
+    SOURCE;
+  - the import with an empty folder (`EMP`); a computer-formatted card (`EJC`); a pulled card (`EJC`, then
+    back after a power cycle);
+  - a pad playing its imported sample exactly, and again after a power cycle; sampling from the line input
+    and playing it back;
+  - MIDI notes on channels 1 and 2 and note 46; the MIDI SYNC setting with CTRL 3.
+
+  MARK showing the version and the MIDI clock tempo (read from 1.07's memory) stay in the Rust tests.
+- **Gate v2**: checks 1–5 as before, then one check per script. The scripts need the Play page, so they run
+  once check 2 passes, alongside checks 3–5. `sp404-emu gate` reads `tests/scripts/` (or `--scripts`), and
+  `sp404-emu script` runs chosen scripts. 1.07 and EXTRAfirmware v2.30 pass in about 13 s each on this
+  host. `tests/gate.rs` runs the gate with the scripts on both, checks that a broken build skips them, and
+  checks a failing script's message.
+- **CI**: the gate runs as `scripts/flash-gate.sh`, which gates 1.07 and the fork's build and says
+  "skipped" without `official/`, as on CI. CI had failed since E5, because its newest clippy (1.100) had a
+  lint 1.94 lacks. It now uses 1.94.1, the local toolchain, and installs the ALSA headers cpal needs.
+- **Found on the way**:
+  - 1.07 reads the card's folders when it starts: a file added while it runs is not seen until the next
+    power-on.
+  - With the card pulled, the display blinks its dots. A card put back is used only after a power cycle,
+    which may be the emulated slot's doing (gap).
+  - A MIDI note can take more than 60 ms to light its LED.
+
 ## Milestone exit criteria
 
-- [ ] The stock 1.07 file and EXTRAfirmware v2.30 pass the full gate.
+- [x] The stock 1.07 file and EXTRAfirmware v2.30 pass the full gate (E10: checks 1–5 and the thirteen scripts).
 - [ ] Dry audio plays from pads and patterns in the virtual panel, close to real time on a typical desktop.
 - [ ] `docs/hardware/` documents every peripheral the emulator implements, with its evidence.
-- [ ] A broken build is caught by the gate (negative test in CI).
+- [ ] A broken build is caught by the gate (negative test in CI). The test exists (`tests/gate.rs`), but CI never has Roland's file, so there it skips: it runs locally only.
 
 ## Risks
 

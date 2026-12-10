@@ -51,8 +51,12 @@ Time as the emulated SP-404 experiences it, counted from power-on in CPU clock c
 _Avoid_: emulated time, real time (that is the host's clock)
 
 **Flash gate**:
-The checks a patched build must pass in the emulator before it may be installed on real hardware.
+The checks a patched build must pass in the emulator before it may be installed on real hardware: it boots, it updates back to stock, and every scripted session goes as written.
 _Avoid_: smoke test, CI
+
+**Scripted session**:
+A session with the SP-404 written down as its owner would go through it (switch on, press, play, sample, pull the card), with what each step must show or play. The flash gate replays each one on the build it checks.
+_Avoid_: golden test, macro
 
 **FUNC**:
 The SP-404SX's shift button, held with another button or a pad for its second function, such as FUNC + pad 3 for the stock import.

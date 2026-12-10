@@ -1,0 +1,65 @@
+name = "sampling records the line input, and the pad plays the recording back"
+
+[sounds.noise]
+noise = true
+stereo = true
+seconds = 1
+amplitude = 4096
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+# REC, then the bank and the pad to record on.
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "200ms"
+
+# REC starts recording; the input starts a little later and stops a little before REC.
+[[step]]
+tap = "REC"
+
+[[step]]
+line_in = "noise"
+after = "100ms"
+
+[[step]]
+wait = "1.3s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_sample = "C1"
+holds = "noise"
+
+# 1.07 turns GATE and LOOP on for what it records: the pad plays while held.
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+wait = "1.6s"
+
+[[step]]
+release = "1"
+
+[[step]]
+expect_plays = "noise"

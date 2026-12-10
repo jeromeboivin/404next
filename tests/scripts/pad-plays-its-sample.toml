@@ -1,0 +1,56 @@
+name = "an imported sample plays from its pad, exactly, at level 127"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+# On the card before power-on, as copied there from a computer: 1.07 reads the card's folders
+# when it starts.
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+# The stock import: FUNC + pad 3, then the pad to import to, and REC.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "tone"

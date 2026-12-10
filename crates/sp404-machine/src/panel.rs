@@ -299,21 +299,20 @@ impl Display {
     /// Whether the display shows `text`: one character per digit, a `.` after a character for its
     /// dot. Letters that 1.07 draws alike (M and N, S and 5, O and 0) match either way.
     pub fn reads(&self, text: &str) -> bool {
+        Display::of(text) == Some(*self)
+    }
+
+    /// The display that shows `text`, if the three digits can (see [`Display::reads`]).
+    pub fn of(text: &str) -> Option<Display> {
         let mut digits = Vec::new();
         for ch in text.chars() {
             if ch == '.' {
-                match digits.last_mut() {
-                    Some(d) => *d |= 0x80,
-                    None => return false,
-                }
+                *digits.last_mut()? |= 0x80;
             } else {
-                let Some(s) = segments_of(ch) else {
-                    return false;
-                };
-                digits.push(s);
+                digits.push(segments_of(ch)?);
             }
         }
-        digits == self.0
+        Some(Display(digits.try_into().ok()?))
     }
 }
 

@@ -1,0 +1,27 @@
+name = "a bank button lights its bank alone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+expect_lit = "BANK C/H"
+
+[[step]]
+expect_dark = ["BANK A/F", "BANK B/G", "BANK D/I", "BANK E/J"]
+
+[[step]]
+tap = "BANK A/F"
+
+[[step]]
+expect_lit = "BANK A/F"
+
+[[step]]
+expect_dark = "BANK C/H"

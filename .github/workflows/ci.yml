@@ -13,13 +13,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # The toolchain used locally: a newer clippy brings new lints, so both move together.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.94.1
           components: rustfmt, clippy
+      # cpal (the debugger's audio out) builds against ALSA.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # Tests that need Roland's update file skip themselves: CI never has official/.
+      - run: sh scripts/flash-gate.sh
 
   firmware-host-tests:
     runs-on: ubuntu-24.04

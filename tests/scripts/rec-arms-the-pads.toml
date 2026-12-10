@@ -1,0 +1,21 @@
+name = "REC lights the pads ready to sample; CANCEL backs out"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_lit = ["REC", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+expect_dark = ["REC", "1", "12"]

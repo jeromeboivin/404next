@@ -1,0 +1,6 @@
+name = "CANCEL held at power-on turns protection off"
+held = ["CANCEL"]
+
+[[step]]
+until_display = "P.oF"
+within = "4s"

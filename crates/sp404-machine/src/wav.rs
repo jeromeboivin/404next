@@ -1,5 +1,6 @@
 //! WAV files for the audio the emulator plays and listens to: 16-bit PCM written, 8-, 16- and
-//! 24-bit PCM read (plain or WAVE_FORMAT_EXTENSIBLE), mono or stereo.
+//! 24-bit PCM read (plain or WAVE_FORMAT_EXTENSIBLE), mono or stereo. Also 16-bit AIFF read, as
+//! 1.07 records it when the card's settings ask for AIFF.
 
 /// A sound as stereo 16-bit frames.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +110,44 @@ pub fn write(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
 /// A stereo 16-bit WAV file of `frames`.
 pub fn write_frames(rate: u32, frames: &[[i16; 2]]) -> Vec<u8> {
     write(rate, 2, frames.as_flattened())
+}
+
+/// The frames of a 16-bit AIFF file, mono or stereo; mono becomes the same sample on both sides.
+pub fn read_aiff(bytes: &[u8]) -> Result<Vec<[i16; 2]>, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"FORM" || &bytes[8..12] != b"AIFF" {
+        return Err("not an AIFF file".into());
+    }
+    let mut i = 12;
+    let mut channels = None;
+    while i + 8 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7]]);
+        let body = bytes
+            .get(i + 8..i + 8 + len as usize)
+            .ok_or("a chunk runs past the end of the file")?;
+        match &bytes[i..i + 4] {
+            b"COMM" if body.len() >= 8 => {
+                if u16::from_be_bytes([body[6], body[7]]) != 16 {
+                    return Err("not 16-bit".into());
+                }
+                channels = Some(u16::from_be_bytes([body[0], body[1]]));
+            }
+            b"SSND" if body.len() >= 8 => {
+                let s: Vec<i16> = body[8..]
+                    .chunks_exact(2)
+                    .map(|c| i16::from_be_bytes([c[0], c[1]]))
+                    .collect();
+                return match channels {
+                    Some(1) => Ok(s.iter().map(|v| [*v; 2]).collect()),
+                    Some(2) => Ok(s.chunks_exact(2).map(|c| [c[0], c[1]]).collect()),
+                    Some(n) => Err(format!("{n} channels")),
+                    None => Err("SSND before COMM".into()),
+                };
+            }
+            _ => {}
+        }
+        i += 8 + len as usize + (len as usize & 1);
+    }
+    Err("no SSND chunk".into())
 }
 
 #[cfg(test)]

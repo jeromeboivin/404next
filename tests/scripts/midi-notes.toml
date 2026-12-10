@@ -1,0 +1,91 @@
+name = "MIDI notes on channel 1 play bank A; note 46 is EXT SOURCE"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+# On the card before power-on, as copied there from a computer: 1.07 reads the card's folders
+# when it starts.
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+# The stock import: FUNC + pad 3, then the pad to import to, and REC.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+# The manual gives note 46 to the external source.
+[[step]]
+midi = [0x90, 46, 100]
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_lit = "EXT SOURCE"
+
+[[step]]
+midi = [0x80, 46, 0]
+
+# Note 48 is pad A2, which is empty: pad 1 stays dark.
+[[step]]
+midi = [0x90, 48, 100]
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "1"
+
+[[step]]
+midi = [0x80, 48, 0]
+
+# Note 47 on channel 2 is pad F1: still not A1.
+[[step]]
+midi = [0x91, 47, 100]
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "1"
+
+[[step]]
+midi = [0x81, 47, 0]
+
+# Note 47 on channel 1 plays pad A1.
+[[step]]
+midi = [0x90, 47, 100]
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_lit = "1"
+

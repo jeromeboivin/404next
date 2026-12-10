@@ -1,6 +1,6 @@
 //! The flash gate on Roland's 1.07 file, on EXTRAfirmware v2.30 and on a deliberately broken
-//! build. Skipped when `official/` does not hold the stock file; the v2.30 check also needs
-//! python3, to run the fork's patcher.
+//! build, with the scripted sessions in `tests/scripts/`. Skipped when `official/` does not hold
+//! the stock file; the v2.30 check also needs python3, to run the fork's patcher.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,6 +8,7 @@ use std::process::Command;
 use sp404_image::{UpdateFile, repack};
 use sp404_machine::IMAGE_BASE;
 use sp404_machine::gate::{self, Outcome};
+use sp404_machine::script::{self, Script};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -22,10 +23,30 @@ fn stock() -> Option<Vec<u8>> {
     file.ok()
 }
 
+/// Every script in `tests/scripts/`.
+fn scripts() -> Vec<Script> {
+    let dir = root().join("tests/scripts");
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty(), "no scripts in {}", dir.display());
+    paths
+        .iter()
+        .map(|p| {
+            let name = p.strip_prefix(root()).unwrap_or(p).display().to_string();
+            Script::parse(&name, &std::fs::read_to_string(p).unwrap()).unwrap()
+        })
+        .collect()
+}
+
 fn assert_passes(build: &[u8], stock: &[u8]) {
-    let report = gate::run(build, stock);
+    let scripts = scripts();
+    let report = gate::run(build, stock, &scripts);
     assert!(report.passed(), "{report}");
-    assert_eq!(report.checks.len(), 5, "{report}");
+    assert_eq!(report.checks.len(), 5 + scripts.len(), "{report}");
 }
 
 #[test]
@@ -71,7 +92,8 @@ fn a_build_that_faults_before_the_update_check_fails() {
     image[at..at + 2].copy_from_slice(&0xFFFFu16.to_be_bytes());
     let broken = repack(&stock, &image).unwrap().file;
 
-    let report = gate::run(&broken, &stock);
+    let scripts = scripts();
+    let report = gate::run(&broken, &stock, &scripts);
     assert!(!report.passed(), "{report}");
     let Outcome::Fail(why) = &report.checks[0].outcome else {
         panic!("{report}")
@@ -82,5 +104,41 @@ fn a_build_that_faults_before_the_update_check_fails() {
     assert!(
         matches!(report.checks[2].outcome, Outcome::Fail(_)),
         "{report}"
+    );
+    // The scripts need the Play page: skipped.
+    assert!(
+        report.checks[5..]
+            .iter()
+            .all(|c| c.outcome == Outcome::Skipped),
+        "{report}"
+    );
+}
+
+/// A script that expects what 1.07 does not do fails at its step, with what was there instead.
+#[test]
+fn a_failing_script_says_where_and_why() {
+    let Some(stock) = stock() else { return };
+    let text = r#"
+name = "wrong on purpose"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+until_display = "EMP"
+within = "200ms"
+"#;
+    let s = Script::parse("wrong.toml", text).unwrap();
+    let result = script::run_all(&stock, &[s]);
+    let [Err(why)] = &result[..] else {
+        panic!("{result:?}")
+    };
+    assert!(
+        why.starts_with(
+            "wrong.toml:8: until_display = \"EMP\", within = \"200ms\": not shown within 0.20 s; \
+             the display showed \"---\""
+        ),
+        "{why}"
     );
 }

@@ -1,0 +1,94 @@
+# Scripted sessions
+
+Each `.toml` file here is a session with the SP-404, written as its owner would go through it:
+switch on, press buttons, play pads, sample, pull the card. The flash gate runs every one on the
+build it checks. A build passes only if each session still goes as written, so the files hold the
+behaviours every build must keep. Behaviours that only stock 1.07 has, such as MARK at power-on
+showing `1.07`, stay in the Rust tests.
+
+```sh
+cargo run --release -p sp404-emu -- script <build>/sp404sx_up.bin tests/scripts/bank-buttons.toml
+cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin      # the gate, with every script here
+sh scripts/flash-gate.sh                                             # the gate on 1.07 and on the fork's build
+```
+
+Each session starts at power-on and runs its steps in order. It stops at the first step that fails, and the
+report gives the file, the line of that step's `[[step]]`, the step and the reason, for example:
+
+```
+FAIL  wrong on purpose: wrong.toml:8: until_display = "EMP", within = "200ms": not shown within 0.20 s; the display showed "---"
+```
+
+Expectations are written in the scripts. Nothing recorded from a firmware is compared. Sounds are made when
+the script runs, so there are no audio files here.
+
+## The file
+
+```toml
+name = "an imported sample plays from its pad"   # what the report calls it
+card = "sp404"     # the card in the slot at power-on (default sp404)
+held = ["CANCEL"]  # buttons held at power-on, for the power-on combinations (default none)
+
+[sounds.tone]      # a sound, made at 44.1 kHz
+tone = 330.0       # a sine at this frequency in Hz; or `noise = true`
+seconds = 0.5
+stereo = false     # stereo: the right side at half the left (tone) or other noise (noise)
+amplitude = 2000   # peak (default 2000: twelve at once stay clear of clipping)
+
+[files]            # put on the card before power-on, as WAV files
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+```
+
+**Cards:**
+- `sp404`: formatted by the build under test itself, as its owner would do it. The gate formats one and
+  copies it for each session.
+- `pc`: formatted on a computer. It has no SP-404 folders, so 1.07 refuses it with `EJC`.
+- `none`: no card in the slot.
+
+Files go on the card before power-on, because 1.07 reads the card's folders when it starts: a file added
+while it runs goes unseen.
+
+Durations are written `"100ms"` or `"1.5s"`. Button names are as printed on the panel, in any case: `"FUNC"`,
+`"BANK C/H"`, `"SUB PAD"`, and pads `"1"` to `"12"`. Where a step takes buttons, a list presses them
+together.
+
+## Steps
+
+Each `[[step]]` holds one action, with the keys that go with it. An unknown key is an error, so a misspelt
+step cannot pass unnoticed.
+
+| Step | What it does |
+|---|---|
+| `tap = "REC"` | Presses, waits 100 ms, releases, waits 100 ms. |
+| `hold = "FUNC"` | Presses and waits 100 ms; the button stays down. |
+| `release = "FUNC"` | Releases and waits 100 ms. |
+| `turn = "CTRL 3"`, `to = 1023` | Turns a knob to a position from 0 to 1023 and waits 100 ms. |
+| `wait = "1s"` | Lets the machine run. |
+| `until_display = "EMP"`, `within = "1.5s"` | Waits until the display shows the text; fails after `within` (default 5 s), listing what it showed. |
+| `until_empty = "/ROLAND/IMPORT"`, `within = "10s"` | Waits until the card's folder is empty, as after an import. |
+| `expect_display = "---"` | The display shows the text now. |
+| `expect_lit = ["REC", "1"]` | The LEDs are lit (or blinking) now. |
+| `expect_dark = "SUB PAD"` | The LEDs are dark now. |
+| `remove_card = true` | Takes the card out of the slot. |
+| `insert_card = "removed"` | Puts a card in the slot: the one taken out, or a new `sp404` or `pc` card. |
+| `power_cycle = true`, `held = ["MARK"]` | Switches off and on: the flash and the card stay as they are; `held` are down at power-on. |
+| `midi = [0x90, 47, 100]` | Sends bytes to MIDI IN (here a note-on, channel 1). |
+| `line_in = "noise"`, `after = "100ms"` | Plays a sound into the line input, starting after `after` (default at once). |
+| `capture = true` | Starts recording what the SP-404 plays. |
+| `expect_plays = "tone"` | Since `capture`, the SP-404 played the sound exactly as a pad at level 127 plays it, its default. The first and last 128 frames are left out, where 1.07 fades. Any dropout fails. |
+| `expect_sample = "C1"`, `holds = "noise"` | Pad C1's sample file on the card (WAV or AIFF) holds the sound exactly, as sampling records it. |
+
+The display text is one character per digit, with a `.` after a character for its dot. Letters that 1.07
+draws alike match either way: M and N, S and 5, O and 0. Text the three digits cannot show is an error.
+
+After power-on, 1.07 shows `---` about 2.8 s in, then lights the bank LED and reads the keys about 0.1 s
+later. The scripts wait 300 ms after `---` before they press anything.
+
+## Not modelled
+
+Putting a card back while 1.07 runs: the display keeps blinking, and the card is used again only after a
+power cycle. The real SP-404 may differ; `card-pulled.toml` stays with what the emulator shows.

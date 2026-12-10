@@ -146,8 +146,8 @@ impl Card {
     /// A card holding a raw image (a whole-card dump).
     pub fn from_image(image: &[u8]) -> Card {
         let mut card = Card::blank(image.len() as u64);
-        for (i, chunk) in image.chunks_exact(SECTOR).enumerate() {
-            card.write_sector(i as u64, chunk.try_into().unwrap());
+        for (i, chunk) in image.as_chunks::<SECTOR>().0.iter().enumerate() {
+            card.write_sector(i as u64, chunk);
         }
         card
     }

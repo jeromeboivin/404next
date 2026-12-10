@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use sp404_image::{UpdateFile, repack};
 use sp404_machine::card::{self, Card};
 use sp404_machine::clock::ms;
+use sp404_machine::script::Script;
 use sp404_machine::wav;
 use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
 use sp404_machine::{midi, wsp};
@@ -43,11 +44,16 @@ const USAGE: &str = "usage:
       --line-in-at <ms>  machine time at which it starts (default 3500)
       --audio-out <file.wav>
                          write what the SP-404 plays as a 16-bit stereo WAV file
-  sp404-emu gate <update-file> [--stock <file>]
+  sp404-emu gate <update-file> [--stock <file>] [--scripts <dir>]
       The flash gate: boots the build with a card without an update file (to the update check,
       then the Play page), then with Roland's file on the card (the update must flash it), then
-      power-cycles into the flashed firmware. Exit status 0 only if every check passes.
+      power-cycles into the flashed firmware; runs every scripted session meanwhile. Prints pass
+      or FAIL for each check, with the reason. Exit status 0 only if every check passes.
       --stock <file>     Roland's 1.07 file (default: official/sp404sx_sys_v107/sp404sx_up.bin)
+      --scripts <dir>    the sessions to run: every .toml file in it (default: tests/scripts)
+  sp404-emu script <update-file> <script.toml>...
+      Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
+      pass or FAIL for each, with the reason. Exit status 0 only if all pass.
   sp404-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
                  [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                  [--line-in-at <ms>] [--audio-out <file.wav>]
@@ -68,6 +74,7 @@ fn main() -> ExitCode {
         ["run", file, opts @ ..] => run(file, opts),
         ["debug", file, opts @ ..] => debug(file, opts),
         ["gate", file, opts @ ..] => gate(file, opts),
+        ["script", file, scripts @ ..] if !scripts.is_empty() => script(file, scripts),
         ["image", "info", file] => info(file),
         ["image", "unpack", file, out] => unpack(file, out),
         ["image", "repack", original, image, out] => repack_cmd(original, image, out),
@@ -358,20 +365,76 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
     }
 }
 
+/// Reads and checks scripts; a script that does not read is an error, not a failed check.
+fn scripts(paths: &[String]) -> Result<Vec<Script>> {
+    paths
+        .iter()
+        .map(|p| {
+            Ok(Script::parse(
+                p,
+                &std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?,
+            )?)
+        })
+        .collect()
+}
+
+/// The .toml files in `dir`, by name.
+fn scripts_in(dir: &str) -> Result<Vec<String>> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("{dir}: {e} (run from the repository's root, or give --scripts)"))?;
+    let mut paths = Vec::new();
+    for e in entries {
+        let path = e.map_err(|e| format!("{dir}: {e}"))?.path();
+        if path.extension().is_some_and(|x| x == "toml") {
+            paths.push(path.to_string_lossy().into_owned());
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
 fn gate(path: &str, opts: &[&str]) -> Result<()> {
-    let stock = match opts {
-        [] => "official/sp404sx_sys_v107/sp404sx_up.bin",
-        ["--stock", file] => file,
-        _ => return Err(format!("bad gate options\n\n{USAGE}").into()),
-    };
+    let (mut stock, mut dir) = ("official/sp404sx_sys_v107/sp404sx_up.bin", "tests/scripts");
+    let mut rest = opts;
+    loop {
+        match rest {
+            [] => break,
+            ["--stock", file, more @ ..] => (stock, rest) = (file, more),
+            ["--scripts", d, more @ ..] => (dir, rest) = (d, more),
+            _ => return Err(format!("bad gate options\n\n{USAGE}").into()),
+        }
+    }
+    let scripts = scripts(&scripts_in(dir)?)?;
     let started = std::time::Instant::now();
-    let report = sp404_machine::gate::run(&read(path)?, &read(stock)?);
+    let report = sp404_machine::gate::run(&read(path)?, &read(stock)?, &scripts);
     print!("{report}");
     eprintln!("{:.1} s", started.elapsed().as_secs_f64());
     if report.passed() {
         Ok(())
     } else {
         Err(format!("{path} did not pass the gate").into())
+    }
+}
+
+fn script(path: &str, files: &[&str]) -> Result<()> {
+    let files: Vec<String> = files.iter().map(ToString::to_string).collect();
+    let scripts = scripts(&files)?;
+    let started = std::time::Instant::now();
+    let results = sp404_machine::script::run_all(&read(path)?, &scripts);
+    let mut failed = 0;
+    for (s, r) in scripts.iter().zip(&results) {
+        match r {
+            Ok(how) => println!("pass  {}: {how}", s.name),
+            Err(why) => {
+                failed += 1;
+                println!("FAIL  {}: {why}", s.name);
+            }
+        }
+    }
+    eprintln!("{:.1} s", started.elapsed().as_secs_f64());
+    match failed {
+        0 => Ok(()),
+        n => Err(format!("{n} of {} scripts failed", scripts.len()).into()),
     }
 }
 

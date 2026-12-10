@@ -1,4 +1,4 @@
-//! The flash gate, version 1 (milestone step E6): what a build must do in the emulator before it
+//! The flash gate, version 2 (milestone steps E6 and E10): what a build must do in the emulator before it
 //! goes to an SP-404. Each boot starts from power-on with a freshly formatted SDHC card, as the
 //! SP-404 formats it, and stops at the first unknown access, as any run does.
 //!
@@ -10,6 +10,8 @@
 //!    decodes to the stock image. So a card can always bring the machine back to 1.07.
 //! 5. After the update file is taken off the card, a power cycle boots the flashed firmware to the
 //!    Play page.
+//! 6. Each scripted session (`script.rs`) passes: the behaviours a build must keep, from the
+//!    owner's side of the panel. They run when check 2 passed, alongside checks 3–5.
 //!
 //! The points watched are 1.07's ([`v107`]); a build has to keep them where they are, as
 //! EXTRAfirmware's in-place patches do.
@@ -21,6 +23,7 @@ use sp404_image::UpdateFile;
 use crate::card::{Card, DEFAULT_SIZE};
 use crate::clock::CPU_HZ;
 use crate::machine::{Machine, Options, Stop, app_in_flash};
+use crate::script::{self, Script};
 
 /// Addresses in Roland's 1.07 application.
 pub mod v107 {
@@ -61,7 +64,7 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
-    pub name: &'static str,
+    pub name: String,
     pub outcome: Outcome,
 }
 
@@ -79,10 +82,10 @@ impl Report {
                 .all(|c| matches!(c.outcome, Outcome::Pass(_)))
     }
 
-    fn add(&mut self, name: &'static str, outcome: Result<String, String>) -> bool {
+    fn add(&mut self, name: &str, outcome: Result<String, String>) -> bool {
         let ok = outcome.is_ok();
         self.checks.push(Check {
-            name,
+            name: name.to_string(),
             outcome: match outcome {
                 Ok(s) => Outcome::Pass(s),
                 Err(s) => Outcome::Fail(s),
@@ -91,10 +94,10 @@ impl Report {
         ok
     }
 
-    fn skip(&mut self, names: &[&'static str]) {
+    fn skip(&mut self, names: &[&str]) {
         for &name in names {
             self.checks.push(Check {
-                name,
+                name: name.to_string(),
                 outcome: Outcome::Skipped,
             });
         }
@@ -121,9 +124,11 @@ const STOCK_CHECK: &str = "stock file on the card: boot reaches the update check
 const STOCK_FLASHED: &str = "stock file on the card: the update flashes it";
 const FLASHED_PLAY: &str = "after a power cycle: the flashed firmware reaches the Play page";
 
-/// Runs the gate on `build` (an update file), with `stock` as Roland's 1.07 file.
-pub fn run(build: &[u8], stock: &[u8]) -> Report {
+/// Runs the gate on `build` (an update file), with `stock` as Roland's 1.07 file and `scripts`
+/// as the sessions to run.
+pub fn run(build: &[u8], stock: &[u8], scripts: &[Script]) -> Report {
     let mut report = Report::default();
+    let names: Vec<&str> = scripts.iter().map(|s| s.name.as_str()).collect();
     let options = Options::default();
     let boot = |card: Card| -> Result<Machine, String> {
         let mut m = Machine::direct_boot(build, &options).map_err(|e| e.to_string())?;
@@ -138,14 +143,49 @@ pub fn run(build: &[u8], stock: &[u8]) -> Report {
         Err(e) => {
             report.add(NO_FILE_CHECK, Err(e));
             report.skip(&[NO_FILE_PLAY, STOCK_CHECK, STOCK_FLASHED, FLASHED_PLAY]);
+            report.skip(&names);
             return report;
         }
     };
-    if report.add(NO_FILE_CHECK, to_update_check(&mut m)) {
-        report.add(NO_FILE_PLAY, to_play_page(&mut m));
+    let boots = if report.add(NO_FILE_CHECK, to_update_check(&mut m)) {
+        report.add(NO_FILE_PLAY, to_play_page(&mut m))
     } else {
         report.skip(&[NO_FILE_PLAY]);
+        false
+    };
+
+    // 3–5 here, and the scripts on the other cores.
+    let (update, sessions) = std::thread::scope(|s| {
+        let sessions = s.spawn(|| boots.then(|| script::run_all(build, scripts)));
+        (update_checks(build, stock), sessions.join())
+    });
+    report.checks.extend(update.checks);
+    match sessions {
+        Ok(Some(results)) => {
+            for (name, result) in names.iter().zip(results) {
+                report.add(name, result);
+            }
+        }
+        Ok(None) => report.skip(&names),
+        Err(_) => {
+            for name in &names {
+                report.add(name, Err("the script runner panicked".into()));
+            }
+        }
     }
+    report
+}
+
+/// Checks 3–5.
+fn update_checks(build: &[u8], stock: &[u8]) -> Report {
+    let mut report = Report::default();
+    let options = Options::default();
+    let boot = |card: Card| -> Result<Machine, String> {
+        let mut m = Machine::direct_boot(build, &options).map_err(|e| e.to_string())?;
+        m.bus.sdhi.insert(card);
+        Ok(m)
+    };
+    let card = || Card::formatted(DEFAULT_SIZE).map_err(|e| format!("card: {e}"));
 
     // 3–4: the stock file on the card.
     let with_stock = card().and_then(|mut c| {

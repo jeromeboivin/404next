@@ -220,37 +220,6 @@ fn noise() -> Vec<[i16; 2]> {
     (0..44_100).map(|_| [next(), next()]).collect()
 }
 
-/// The sample frames of a 16-bit AIFF file.
-fn aiff_frames(file: &[u8]) -> Vec<[i16; 2]> {
-    assert_eq!((&file[0..4], &file[8..12]), (&b"FORM"[..], &b"AIFF"[..]));
-    let mut i = 12;
-    let mut channels = 0;
-    while i + 8 <= file.len() {
-        let len = u32::from_be_bytes(file[i + 4..i + 8].try_into().unwrap()) as usize;
-        let body = &file[i + 8..i + 8 + len];
-        match &file[i..i + 4] {
-            b"COMM" => {
-                channels = u16::from_be_bytes([body[0], body[1]]) as usize;
-                assert_eq!(u16::from_be_bytes([body[6], body[7]]), 16);
-            }
-            b"SSND" => {
-                let s: Vec<i16> = body[8..]
-                    .chunks_exact(2)
-                    .map(|c| i16::from_be_bytes([c[0], c[1]]))
-                    .collect();
-                return match channels {
-                    1 => s.iter().map(|v| [*v; 2]).collect(),
-                    2 => s.chunks_exact(2).map(|c| [c[0], c[1]]).collect(),
-                    n => panic!("{n} channels"),
-                };
-            }
-            _ => {}
-        }
-        i += 8 + len + (len & 1);
-    }
-    panic!("no SSND chunk")
-}
-
 /// Where `part` starts in `whole`.
 fn find(whole: &[[i16; 2]], part: &[[i16; 2]]) -> Option<usize> {
     whole.windows(part.len()).position(|w| w == part)
@@ -279,11 +248,12 @@ fn sampling_the_line_input_records_and_plays_it_back() {
     let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
     let recorded = match card.read_file("/ROLAND/SP-404SX/SMPL/C0000001.WAV") {
         Ok(file) => wav::read(&file).unwrap().frames,
-        Err(_) => aiff_frames(
+        Err(_) => wav::read_aiff(
             &card
                 .read_file("/ROLAND/SP-404SX/SMPL/C0000001.AIF")
                 .unwrap(),
-        ),
+        )
+        .unwrap(),
     };
     assert!(
         find(&recorded, &input).is_some(),
