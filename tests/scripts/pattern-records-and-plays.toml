@@ -1,0 +1,152 @@
+name = "a pattern records a pad, plays it back exactly, and is still there after a power cycle"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+# On the card before power-on, as copied there from a computer: 1.07 reads the card's folders
+# when it starts.
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+# Import the tone to sample pad A1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+# PATTERN SELECT, REC, then the pad to record the pattern on (pattern bank A, pad 1).
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_display = "rEC"
+
+# LENGTH shows the pattern length in measures, QUANTIZE the quantize setting; pressing QUANTIZE
+# puts LENGTH out (owner's manual, p. 32).
+[[step]]
+tap = "LENGTH"
+
+[[step]]
+expect_display = "  2"
+
+[[step]]
+expect_lit = "LENGTH"
+
+[[step]]
+tap = "QUANTIZE"
+
+[[step]]
+expect_display = "oFF"
+
+[[step]]
+expect_lit = "QUANTIZE"
+
+[[step]]
+expect_dark = "LENGTH"
+
+[[step]]
+tap = "QUANTIZE"
+
+[[step]]
+expect_dark = "QUANTIZE"
+
+# REC starts a one-measure count-in (-4 to -1), then shows measure and beat.
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = " 1.1"
+within = "6s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "500ms"
+
+# CANCEL stops recording; the dots blink while the pattern is written to the card.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "3s"
+
+[[step]]
+wait = "300ms"
+
+# The pad now plays the pattern, and the pattern plays the sample.
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_plays = "tone"
+
+[[step]]
+tap = "1"
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_plays = "tone"

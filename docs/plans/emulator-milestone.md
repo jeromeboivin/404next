@@ -229,19 +229,21 @@ Each step ends with something runnable and a check that proves it.
   firmware is stored. A failure gives the file, the line of the step, the step and the reason (what the
   display showed meanwhile, which LED was dark, how many dropouts). The card the build formats is made once
   per run and copied; sessions run in parallel, one per core.
-- **The scripts**: thirteen, for the stock behaviours of E7–E9 that every build must keep:
+- **The scripts**: fourteen, for the stock behaviours of E7–E9 that every build must keep:
   - power-on to the Play page; CANCEL at power-on; the bank LEDs; REC arming the pads; SUB PAD and EXT
     SOURCE;
   - the import with an empty folder (`EMP`); a computer-formatted card (`EJC`); a pulled card (`EJC`, then
     back after a power cycle);
   - a pad playing its imported sample exactly, and again after a power cycle; sampling from the line input
     and playing it back;
-  - MIDI notes on channels 1 and 2 and note 46; the MIDI SYNC setting with CTRL 3.
+  - MIDI notes on channels 1 and 2 and note 46; the MIDI SYNC setting with CTRL 3;
+  - a pattern: recording a pad into it, playing it back exactly, and again after a power cycle (added
+    after E10 for the exit criteria; it also settled which of LENGTH and QUANTIZE is which).
 
   MARK showing the version and the MIDI clock tempo (read from 1.07's memory) stay in the Rust tests.
 - **Gate v2**: checks 1–5 as before, then one check per script. The scripts need the Play page, so they run
   once check 2 passes, alongside checks 3–5. `sp404-emu gate` reads `tests/scripts/` (or `--scripts`), and
-  `sp404-emu script` runs chosen scripts. 1.07 and EXTRAfirmware v2.30 pass in about 13 s each on this
+  `sp404-emu script` runs chosen scripts. 1.07 and EXTRAfirmware v2.30 pass in about 17 s each on this
   host. `tests/gate.rs` runs the gate with the scripts on both, checks that a broken build skips them, and
   checks a failing script's message.
 - **CI**: the gate runs as `scripts/flash-gate.sh`, which gates 1.07 and the fork's build and says
@@ -256,9 +258,15 @@ Each step ends with something runnable and a check that proves it.
 
 ## Milestone exit criteria
 
-- [x] The stock 1.07 file and EXTRAfirmware v2.30 pass the full gate (E10: checks 1–5 and the thirteen scripts).
-- [ ] Dry audio plays from pads and patterns in the virtual panel, close to real time on a typical desktop.
-- [ ] `docs/hardware/` documents every peripheral the emulator implements, with its evidence.
+- [x] The stock 1.07 file and EXTRAfirmware v2.30 pass the full gate (E10: checks 1–5 and the fourteen scripts).
+- [x] Dry audio plays from pads and patterns in the virtual panel, close to real time on a typical desktop. The
+  window runs the same machine and audio path as the headless runs, which show it: pads at 121% of real time on a
+  2015 desktop CPU (`docs/hardware/wsp.md`, Speed), and a recorded pattern played back exactly at about 124%
+  (`tests/scripts/pattern-records-and-plays.toml`). Listening in the window itself has not been tried with a
+  pattern.
+- [x] `docs/hardware/` documents every peripheral the emulator implements, with its evidence: `core.md` (time,
+  boot, INTC, CMT, MTU2, DMAC, IIC3, flash, latches and stand-ins), `sd.md`, `panel.md` (ports, A/D),
+  `midi.md` (SCIF0) and `wsp.md` (DSP, audio DMA).
 - [ ] A broken build is caught by the gate (negative test in CI). The test exists (`tests/gate.rs`), but CI never has Roland's file, so there it skips: it runs locally only.
 
 ## Risks

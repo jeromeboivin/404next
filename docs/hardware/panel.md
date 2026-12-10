@@ -72,9 +72,9 @@ one.
 | BANK A/F … E/J | row 4 PE10, row 4 PE11, row 3 PE12, row 4 PE12, row 4 PE13 | chain 0 bits 10, 11; chain 1 bits 2, 1, 0 | REMAIN shows the battery gauge on these LEDs (the manual puts it on the bank buttons). The format page blinks all five. The current bank stays lit |
 | FUNC | row 5, PE13 | chain 1, bit 11 | FUNC + pad 3 imports (Roland's support article) |
 | MIC | row 1, PE13 | multiplex row 5, bit 3 | *provisional*, by elimination: a toggle with an LED |
-| PATTERN SELECT | row 1, PE8 | chain 0, bit 3 | toggles `Ptn` on the display |
-| LENGTH | row 7, PE10 | chain 0, bit 2 | *provisional*: the Play page ignores it and QUANTIZE, so they are pattern buttons. Which is which is open |
-| QUANTIZE | row 7, PE11 | chain 0, bit 7 | *provisional*: see LENGTH |
+| PATTERN SELECT | row 1, PE8 | chain 0, bit 3 | toggles `Ptn` on the display; the pads then play patterns (E10) |
+| LENGTH | row 7, PE10 | chain 0, bit 2 | while a pattern is armed for recording, shows the length in measures (`  2`) and lights; QUANTIZE puts it out, as the manual says (p. 32) (E10) |
+| QUANTIZE | row 7, PE11 | chain 0, bit 7 | while a pattern is armed for recording, shows the quantize setting (`oFF`) and toggles its LED (E10) |
 | FX 1 … FX 5 | row 2, 3, 4, 7, 6, all PE8 | chain 0 bits 6, 5, 4; chain 1 bits 7, 8 | each one toggles its LED, as effects do. Their order on the panel is *provisional* |
 | MFX | row 5, PE8 | chain 1, bit 9 | *provisional*: 1.07 handles it as a sixth effect. It lights the pad of the chosen effect |
 | DEL | row 7, PE9 | multiplex row 5, bit 5 | on the format page it blinks to ask for confirmation, and pressing it formats |

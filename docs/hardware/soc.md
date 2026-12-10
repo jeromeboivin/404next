@@ -54,6 +54,9 @@ bootloader says otherwise.
 
 ## Modules the application uses
 
+How the emulator models INTC, CMT, MTU2, DMAC, IIC3, the flash and the latched modules, with what it leaves
+out: [core.md](core.md).
+
 "Clock-gated on" means the application clears the module's MSTP bit in STBCR2–5 (section 32, Power-Down Modes). Modules
 the application uses without gating them on (SDHI, MTU2) must be left running by the bootloader. Direct
 boot (E4) has to do the same.
