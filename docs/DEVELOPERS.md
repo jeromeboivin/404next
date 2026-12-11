@@ -97,7 +97,7 @@ code addresses and data: keep them in `official/` or outside the repository.
 ```sh
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 sh firmware/src/tests/run_tests.sh          # firmware host tests (any C compiler)
-scripts/reproduce-release.sh                # needs official/ and the SH cross toolchain (GCC 13.3.0 + binutils 2.42)
+scripts/reproduce-release.sh                # needs official/ and the SH cross toolchain (GCC 13.3.0 + binutils 2.42); with Node, also checks the web patcher
 ```
 
 The CPU core's differential tests compare it with GNU objdump and the GDB SuperH simulator. They are

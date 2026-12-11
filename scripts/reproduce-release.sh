@@ -1,10 +1,12 @@
 #!/bin/sh
 # Rebuilds the firmware fork from source and checks it is byte-identical to the release that the
 # fork's patcher produces, and that the sample browser's BROWSER.BIN matches the hash in the patch data.
+# With Node, it also runs the web patcher's code on Roland's file and compares it with the build; with
+# Playwright too, it drives the page in a browser.
 #
 # usage: scripts/reproduce-release.sh [path/to/official/sp404sx_up.bin]
 # Needs: python3, and sh4-linux-gnu-gcc/ld/objcopy/nm/objdump on PATH (GCC 13.3.0 + binutils 2.42 for
-# a byte-identical result). Writes only to a temporary directory.
+# a byte-identical result); node and Playwright are optional. Writes only to a temporary directory.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OFFICIAL=${1:-$ROOT/official/sp404sx_sys_v107/sp404sx_up.bin}
@@ -25,3 +27,17 @@ c=$(sha256sum "$OUT/BROWSER.BIN" | cut -d' ' -f1)
 d=$(python3 -c 'import json,sys; s=open(sys.argv[1]).read(); print(json.loads(s[s.index("{"):s.rindex("}")+1])["browser"]["sha256"])' "$ROOT/firmware/docs/patch-data.js")
 echo "BROWSER.BIN: $c"
 if [ "$c" = "$d" ]; then echo "matches the patch data"; else echo "BROWSER.BIN DIFFERENT from the patch data ($d)" >&2; exit 1; fi
+
+# The web patcher (firmware/docs): its code in Node, then the page in a browser if Playwright is installed.
+if command -v node > /dev/null; then
+    echo "web patcher, in Node:"
+    node "$ROOT/firmware/src/tools/check_web_patch.js" "$OFFICIAL" "$OUT/built.bin"
+    if (cd "$ROOT/firmware" && node -e 'require.resolve("playwright")') > /dev/null 2>&1; then
+        echo "web patcher page, in a browser:"
+        node "$ROOT/firmware/src/tools/check_web_page.js" "$OFFICIAL"
+    else
+        echo "web patcher page: skipped (Playwright not installed)"
+    fi
+else
+    echo "web patcher: skipped (node not found)"
+fi
