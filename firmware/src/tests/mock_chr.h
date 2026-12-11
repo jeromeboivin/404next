@@ -3,6 +3,7 @@
    anything, starting a voice already renders its first audio blocks (at the pitch vari_fill computes then), and a
    playing loop pad (gate off) only stops when it is pressed again. */
 struct event;
+unsigned vbss_start[1], vbss_end[1];                         /* link.ld's bounds of the fork's RAM (ext.c) */
 static unsigned mock_page[3] = { 0x0C12E044u, 0, 0 };        /* page shown: vtable, -, state */
 static int mock_fwdmode, mock_held, mock_shift, mock_relpad = -2, mock_msgs;
 static unsigned char mock_loaded[120];                       /* pads with a sample (play request check) */
