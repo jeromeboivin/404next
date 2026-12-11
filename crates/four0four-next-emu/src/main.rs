@@ -507,11 +507,11 @@ fn play(path: &str, opts: &[&str]) -> Result<()> {
     .map_err(|e| format!("{path}: {e}"))?;
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("SP-404A")
+            .with_title("404Next")
             .with_inner_size([540.0, 1000.0]),
         ..Default::default()
     };
-    eframe::run_native("SP-404A", options, Box::new(|_| Ok(Box::new(app))))
+    eframe::run_native("404Next", options, Box::new(|_| Ok(Box::new(app))))
         .map_err(|e| format!("play window: {e}").into())
 }
 
@@ -540,6 +540,6 @@ fn debug(path: &str, opts: &[&str]) -> Result<()> {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1500.0, 950.0]),
         ..Default::default()
     };
-    eframe::run_native("SP-404 emulator", options, Box::new(|_| Ok(Box::new(app))))
+    eframe::run_native("404Next debugger", options, Box::new(|_| Ok(Box::new(app))))
         .map_err(|e| format!("debugger window: {e}").into())
 }

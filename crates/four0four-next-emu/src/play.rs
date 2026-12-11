@@ -1,4 +1,4 @@
-//! The play window: the SP-404A as drawn in `assets/sp-404a.svg`, running at once, with sound.
+//! The play window: the SP-404A as drawn in `assets/panel.svg`, running at once, with sound.
 //!
 //! - Click a pad or button to press it while the mouse button is down; right-click to keep it
 //!   held until the next right-click (held buttons stay down through a power cycle, for the

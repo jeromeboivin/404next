@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 948 1700" width="948" height="1700" font-family="Roboto Condensed">
-<!-- SP-404A panel for the emulator window: back panel (seen from behind), top panel, front edge.
+<!-- The panel for the emulator window (the layout of the SP-404A, with our own 404Next wordmark): back panel (seen from behind), top panel, front edge.
      Drawn for this project from photos of the unit; not Roland artwork. Ids are wired by
      crates/four0four-next-emu/src/play.rs. Lit states: the window renders this file a second time with
      url(#cap), url(#pad), url(#padrim), url(#capdark) and url(#round) replaced by their -lit
@@ -53,7 +53,7 @@
 <g id="back">
 <rect x="6" y="8" width="936" height="176" rx="18" fill="url(#body)" stroke="#2c2d31" stroke-width="2"/>
 <rect x="20" y="20" width="908" height="10" rx="5" fill="#0f1012"/>
-<g transform="translate(690 72) scale(2.6 1)"><text x="0" y="0" font-size="30" font-weight="bold" fill="url(#chrome)" stroke="#3a3a3a" stroke-width="0.38" text-anchor="middle" letter-spacing="1.5">SP-404<tspan fill="#3fbf57" stroke="none">A</tspan></text></g>
+<g transform="translate(690 72) scale(2.6 1)"><text x="0" y="0" font-size="30" font-weight="bold" fill="url(#chrome)" stroke="#3a3a3a" stroke-width="0.38" text-anchor="middle" letter-spacing="1.5">404<tspan fill="#3fbf57" stroke="none">NEXT</tspan></text></g>
 <circle cx="70" cy="132" r="10" fill="url(#metal)" stroke="#111"/><path d="M 62 104 h 16 M 65 108 h 10 M 68 112 h 4" stroke="#d0d0d0" stroke-width="1.5"/><line x1="70" y1="96" x2="70" y2="104" stroke="#d0d0d0" stroke-width="1.5"/>
 <g id="jack-dc-in"><circle cx="140" cy="130" r="17" fill="#0b0b0c" stroke="#5a5c61" stroke-width="3"/><circle cx="140" cy="130" r="4" fill="url(#metal)"/></g>
 <text x="140" y="98" font-size="13" font-weight="bold" fill="#ececec" text-anchor="middle">DC IN</text>
@@ -179,7 +179,7 @@
 <circle cx="858" cy="272" r="11" fill="url(#screw)" stroke="#111" stroke-width="1.5"/><circle cx="858" cy="272" r="5" fill="#1b1c1f"/>
 <circle cx="85" cy="1495" r="11" fill="url(#screw)" stroke="#111" stroke-width="1.5"/><circle cx="85" cy="1495" r="5" fill="#1b1c1f"/>
 <circle cx="865" cy="1495" r="11" fill="url(#screw)" stroke="#111" stroke-width="1.5"/><circle cx="865" cy="1495" r="5" fill="#1b1c1f"/>
-<g transform="translate(474 288) scale(2.75 1)"><text x="0" y="0" font-size="46" font-weight="bold" fill="url(#chrome)" stroke="#3a3a3a" stroke-width="0.36" text-anchor="middle" letter-spacing="1.5">SP-404<tspan fill="#3fbf57" stroke="none">A</tspan></text></g>
+<g transform="translate(474 288) scale(2.75 1)"><text x="0" y="0" font-size="46" font-weight="bold" fill="url(#chrome)" stroke="#3a3a3a" stroke-width="0.36" text-anchor="middle" letter-spacing="1.5">404<tspan fill="#3fbf57" stroke="none">NEXT</tspan></text></g>
 <rect x="116" y="328" width="718" height="118" rx="58" fill="#0e0f11" stroke="#26272b" stroke-width="1.5"/>
 <text x="185" y="321" font-size="15" font-weight="bold" fill="#ececec" text-anchor="middle">VOLUME</text>
 <text x="380" y="321" font-size="15" font-weight="bold" fill="#ececec" text-anchor="middle">CTRL 1</text>

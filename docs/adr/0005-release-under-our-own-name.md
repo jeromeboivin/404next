@@ -20,6 +20,7 @@ given; it is the cautious reading of the manual.
 
 ## Consequences
 
-- The emulator's command is `four0four-next-emu`.
+- The emulator's command is `four0four-next-emu`. Its windows are titled 404Next, and its panel art (laid out like the
+  SP-404A, which it emulates) shows a `404NEXT` wordmark instead of Roland's model name.
 - The card folder for the browser's file is `/404NEXT`, so the loader and the browser's scripts use that path.
 - The web patcher moves to this repository's GitHub Pages (`firmware/docs`, published by a manual workflow).

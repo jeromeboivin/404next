@@ -1,4 +1,4 @@
-//! The SP-404A drawn as an SVG (`assets/sp-404a.svg`): the art behind the play window.
+//! The SP-404A drawn as an SVG (`assets/panel.svg`): the art behind the play window.
 //!
 //! The SVG is rendered twice: as it is, and with every button cap and pad lit. The window shows
 //! the lit render inside a control's box in proportion to its LED. Controls are found by their
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use eframe::egui::{self, ColorImage, Pos2, Rect, TextureHandle, TextureOptions, Vec2};
 use resvg::{tiny_skia, usvg};
 
-const SVG: &str = include_str!("../assets/sp-404a.svg");
+const SVG: &str = include_str!("../assets/panel.svg");
 const FONTS: [&[u8]; 2] = [
     include_bytes!("../assets/fonts/RobotoCondensed-Regular.ttf"),
     include_bytes!("../assets/fonts/RobotoCondensed-Bold.ttf"),
