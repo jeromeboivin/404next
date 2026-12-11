@@ -133,3 +133,28 @@ impl AudioOut {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plays a 440 Hz tone on the host's output for 3 s: run by hand with `--ignored`, listening.
+    #[test]
+    #[ignore = "plays on the host's speakers"]
+    fn plays_a_tone() {
+        let mut out = AudioOut::open();
+        eprintln!("{}", out.description);
+        let rate = 32000;
+        for chunk in 0..150 {
+            let frames: Vec<[i16; 2]> = (0..rate / 50)
+                .map(|i| {
+                    let t = (chunk * rate / 50 + i) as f64 / rate as f64;
+                    let s = (8000.0 * (2.0 * std::f64::consts::PI * 440.0 * t).sin()) as i16;
+                    [s, s]
+                })
+                .collect();
+            out.push(&frames, rate as u32);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}

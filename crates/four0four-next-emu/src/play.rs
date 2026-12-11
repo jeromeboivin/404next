@@ -135,6 +135,11 @@ pub struct Player {
     capture: Option<Capture>,
     last_frame: Option<Instant>,
     speed: f64,
+    /// What the status line shows, so it changes calmly: the speed, refreshed twice a second, and whether the
+    /// sound has gaps, on below 95 % and off again only above 98 %.
+    shown_speed: f64,
+    shown_at: Option<Instant>,
+    slow: bool,
 }
 
 impl Player {
@@ -190,6 +195,9 @@ impl Player {
             capture,
             last_frame: None,
             speed: 0.0,
+            shown_speed: 0.0,
+            shown_at: None,
+            slow: false,
         })
     }
 
@@ -296,6 +304,18 @@ impl Player {
                 now
             } else {
                 0.9 * self.speed + 0.1 * now
+            };
+        }
+        if self
+            .shown_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
+        {
+            self.shown_at = Some(Instant::now());
+            self.shown_speed = self.speed;
+            self.slow = if self.slow {
+                self.speed < 0.98
+            } else {
+                self.speed < 0.95
             };
         }
         self.audio.volume = self.volume;
@@ -587,20 +607,21 @@ impl Player {
     }
 
     fn status(&self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
+        // One line that doesn't wrap, so the panel above keeps its size whatever the text says.
+        ui.horizontal(|ui| {
             let small = |t: String| egui::RichText::new(t).small();
             if !self.powered {
                 ui.label(small("power off".into()));
-            } else if self.speed < 0.97 && self.speed > 0.0 {
+            } else if self.slow {
                 ui.colored_label(
                     Color32::YELLOW,
                     small(format!(
                         "speed {:.0}%: the sound has gaps",
-                        100.0 * self.speed
+                        100.0 * self.shown_speed
                     )),
                 );
             } else {
-                ui.label(small(format!("speed {:.0}%", 100.0 * self.speed)));
+                ui.label(small(format!("speed {:.0}%", 100.0 * self.shown_speed)));
             }
             ui.label(small(format!(
                 "card {}",
