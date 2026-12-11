@@ -59,7 +59,7 @@ groups) and `PAN.BIN` (pans).
 The sample browser's code is a file of its own on the card, so the update file stays the size it was:
 
 1. Download `BROWSER.BIN` from the [release page](https://github.com/jeromeboivin/404next/releases). Its SHA-256 is
-   `fca971ca4166ebe4154cac14b7d47c8df48af5d75381af88a33e9ce4a09d7f58`.
+   `875fba3aa59312e1174bd7d337e375d361e214ec189b4e6165332dbb8c9f2099`.
 2. On your computer, make a folder named `404NEXT` at the root of the card and copy `BROWSER.BIN` into it:
    `/404NEXT/BROWSER.BIN`. Do this on every card you want to browse.
 3. Put your WAV and AIFF files in folders inside a `LIBRARY` folder at the root of the card, such as

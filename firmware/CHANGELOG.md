@@ -5,14 +5,18 @@
 The first release as **404Next** (built on EXTRAfirmware v2.30, whose changes are listed below). The version screen
 shows `3.00`. Output `sp404sx_up.bin` SHA-256
 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`; the sample browser's file `BROWSER.BIN`
-(a release asset) SHA-256 `fca971ca4166ebe4154cac14b7d47c8df48af5d75381af88a33e9ce4a09d7f58`.
+(a release asset) SHA-256 `875fba3aa59312e1174bd7d337e375d361e214ec189b4e6165332dbb8c9f2099`.
 
 - **Sample browser:** **SHIFT + SUB PAD** (FUNC on the SP-404SX) on the main screen, in sample mode, lists the folders
   in `/LIBRARY` on the card, then a folder's WAV and AIFF files, 12 to a page on the pads, in the import's order. The
   bank buttons choose one of ten pages (pressed again: pages 6 to 10, the LED blinking), CTRL 1 the group of 120
   (`G 1` … `G99`). A pad scrolls its item's name once; a folder's pad pressed again opens it. CANCEL goes back, and
   closes the browser from the folders. `ENP` for an empty library or folder; a card without `/LIBRARY` gets one.
-  While it is open the pads play nothing; MIDI still plays.
+  While it is open the pads play no pad samples; MIDI still plays.
+- **Preview:** a file's pad also plays the file once, dry, at a pad's default level: any WAV or AIFF the browser lists
+  (8, 16 or 24-bit, mono or stereo, any rate, converted to 44.1 kHz as it plays). The same pad again, another file's
+  pad (which plays that file instead), CANCEL or a load stops it; it keeps playing while REC's destination is chosen.
+  A file it can't read shows `UnS`. No pad is used.
 - **Loading:** a file's pad (REC blinks), REC, the destination bank and pad (`A--` … `J12`; pads with a sample lit),
   REC. Roland's own import conversion writes the pad, with the import's default settings, and the file stays in the
   library. A pad that has a sample asks once more (`rEP`, REC blinking); CANCEL steps back. A protected bank shows

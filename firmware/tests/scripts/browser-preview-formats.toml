@@ -1,0 +1,139 @@
+name = "preview plays every format the browser lists: WAV and AIFF, 8, 16 and 24 bits, mono and stereo, other rates; a file it can't read shows UnS"
+
+[sounds.aiff24]
+tone = 440.0
+seconds = 0.5
+bits = 24
+aiff = true
+
+[sounds.stereo]
+tone = 330.0
+seconds = 0.5
+stereo = true
+aiff = true
+
+[sounds.at48]
+tone = 440.0
+seconds = 0.5
+rate = 48000
+stereo = true
+
+[sounds.low8]
+tone = 220.0
+seconds = 0.5
+rate = 22050
+bits = 8
+
+[sounds.wav]
+tone = 330.0
+seconds = 0.5
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+# Pads in the stock import's order: A1, B2, C3, D4, E5 (BAD.AIF holds a WAV).
+[files]
+"/LIBRARY/BASS/A1.AIF" = "aiff24"
+"/LIBRARY/BASS/B2.AIFF" = "stereo"
+"/LIBRARY/BASS/C3.WAV" = "at48"
+"/LIBRARY/BASS/D4.WAV" = "low8"
+"/LIBRARY/BASS/E5.AIF" = "wav"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+# 24-bit AIFF, mono, 44.1 kHz: exactly as its 16 bits.
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_plays = "aiff24"
+
+# 16-bit AIFF, stereo.
+[[step]]
+capture = true
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_plays = "stereo"
+
+# 48 kHz stereo WAV: brought to 44.1 kHz, so it lasts as long.
+[[step]]
+capture = true
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_sound = "500ms"
+
+# 8-bit WAV at 22.05 kHz.
+[[step]]
+capture = true
+
+[[step]]
+tap = "4"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_sound = "500ms"
+
+# A WAV named .AIF: UnS, and nothing plays.
+[[step]]
+capture = true
+
+[[step]]
+tap = "5"
+
+[[step]]
+until_display = "UnS"
+within = "1s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_silence = true

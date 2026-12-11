@@ -264,7 +264,8 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
          'bf.s', 'bt.s', 'bf/s', 'bt/s', 'bra', 'bsr', 'add', 'sub', 'cmp/hi', 'cmp/hs', 'cmp/eq', 'cmp/pz', 'cmp/pl',
          'cmp/gt', 'cmp/ge', 'tst', 'extu.w', 'extu.b', 'exts.w', 'exts.b', 'mul.l', 'muls.w', 'mulu.w', 'shad', 'shld',
          'shll', 'shlr', 'shll2', 'shlr2', 'shll8', 'shlr8', 'shll16', 'shlr16', 'shar', 'shal', 'and', 'or', 'xor',
-         'neg', 'not', 'dt', 'movt', 'mova', 'addc', 'subc', 'negc', 'swap.w', 'swap.b', 'rotl', 'rotr', 'sett', 'clrt'}
+         'neg', 'not', 'dt', 'movt', 'mova', 'addc', 'subc', 'negc', 'swap.w', 'swap.b', 'rotl', 'rotr', 'sett', 'clrt',
+         'rotcl', 'rotcr', 'dmulu.l', 'dmuls.l'}   # SH-2 base instructions, part of the SH-2A's set
 
 def run(cmd, **kw):
     return subprocess.run(cmd, cwd=SRC, check=True, capture_output=True, text=True, **kw).stdout

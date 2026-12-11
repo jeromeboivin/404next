@@ -1,0 +1,160 @@
+name = "a preview stops on its pad again, on CANCEL and when a load starts; another file's pad plays that file instead"
+
+[sounds.long]
+tone = 330.0
+seconds = 3.0
+
+[sounds.short]
+tone = 550.0
+seconds = 0.5
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[files]
+"/LIBRARY/BASS/B1.WAV" = "long"
+"/LIBRARY/BASS/B2.WAV" = "short"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+# Its pad again stops it.
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "1"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+# Another file's pad stops it and plays that file, once; the first does not come back.
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_plays = "short"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+# CANCEL stops it (and goes back to the folders).
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+expect_display = "F 1"
+
+# REC keeps it playing while the destination is chosen; the load stops it.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_display = "A 1"
+
+[[step]]
+expect_sound = "200ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 1"
+within = "5s"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true

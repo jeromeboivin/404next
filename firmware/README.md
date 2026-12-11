@@ -6,13 +6,13 @@ the same instrument in a different case and run the same firmware, so it works o
 way. It adds tape-style **varispeed** to every pad (pitch and tempo change together, like speeding up or
 slowing down a tape or a turntable), a **chromatic mode** that turns a bank into a keyboard for one of its
 samples, playable from the pads and over MIDI, a **chop mode** that cuts a sample into equal slices across
-its bank's pads, per-pad **mute groups** (choke), per-pad **pan**, and a **sample browser** that loads WAV and
-AIFF files from a library on the card onto any pad, without a computer.
+its bank's pads, per-pad **mute groups** (choke), per-pad **pan**, and a **sample browser** that plays WAV and
+AIFF files from a library on the card and loads them onto any pad, without a computer.
 
 > **Current release: v3.00** (the version screen shows `3.00`), based on Roland's system 1.07.
 > Output file: `sp404sx_up.bin`, SHA-256 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`.
 > The sample browser's file: `BROWSER.BIN` from the release page, SHA-256
-> `fca971ca4166ebe4154cac14b7d47c8df48af5d75381af88a33e9ce4a09d7f58`.
+> `875fba3aa59312e1174bd7d337e375d361e214ec189b4e6165332dbb8c9f2099`.
 
 ## What it adds
 
@@ -94,7 +94,8 @@ following the sample like the speeds. Turning CTRL 3 while a pad plays glides th
 
 Put WAV and AIFF files in folders inside `/LIBRARY` on the card, and the browser's file in `/404NEXT/BROWSER.BIN`.
 **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen opens it: the pads show the folders, then
-a folder's files, 12 to a page, with each name scrolling on the display. Press a file's pad, REC, the destination
+a folder's files, 12 to a page, with each name scrolling on the display. A file's pad plays the file once (again
+to stop it), dry, whatever its format. Press a file's pad, REC, the destination
 pad, REC: the file is converted onto the pad as Roland's import does it, and stays in the library. A pad that has a
 sample asks for one more REC before it is replaced; protected banks are refused with `Prt`.
 

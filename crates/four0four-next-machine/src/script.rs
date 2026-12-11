@@ -39,6 +39,9 @@ use crate::wsp::RATE_1_07;
 const ACTION: u64 = ms(100);
 /// How often `until_display` looks at the display.
 const LOOK: u64 = ms(10);
+/// How far `expect_sound`'s length may be off, in seconds.
+const SOUND_SLACK: f64 = 0.02;
+
 /// `within` when a step gives none.
 const WITHIN: u64 = ms(5000);
 /// Frames 1.07 may fade in or out at either end of a sample.
@@ -77,8 +80,12 @@ enum Source {
 
 #[derive(Debug, Clone)]
 struct Sound {
+    /// At `rate`, 16-bit; the file holds them at `bits`.
     frames: Vec<[i16; 2]>,
     stereo: bool,
+    rate: u32,
+    bits: u16,
+    aiff: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +115,7 @@ enum Action {
     Capture,
     ExpectPlays(String),
     ExpectSilence,
+    ExpectSound(u64),
     ExpectSample { pad: String, sound: String },
 }
 
@@ -178,6 +186,7 @@ impl fmt::Display for Action {
             Action::Capture => write!(f, "capture = true"),
             Action::ExpectPlays(sound) => write!(f, "expect_plays = {sound:?}"),
             Action::ExpectSilence => write!(f, "expect_silence = true"),
+            Action::ExpectSound(t) => write!(f, "expect_sound = {:?}", duration(*t)),
             Action::ExpectSample { pad, sound } => {
                 write!(f, "expect_sample = {pad:?}, holds = {sound:?}")
             }
@@ -213,6 +222,10 @@ struct RawSound {
     #[serde(default)]
     stereo: bool,
     amplitude: Option<f64>,
+    rate: Option<u32>,
+    bits: Option<u16>,
+    #[serde(default)]
+    aiff: bool,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +260,7 @@ struct RawStep {
     capture: Option<bool>,
     expect_plays: Option<String>,
     expect_silence: Option<bool>,
+    expect_sound: Option<String>,
     expect_sample: Option<String>,
     holds: Option<String>,
 }
@@ -348,6 +362,7 @@ impl RawStep {
             ("capture", self.capture.is_some()),
             ("expect_plays", self.expect_plays.is_some()),
             ("expect_silence", self.expect_silence.is_some()),
+            ("expect_sound", self.expect_sound.is_some()),
             ("expect_sample", self.expect_sample.is_some()),
         ];
         let given: Vec<&str> = actions.iter().filter(|a| a.1).map(|a| a.0).collect();
@@ -375,6 +390,17 @@ impl RawStep {
         let sound = |name: String| match sounds.contains_key(&name) {
             true => Ok(name),
             false => Err(format!("no sound {name:?} in [sounds]")),
+        };
+        // Line input and pads' samples are 44.1 kHz, 16-bit.
+        let plain = |name: String, key: &str| {
+            let name = sound(name)?;
+            let s = &sounds[&name];
+            match s.rate == RATE_1_07 && s.bits == 16 {
+                true => Ok(name),
+                false => Err(format!(
+                    "`{key}` takes a sound at 44.1 kHz and 16 bits, not {name:?}"
+                )),
+            }
         };
         let within = |w: Option<String>| w.map_or(Ok(WITHIN), |w| parse_duration(&w));
         Ok(if let Some(n) = self.tap {
@@ -420,7 +446,7 @@ impl RawStep {
             Action::ExpectDark(lights(n)?)
         } else if let Some(name) = self.line_in {
             Action::LineIn {
-                sound: sound(name)?,
+                sound: plain(name, "line_in")?,
                 after: self.after.map_or(Ok(0), |a| parse_duration(&a))?,
             }
         } else if let Some(bytes) = self.midi {
@@ -432,15 +458,25 @@ impl RawStep {
             yes(self.capture, "capture")?;
             Action::Capture
         } else if let Some(name) = self.expect_plays {
-            Action::ExpectPlays(sound(name)?)
+            let name = sound(name)?;
+            let s = &sounds[&name];
+            if s.rate != RATE_1_07 || s.bits == 8 {
+                return Err(format!(
+                    "`expect_plays` compares sounds at 44.1 kHz of 16 or 24 bits, not {name:?}; \
+                     `expect_sound` checks the others"
+                ));
+            }
+            Action::ExpectPlays(name)
         } else if self.expect_silence.is_some() {
             yes(self.expect_silence, "expect_silence")?;
             Action::ExpectSilence
+        } else if let Some(t) = self.expect_sound {
+            Action::ExpectSound(parse_duration(&t)?)
         } else if let Some(p) = self.expect_sample {
             let name = self.holds.ok_or("`expect_sample` needs `holds`")?;
             Action::ExpectSample {
                 pad: pad(&p)?,
-                sound: sound(name)?,
+                sound: plain(name, "holds")?,
             }
         } else {
             unreachable!("one action was given")
@@ -449,20 +485,33 @@ impl RawStep {
 }
 
 impl Sound {
-    /// As a 16-bit WAV file at 44.1 kHz.
-    fn wav(&self) -> Vec<u8> {
-        if self.stereo {
-            wav::write_frames(RATE_1_07, &self.frames)
+    /// As its file: WAV or AIFF, at its rate and bits.
+    fn file(&self) -> Vec<u8> {
+        let samples: Vec<i16> = if self.stereo {
+            self.frames.as_flattened().to_vec()
         } else {
-            let mono: Vec<i16> = self.frames.iter().map(|f| f[0]).collect();
-            wav::write(RATE_1_07, 1, &mono)
+            self.frames.iter().map(|f| f[0]).collect()
+        };
+        let channels = if self.stereo { 2 } else { 1 };
+        if self.aiff {
+            wav::write_aiff(self.rate, channels, self.bits, &samples)
+        } else {
+            wav::write_bits(self.rate, channels, self.bits, &samples)
         }
     }
 }
 
 impl RawSound {
     fn make(&self) -> Result<Sound, String> {
-        let frames = (self.seconds * f64::from(RATE_1_07)).round();
+        let rate = self.rate.unwrap_or(RATE_1_07);
+        if !(8_000..=192_000).contains(&rate) {
+            return Err("`rate`: from 8000 to 192000 Hz".into());
+        }
+        let bits = self.bits.unwrap_or(16);
+        if ![8, 16, 24].contains(&bits) {
+            return Err("`bits`: 8, 16 or 24".into());
+        }
+        let frames = (self.seconds * f64::from(rate)).round();
         if !(frames > 2.0 * FADE as f64 && self.seconds <= 60.0) {
             return Err(format!(
                 "`seconds`: from {} ms to 60 s",
@@ -475,9 +524,9 @@ impl RawSound {
         }
         let frames = frames as usize;
         let frames = match (self.tone, self.noise) {
-            (Some(hz), false) if hz > 0.0 && hz < f64::from(RATE_1_07) / 2.0 => (0..frames)
+            (Some(hz), false) if hz > 0.0 && hz < f64::from(rate) / 2.0 => (0..frames)
                 .map(|n| {
-                    let v = (n as f64 * hz * TAU / f64::from(RATE_1_07)).sin() * amplitude;
+                    let v = (n as f64 * hz * TAU / f64::from(rate)).sin() * amplitude;
                     [
                         v as i16,
                         if self.stereo {
@@ -488,7 +537,7 @@ impl RawSound {
                     ]
                 })
                 .collect(),
-            (Some(_), false) => return Err("`tone`: a frequency in Hz below 22050".into()),
+            (Some(_), false) => return Err("`tone`: a frequency in Hz below half the rate".into()),
             (None, true) => {
                 let mut x: u32 = 1;
                 let mut next = move || {
@@ -507,6 +556,9 @@ impl RawSound {
         Ok(Sound {
             frames,
             stereo: self.stereo,
+            rate,
+            bits,
+            aiff: self.aiff,
         })
     }
 }
@@ -642,7 +694,7 @@ impl<'a> Runner<'a> {
             Some(s) => {
                 let mut card = self.card(s).map_err(|e| format!("{}: {e}", script.file))?;
                 for (path, sound) in &script.files {
-                    card.write_file(path, &script.sounds[sound].wav())
+                    card.write_file(path, &script.sounds[sound].file())
                         .map_err(|e| format!("{}: files: {path}: {e}", script.file))?;
                 }
                 for (path, name, bytes) in &script.build_files {
@@ -843,6 +895,31 @@ impl<'a> Runner<'a> {
                         "sound at {:.3} s since the capture",
                         i as f64 / f64::from(RATE_1_07)
                     )),
+                }
+            }
+            Action::ExpectSound(t) => {
+                let captured = session
+                    .captured
+                    .as_mut()
+                    .ok_or("no `capture` step before")?;
+                captured.extend(m.bus.wsp.take_output());
+                let dropouts = m.bus.wsp.stats.underruns - session.underruns;
+                if dropouts > 0 {
+                    return Err(format!("{dropouts} dropouts since the capture"));
+                }
+                let first = captured.iter().position(|f| *f != [0, 0]);
+                let last = captured.iter().rposition(|f| *f != [0, 0]);
+                let want = *t as f64 / CPU_HZ as f64;
+                match first.zip(last) {
+                    None => Err("silence since the capture".into()),
+                    Some((a, z)) => {
+                        let got = (z + 1 - a) as f64 / f64::from(RATE_1_07);
+                        if (got - want).abs() <= SOUND_SLACK {
+                            Ok(())
+                        } else {
+                            Err(format!("sound for {got:.3} s since the capture"))
+                        }
+                    }
                 }
             }
             Action::ExpectSample { pad, sound } => {

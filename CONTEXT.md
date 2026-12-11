@@ -124,7 +124,7 @@ Ten consecutive pages (120 items), one per bank button. CTRL 1 chooses the page 
 _Avoid_: bank, section
 
 **Preview**:
-Playing a library file from the sample browser before it is loaded, without changing any pad. It plays the whole file once; pressing the pad again, another pad or CANCEL stops it.
+Playing a library file from the sample browser before it is loaded, without changing any pad. It plays the whole file once; pressing its pad again, CANCEL or a load stops it, and another file's pad plays that file instead.
 _Avoid_: audition, prelisten
 
 **Stock import**:

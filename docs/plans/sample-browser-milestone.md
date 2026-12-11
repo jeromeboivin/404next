@@ -44,7 +44,8 @@ How the browser behaves, as settled with the owner:
   CANCEL steps back one level, and out of the browser from the folder list. After a load, the browser stays on
   the folder's page.
 - **Preview** (second slice). Pressing a file's pad plays the whole file once. Pressing the same pad again,
-  another pad or CANCEL stops it. Preview must start fast, so it cannot go through a conversion.
+  CANCEL or a load stops it; another file's pad stops it and plays that file instead (decided in B5). Preview must
+  start fast, so it cannot go through Roland's conversion.
 - **Order of work.** Loading first, preview after: a useful browser can go on the SP-404A before the riskiest
   part. Each slice ends with a build that passes the flash gate.
 - **The converter.** SP404SXWaveConverter (a separate repository) gets an "Export to library" feature, as
@@ -70,7 +71,7 @@ How the browser behaves, as settled with the owner:
 | ~~How the stock import writes a pad, and whether its routine can load one file onto one pad~~ | B1 | The disassembly, and comparing the card before and after an import in the emulator |
 | ~~How to add a page to the panel's state machine (keys, LEDs, the display) the way EXTRAfirmware's menus do~~ (the browser draws over the Play page through its hooks) | B2 | The fork's chromatic and chop menus |
 | ~~Free code and data space in the image after v2.30~~ (none: ADR 0004) | B2 | The fork's linker map and cave layout |
-| How a voice can play a file that is not on a pad, for preview | B5 | The disassembly of the voice start and the sample streaming at 0x0C08EE9C; tests in the emulator |
+| ~~How a voice can play a file that is not on a pad, for preview~~ (it doesn't: preview joins the mixer) | B5 | The disassembly of the voice start and the sample streaming at 0x0C08EE9C; tests in the emulator |
 
 ## Steps
 
@@ -198,19 +199,35 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
   runs it with the fork's own sessions; `version-screen` checks `3.00`.
 - **Docs:** the sample browser in `firmware/docs/USER_GUIDE.md`, `INSTALL.md` (step 4, the browser's file),
   `TROUBLESHOOTING.md`, `STATUS.md`, the web page, both READMEs and `firmware/CHANGELOG.md` (v3.00). Output
-  SHA-256 `49642c1c…`, `BROWSER.BIN` `fca971ca…`.
+  SHA-256 `49642c1c…`, `BROWSER.BIN` `875fba3a…`.
 - **Left for the owner:** load a file on the SP-404A; turn Pages on; then tag v3.00 and make the GitHub release
   with `BROWSER.BIN`.
 
 **B5: Preview.** Playing a library file from the browser, as decided above.
 *Done when* scripted sessions hear the file's audio from a preview (`expect_plays`), stop it each of the three
 ways, and the gate passes. Then a second release, as in B4.
+*Status: done in the emulator.* In `browser.c` (`BROWSER.BIN` 6,972 of 16 KB); the update file is unchanged.
+Sessions in `firmware/tests/scripts/`: `browser-previews-a-file` (exactly as a pad plays it; no pad changes),
+`browser-preview-stops` (its pad, another file's pad, CANCEL, a load; REC keeps it) and `browser-preview-formats`.
+The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried on the SP-404A.
+- **Decisions with the owner (2026-12-11):** preview plays every file the browser lists, converted as it plays by
+  our own code (linear interpolation to 44.1 kHz, the top 16 bits); another file's pad plays that file instead;
+  REC keeps it playing while the destination is chosen, and the load stops it; it is dry, without effects. It
+  ships in 3.00, which wasn't released yet: only `BROWSER.BIN` changes.
+- **How it plays.** Not through a voice: the audio interrupt's mixer pointer runs the browser's hook while a
+  preview plays, which calls Roland's mixer and adds the file's frames to the first bus. The tick reads the file
+  into a 370 ms ring. Details in [`docs/firmware/preview.md`](../firmware/preview.md).
+- **Scripts.** Sounds now take `rate`, `bits` and `aiff`, and `expect_sound` checks how long something played,
+  for files `expect_plays` can't compare exactly. `browser-lists-the-library`'s `bd 2.aif` became a real AIFF:
+  preview showed `UnS` for the WAV it held.
+- **Left for the SP-404A:** whether the first bus is dry with an effect on, and whether the card keeps up with a
+  large file while pads play.
 
 ## Exit criteria
 
 - [ ] A file in `/LIBRARY/<folder>/` can be loaded onto any pad from the panel alone, in the emulator and on the
   SP-404A.
-- [ ] Preview plays a library file without changing any pad.
+- [ ] Preview plays a library file without changing any pad. (In the emulator: yes; on the SP-404A: not yet.)
 - [ ] Every browser behaviour above has a scripted session, and the flash gate runs them all.
 - [ ] The owner's guide describes the browser.
 

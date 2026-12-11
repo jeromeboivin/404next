@@ -48,7 +48,7 @@ docs/patch-data.js            release patch data (generated), with the hash of B
 src/firmware/                 vari.c and chop.c (C), stubs.S (entry stubs), link.ld, gen_ratio.py (knob table)
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
-src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build
+src/tools/make_patch_data.py  writes docs/patch-data.js from a build
 src/tools/check_web_patch.js  runs the web patcher's code in Node and compares results
 src/tools/check_web_page.js   optional browser test of the page (Playwright)
 src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code finder; need capstone)

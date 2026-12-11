@@ -4,6 +4,11 @@ name = "the sample browser lists the library's folders and their WAV and AIFF fi
 tone = 1000.0
 seconds = 0.01
 
+[sounds.tick_aiff]
+tone = 1000.0
+seconds = 0.01
+aiff = true
+
 [build_files]
 "/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
@@ -12,7 +17,7 @@ seconds = 0.01
 [files]
 "/LIBRARY/BASS/B1.WAV" = "tick"
 "/LIBRARY/DRUMS/SD.WAV" = "tick"
-"/LIBRARY/DRUMS/bd 2.aif" = "tick"
+"/LIBRARY/DRUMS/bd 2.aif" = "tick_aiff"
 "/LIBRARY/DRUMS/BD.WAV" = "tick"
 "/LIBRARY/DRUMS/A very long name 01.wav" = "tick"
 "/LIBRARY/DRUMS/._BD.WAV" = "tick"

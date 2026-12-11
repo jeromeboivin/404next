@@ -87,7 +87,14 @@ pub fn read(bytes: &[u8]) -> Result<Sound, String> {
 
 /// A 16-bit PCM WAV file of `samples`, interleaved over `channels`.
 pub fn write(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
-    let data = 2 * samples.len() as u32;
+    write_bits(rate, channels, 16, samples)
+}
+
+/// A PCM WAV file of `samples` at 8, 16 or 24 bits: 24-bit samples are the 16-bit ones times 256, 8-bit ones
+/// their top byte (unsigned, as WAV keeps 8-bit samples).
+pub fn write_bits(rate: u32, channels: u16, bits: u16, samples: &[i16]) -> Vec<u8> {
+    let size = u32::from(bits / 8);
+    let data = size * samples.len() as u32;
     let mut w = Vec::with_capacity(44 + data as usize);
     w.extend_from_slice(b"RIFF");
     w.extend_from_slice(&(36 + data).to_le_bytes());
@@ -96,13 +103,48 @@ pub fn write(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
     w.extend_from_slice(&PCM.to_le_bytes());
     w.extend_from_slice(&channels.to_le_bytes());
     w.extend_from_slice(&rate.to_le_bytes());
-    w.extend_from_slice(&(rate * 2 * channels as u32).to_le_bytes());
-    w.extend_from_slice(&(2 * channels).to_le_bytes());
-    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(&(rate * size * channels as u32).to_le_bytes());
+    w.extend_from_slice(&(size as u16 * channels).to_le_bytes());
+    w.extend_from_slice(&bits.to_le_bytes());
     w.extend_from_slice(b"data");
     w.extend_from_slice(&data.to_le_bytes());
     for s in samples {
-        w.extend_from_slice(&s.to_le_bytes());
+        match bits {
+            8 => w.push(((s >> 8) + 128) as u8),
+            24 => w.extend_from_slice(&(i32::from(*s) << 8).to_le_bytes()[..3]),
+            _ => w.extend_from_slice(&s.to_le_bytes()),
+        }
+    }
+    w
+}
+
+/// An AIFF file of `samples` at 8, 16 or 24 bits (big-endian; 24-bit samples are the 16-bit ones times 256, 8-bit
+/// ones their top byte, signed).
+pub fn write_aiff(rate: u32, channels: u16, bits: u16, samples: &[i16]) -> Vec<u8> {
+    let size = u32::from(bits / 8);
+    let data = size * samples.len() as u32;
+    let frames = samples.len() as u32 / u32::from(channels);
+    let mut w = Vec::with_capacity(54 + data as usize);
+    w.extend_from_slice(b"FORM");
+    w.extend_from_slice(&(46 + data).to_be_bytes());
+    w.extend_from_slice(b"AIFFCOMM");
+    w.extend_from_slice(&18u32.to_be_bytes());
+    w.extend_from_slice(&channels.to_be_bytes());
+    w.extend_from_slice(&frames.to_be_bytes());
+    w.extend_from_slice(&bits.to_be_bytes());
+    // The rate as an 80-bit float: exponent, then the integer shifted up to the mantissa's top bit.
+    let shift = rate.leading_zeros();
+    w.extend_from_slice(&((16383 + 31 - shift) as u16).to_be_bytes());
+    w.extend_from_slice(&(u64::from(rate) << (32 + shift)).to_be_bytes());
+    w.extend_from_slice(b"SSND");
+    w.extend_from_slice(&(8 + data).to_be_bytes());
+    w.extend_from_slice(&[0; 8]);
+    for s in samples {
+        match bits {
+            8 => w.push((s >> 8) as u8),
+            24 => w.extend_from_slice(&(i32::from(*s) << 8).to_be_bytes()[1..]),
+            _ => w.extend_from_slice(&s.to_be_bytes()),
+        }
     }
     w
 }
@@ -183,5 +225,31 @@ mod tests {
         let mut float = write(44_100, 1, &[0]);
         float[20] = 3;
         assert!(read(&float).unwrap_err().contains("PCM"));
+    }
+
+    #[test]
+    fn written_at_other_widths_and_as_aiff() {
+        let samples = [0x1234, -2, i16::MAX, i16::MIN];
+        let pairs = vec![[0x1234, -2], [i16::MAX, i16::MIN]];
+        assert_eq!(
+            read(&write_bits(48_000, 2, 24, &samples)).unwrap().frames,
+            pairs
+        );
+        assert_eq!(
+            read(&write_bits(22_050, 1, 8, &samples)).unwrap().frames,
+            vec![
+                [0x1200, 0x1200],
+                [-256, -256],
+                [0x7F00, 0x7F00],
+                [i16::MIN, i16::MIN]
+            ]
+        );
+        let aiff = write_aiff(44_100, 2, 16, &samples);
+        assert_eq!(read_aiff(&aiff).unwrap(), pairs);
+        // 44.1 kHz as an 80-bit float, as every AIFF writer puts it.
+        assert_eq!(aiff[28..38], [0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0]);
+        let at24 = write_aiff(48_000, 1, 24, &[0x1234]);
+        assert_eq!(at24[54..57], [0x12, 0x34, 0x00]);
+        assert_eq!(at24.len(), 57);
     }
 }

@@ -29,13 +29,16 @@ name = "an imported sample plays from its pad"   # what the report calls it
 card = "sp404"     # the card in the slot at power-on (default sp404)
 held = ["CANCEL"]  # buttons held at power-on, for the power-on combinations (default none)
 
-[sounds.tone]      # a sound, made at 44.1 kHz
+[sounds.tone]      # a sound
 tone = 330.0       # a sine at this frequency in Hz; or `noise = true`
 seconds = 0.5
 stereo = false     # stereo: the right side at half the left (tone) or other noise (noise)
 amplitude = 2000   # peak (default 2000: twelve at once stay clear of clipping)
+rate = 44100       # its file's rate in Hz (default 44100)
+bits = 16          # its file's bits: 8, 16 or 24 (default 16; 24-bit samples are the 16-bit ones times 256)
+aiff = false       # its file is an AIFF instead of a WAV
 
-[files]            # put on the card before power-on, as WAV files
+[files]            # put on the card before power-on, as the sounds' files (whatever the name says)
 "/ROLAND/IMPORT/TONE.WAV" = "tone"
 
 [build_files]      # the build's own files, put on the card before power-on: the file of that name
@@ -80,11 +83,12 @@ step cannot pass unnoticed.
 | `insert_card = "removed"` | Puts a card in the slot: the one taken out, or a new `sp404` or `pc` card. |
 | `power_cycle = true`, `held = ["MARK"]` | Switches off and on: the flash and the card stay as they are; `held` are down at power-on. |
 | `midi = [0x90, 47, 100]` | Sends bytes to MIDI IN (here a note-on, channel 1). |
-| `line_in = "noise"`, `after = "100ms"` | Plays a sound into the line input, starting after `after` (default at once). |
+| `line_in = "noise"`, `after = "100ms"` | Plays a sound into the line input, starting after `after` (default at once). A 44.1 kHz, 16-bit sound. |
 | `capture = true` | Starts recording what the SP-404 plays. |
-| `expect_plays = "tone"` | Since `capture`, the SP-404 played the sound exactly as a pad at level 127 plays it, its default. The first and last 128 frames are left out, where 1.07 fades. Any dropout fails. |
+| `expect_plays = "tone"` | Since `capture`, the SP-404 played the sound exactly as a pad at level 127 plays it, its default. The first and last 128 frames are left out, where 1.07 fades. Any dropout fails. The sound must be at 44.1 kHz, of 16 or 24 bits. |
 | `expect_silence = true` | Since `capture`, the SP-404 played nothing: every frame is zero. |
-| `expect_sample = "C1"`, `holds = "noise"` | Pad C1's sample file on the card (WAV or AIFF) holds the sound exactly, as sampling records it. |
+| `expect_sound = "500ms"` | Since `capture`, the SP-404 played sound for this long, from its first frame that isn't zero to its last, within 20 ms. Any dropout fails. For sounds `expect_plays` can't compare: other rates and 8 bits. |
+| `expect_sample = "C1"`, `holds = "noise"` | Pad C1's sample file on the card (WAV or AIFF) holds the sound exactly, as sampling records it. A 44.1 kHz, 16-bit sound. |
 
 The display text is one character per digit, with a `.` after a character for its dot. Letters that 1.07
 draws alike match either way: M and N, S and 5, O and 0. Text the three digits cannot show is an error.

@@ -280,8 +280,9 @@ them with the samples, and **deleting, recording over or importing** onto a pad 
 
 ## Sample browser
 
-The sample browser loads WAV and AIFF files from a library on the card onto any pad, without a computer. Loading
-works like Roland's import (SHIFT + pad 3), but you choose one file and its pad, and the file stays on the card.
+The sample browser lets you listen to the WAV and AIFF files of a library on the card and load them onto any pad,
+without a computer. Loading works like Roland's import (SHIFT + pad 3), but you choose one file and its pad, and the
+file stays on the card.
 
 ### Setting up the card
 
@@ -301,15 +302,29 @@ works like Roland's import (SHIFT + pad 3), but you choose one file and its pad,
    folders, 12 to a page: a lit pad has a folder. The display shows the page, `F 1`.
 2. Press a folder's pad: it blinks and its name scrolls once across the display. Press it again to open the folder.
    The pads now show its files and the display shows `P 1`.
-3. Press a file's pad to see its name.
+3. Press a file's pad: its name scrolls and the file plays once (see Listening below).
 
 - **Pages.** The bank buttons choose the page: BANK A/F gives page 1, BANK B/G page 2, and so on. Pressed again,
   a bank button gives its second page (6 to 10), its LED blinking, as for banks F to J.
 - **More than 120 items.** CTRL 1 chooses the group of 120: the display shows `G 1`, `G 2`… for a second.
 - **`ENP`** means the library or the folder is empty.
 - **CANCEL** goes back from a folder's files to the folders, and closes the browser from the folders.
-- While the browser is open, the pads choose items and play nothing. MIDI notes still play.
+- While the browser is open, the pads choose items and play no pad samples. MIDI notes still play.
 - The display shows names as best its three digits can: letters approximated, other characters as spaces.
+
+### Listening to a file
+
+Pressing a file's pad plays the whole file once, as it is on the card: no effects, at the level a pad plays by
+default. VOLUME still applies.
+
+- Press the same pad again to stop it.
+- Press another file's pad to stop it and play that file instead.
+- **CANCEL** stops it. So does loading a file. Pressing REC to choose a destination doesn't: you can keep listening
+  while you choose.
+- Every file the browser lists can be played: 8, 16 or 24-bit, mono or stereo, at any sample rate. Files that are
+  not at 44.1 kHz are converted as they play, which is a little less clean than the converted copy a load makes.
+- **`UnS`** means the file can't be played (for example a file named `.aif` that holds something else). It can't
+  be loaded either.
 
 ### Loading a file onto a pad
 

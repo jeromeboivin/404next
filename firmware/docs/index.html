@@ -63,7 +63,7 @@
 <main>
   <header>
     <h1>404Next</h1>
-    <p>A sample browser that loads files from the card onto any pad, tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI), chop mode (equal slices across a bank&rsquo;s pads), mute groups and per-pad pan on the Roland SP-404SX and SP-404A (same firmware, works the same on both). Built on EXTRAfirmware.</p>
+    <p>A sample browser that plays files from the card and loads them onto any pad, tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI), chop mode (equal slices across a bank&rsquo;s pads), mute groups and per-pad pan on the Roland SP-404SX and SP-404A (same firmware, works the same on both). Built on EXTRAfirmware.</p>
     <span class="badge" id="badge">Release &hellip;</span>
   </header>
 
@@ -109,8 +109,9 @@
     <h3>Sample browser</h3>
     <ul>
       <li>Press <strong>SHIFT&nbsp;+&nbsp;SUB&nbsp;PAD</strong> (FUNC on the SP-404SX) on the main screen: the pads show the folders in <code>/LIBRARY</code>, then a folder&rsquo;s files, 12 to a page, each name scrolling on the display. The bank buttons choose the page, CTRL&nbsp;1 the group of 120.</li>
+      <li>A file&rsquo;s pad plays the file once, as it is on the card; the same pad again or CANCEL stops it, another file&rsquo;s pad plays that one instead.</li>
       <li>Press a file&rsquo;s pad, REC, the destination pad, REC: the file is converted onto the pad as Roland&rsquo;s import does it, and stays in the library. A pad that has a sample asks for one more REC (<code>rEP</code>); protected banks are refused with <code>Prt</code>.</li>
-      <li>Any WAV or AIFF file Roland&rsquo;s import accepts. While the browser is open the pads choose files and play nothing; MIDI still plays.</li>
+      <li>Any WAV or AIFF file Roland&rsquo;s import accepts. While the browser is open the pads choose files and play no pad samples; MIDI still plays.</li>
     </ul>
 
     <h3>Varispeed</h3>

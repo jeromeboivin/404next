@@ -17,6 +17,13 @@
    the name we give it is the whole path) and its delete call, which skips the source file. The job's reply comes
    to the Play page's message slot, which the browser takes while open.
 
+   B5, preview: a file's pad also plays the file once, dry, as a pad at level 127 would (any WAV or AIFF the browser
+   lists: 8, 16, 24 or 32-bit, mono or stereo, any rate, brought to 44.1 kHz by linear interpolation). The same pad
+   again, CANCEL or a load stops it; another file's pad plays that file instead. Nothing of a pad is used: the
+   background tick reads the file into a ring of frames, and the audio interrupt's mixer pointer (0xFFF80F94)
+   points, while a preview plays, at pv_stub, which runs Roland's mixer and then adds the ring's next frames to
+   the first stereo bus of the block the mixer just wrote.
+
    Tasks: event and refresh run in the UI task, open and tick in the background task that may use the card.
    Listing happens in the tick, with `busy` set so the UI task leaves the list alone meanwhile; LEDs are set from
    the refresh only. Names live in one block from Roland's malloc, taken on open and given back on close. */
@@ -46,6 +53,16 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_INPUTS_ON  ((void (*)(void))0x0C0EF4BC)
 #define R_DOTS_ON    ((void (*)(void))0x0C0F15B4)                      /* the display's dots blink         */
 #define R_DOTS_OFF   ((void (*)(void))0x0C0F15E0)
+
+/* Preview. The audio interrupt calls the mixer through MIXP (with the voices' state and 32 frames); the mixer writes
+   the output block of the stream object OUT: its buffer at word 1, plus 1024 times its byte 0; 8 channels of 32
+   samples, one channel after another, the first stereo bus on channels 0 and 1. */
+#define MIXER     0x0C093000u
+#define MIXP      ((volatile unsigned *)0xFFF80F94)
+#define OUT       ((volatile unsigned char *)0x0C17931C)
+#define RATE      44100
+#define RING      16384          /* frames: 370 ms, more than a tick */
+#define RAW       8192           /* bytes read from the file at a time */
 
 /* The import jobs, WAV (34) and AIFF (35): the source folder prefix each puts before the name in parameter 46,
    and the literal word holding the delete call each uses (for its temporary file and, last, the source). The job
@@ -116,9 +133,235 @@ static struct {
     char src[SRC_MAX];           /* the file being loaded */
     const char *name; int nlen, npos, ntick;   /* the name scrolling, 0 none */
     char txt[4];
+    char pvpath[SRC_MAX];        /* the file to preview */
     char path[ENTRY];
     unsigned char entry[ENTRY] __attribute__((aligned(4)));
 } b;
+
+/* The preview. The UI task asks with `cmd` (1 play pvpath, -1 stop) and silences at once with `on`; the tick opens,
+   reads and closes the file and hooks the mixer; the audio interrupt (pv_mix) takes frames from the ring. */
+static struct {
+    volatile int cmd, on;        /* on: the interrupt plays the ring */
+    volatile unsigned rd, wr;    /* ring indexes: the interrupt reads, the tick writes */
+    unsigned *ring;              /* malloc'd with raw: frames, left in the high half, at the level a pad plays */
+    unsigned char *raw;
+    int fd, idx;                 /* the open file (-1 none) and the item it plays (-1 none) */
+    int bits, chans, little, sign8;   /* the file's sample format */
+    unsigned left;               /* bytes of audio still in the file */
+    int rlen, rpos;              /* what of raw is read, and used */
+    unsigned step, phase;        /* source frames per output frame, Q16 */
+    int pl, pr, cl, cr, cur, end;   /* the frames either side of the output (cur: cl/cr is real) */
+} pv = { 0, 0, 0, 0, 0, 0, -1, -1 };
+
+/* The audio interrupt's mixer while a preview plays: Roland's mixer, then the ring's next frames added to the first
+   bus. pv_stub saves MACH and MACL around it, as Roland's code expects of a call. */
+static void say(const char *t);
+static int audio(const char *s);
+__attribute__((used, noinline)) static void pv_mix(void *voices, int n) {
+    short *out;
+    unsigned r = pv.rd, f;
+    int i, v;
+    ((void (*)(void *, int))MIXER)(voices, n);
+    if (!pv.on) return;
+    out = (short *)(*(volatile unsigned *)(OUT + 4) + ((unsigned)OUT[0] << 10));
+    for (i = 0; i < n && r != pv.wr; i++, r = (r + 1) & (RING - 1)) {
+        f = pv.ring[r];
+        v = out[i] + (short)(f >> 16);
+        out[i] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        v = out[i + 32] + (short)f;
+        out[i + 32] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+    pv.rd = r;
+}
+void pv_stub(void *voices, int n);
+__asm__(
+    "    .text\n"
+    "    .align 2\n"
+    "pv_stub:\n"
+    "    sts.l   mach,@-r15\n"
+    "    sts.l   macl,@-r15\n"
+    "    sts.l   pr,@-r15\n"
+    "    mov.l   1f,r0\n"
+    "    jsr     @r0\n"
+    "    nop\n"
+    "    lds.l   @r15+,pr\n"
+    "    lds.l   @r15+,macl\n"
+    "    rts\n"
+    "    lds.l   @r15+,mach\n"
+    "    .align 2\n"
+    "1:  .long   pv_mix\n");
+
+/* The file, read RAW bytes at a time. Card access: the tick only, under lock 14. -1 at its end. */
+static int pv_byte(void) {
+    if (pv.rpos >= pv.rlen) {
+        pv.rlen = R_READ(pv.fd, pv.raw, RAW);
+        pv.rpos = 0;
+        if (pv.rlen <= 0) { pv.rlen = 0; return -1; }
+    }
+    return pv.raw[pv.rpos++];
+}
+static int pv_skip(unsigned n) {
+    for (; n; n--) if (pv_byte() < 0) return -1;
+    return 0;
+}
+/* A number of k bytes, big- or little-endian. */
+static unsigned pv_num(int k, int little) {
+    unsigned v = 0, c;
+    int i;
+    for (i = 0; i < k; i++) {
+        c = (unsigned)pv_byte() & 0xFF;
+        v = little ? v | c << (8 * i) : v << 8 | c;
+    }
+    return v;
+}
+static int is(unsigned id, const char *t) {
+    return id == ((unsigned)(unsigned char)t[0] << 24 | (unsigned)(unsigned char)t[1] << 16 |
+                  (unsigned)(unsigned char)t[2] << 8 | (unsigned char)t[3]);
+}
+
+/* Reads the header up to the audio: WAV (kind 1) or AIFF (kind 2), PCM, 8 to 32 bits, 1 or 2 channels. The rate
+   in Hz, 0 if the file is not one the preview plays. */
+static unsigned pv_header(int kind) {
+    unsigned id, size, rate = 0, e, m, tag;
+    int fmt = 0, wav = kind == 1;
+    id = pv_num(4, 0); pv_num(4, wav); tag = pv_num(4, 0);
+    if (wav ? !is(id, "RIFF") || !is(tag, "WAVE") : !is(id, "FORM") || (!is(tag, "AIFF") && !is(tag, "AIFC")))
+        return 0;
+    pv.little = wav; pv.sign8 = !wav;
+    for (;;) {
+        id = pv_num(4, 0); size = pv_num(4, wav);
+        if (pv.rlen == 0) return 0;
+        if (wav && is(id, "fmt ") && size >= 16) {
+            tag = pv_num(2, 1); pv.chans = (int)pv_num(2, 1); rate = pv_num(4, 1); pv_num(6, 1);
+            pv.bits = (int)pv_num(2, 1);
+            size -= 16;
+            if (tag == 0xFFFE && size >= 10) { pv_num(8, 1); tag = pv_num(2, 1); size -= 10; }
+            fmt = tag == 1;
+        } else if (!wav && is(id, "COMM") && size >= 18) {
+            pv.chans = (int)pv_num(2, 0); pv_num(4, 0); pv.bits = (int)pv_num(2, 0);
+            e = pv_num(2, 0) & 0x7FFF; m = pv_num(4, 0); pv_num(4, 0);      /* 80-bit float: the top of it */
+            rate = e >= 16383 && e <= 16383 + 31 ? m >> (31 - (e - 16383)) : 0;
+            size -= 18;
+            fmt = 1;
+            if (is(tag, "AIFC")) {
+                if (size < 4) return 0;
+                id = pv_num(4, 0); size -= 4;
+                if (is(id, "sowt")) pv.little = 1;
+                else if (!is(id, "NONE")) fmt = 0;
+            }
+        } else if (wav ? is(id, "data") : is(id, "SSND")) {
+            if (!wav) { m = pv_num(4, 0); pv_num(4, 0); size -= 8; if (pv_skip(m)) return 0; size -= m; }
+            pv.left = size;
+            if (!fmt || (pv.chans != 1 && pv.chans != 2) || (pv.bits != 8 && pv.bits != 16 && pv.bits != 24 &&
+                pv.bits != 32) || rate < 1000 || rate > 192000) return 0;
+            return rate;
+        }
+        if (pv_skip(size + (size & 1))) return 0;
+    }
+}
+
+/* The next source frame, as 16-bit samples; 0 at the end of the audio. */
+static int pv_frame(int *l, int *r) {
+    int k = pv.bits >> 3, i, c, v, s[2];
+    if (pv.left < (unsigned)(k * pv.chans)) return 0;
+    pv.left -= (unsigned)(k * pv.chans);
+    for (c = 0; c < pv.chans; c++) {
+        v = (int)pv_num(k, pv.little);
+        if (k == 1) v = pv.sign8 ? (s8)v << 8 : (v - 128) << 8;
+        else { for (i = k; i > 2; i--) v >>= 8; v = (short)v; }    /* the top 16 bits */
+        s[c] = v;
+    }
+    if (pv.rlen == 0) return 0;
+    *l = s[0]; *r = pv.chans == 2 ? s[1] : s[0];
+    return 1;
+}
+
+static void pv_hook(int on) {
+    if (on) { if (*MIXP == MIXER) *MIXP = (unsigned)pv_stub; }
+    else if (*MIXP == (unsigned)pv_stub) *MIXP = MIXER;
+}
+
+/* Stops the preview and closes its file. The tick, under lock 14. */
+static void pv_close(void) {
+    pv.on = 0;
+    pv_hook(0);
+    if (pv.fd >= 0) R_CLOSE(pv.fd);
+    pv.fd = -1; pv.idx = -1;
+}
+
+/* Opens pvpath and reads up to its audio. The tick, under lock 14. */
+static void pv_open(int kind) {
+    unsigned rate;
+    if (!pv.ring) {
+        pv.ring = R_MALLOC(RING * 4 + RAW);
+        if (!pv.ring) { say(t_ful); return; }
+        pv.raw = (unsigned char *)(pv.ring + RING);
+    }
+    pv.fd = R_OPEN(b.pvpath, 1);
+    if (pv.fd < 0) { say(t_ejc); return; }
+    pv.rlen = pv.rpos = 0;
+    rate = pv_header(kind);
+    if (!rate || !pv_frame(&pv.pl, &pv.pr)) { pv_close(); say(t_uns); return; }
+    pv.cur = pv_frame(&pv.cl, &pv.cr);
+    if (!pv.cur) { pv.cl = pv.pl; pv.cr = pv.pr; }
+    pv.step = (rate << 14) / (RATE / 4);           /* rate × 65536 / 44100, without overflow */
+    pv.phase = 0; pv.end = 0;
+    pv.rd = pv.wr = 0;
+}
+
+/* Fills the ring, at the level a pad plays (127 of 1024). The tick, under lock 14. */
+static void pv_fill(void) {
+    unsigned w = pv.wr, d;
+    int l, r;
+    while (!pv.end && ((w + 1) & (RING - 1)) != pv.rd) {
+        d = pv.phase >> 1;                                   /* Q15, so the products fit */
+        l = pv.pl + (int)(((pv.cl - pv.pl) * (int)d) >> 15);
+        r = pv.pr + (int)(((pv.cr - pv.pr) * (int)d) >> 15);
+        pv.ring[w] = (unsigned)((l * 127) >> 10) << 16 | ((unsigned)((r * 127) >> 10) & 0xFFFF);
+        w = (w + 1) & (RING - 1);
+        for (pv.phase += pv.step; pv.phase >= 0x10000; pv.phase -= 0x10000) {
+            if (!pv.cur) { pv.end = 1; break; }
+            pv.pl = pv.cl; pv.pr = pv.cr;
+            pv.cur = pv_frame(&pv.cl, &pv.cr);
+            if (!pv.cur) { pv.cl = pv.pl; pv.cr = pv.pr; }
+        }
+        pv.wr = w;
+    }
+}
+
+/* The preview's part of the tick: a request, then the ring, then the end of the file. */
+static void pv_tick(void) {
+    int cmd = pv.cmd;
+    if (!cmd && pv.fd < 0) return;
+    R_LOCK(14);
+    if (cmd) {
+        pv.cmd = 0;
+        pv_close();
+        if (cmd > 0) {
+            pv_open(audio(b.pvpath));
+            if (pv.fd >= 0) { pv.idx = cmd - 1; pv_fill(); pv.on = 1; pv_hook(1); }
+        }
+    } else if (!pv.on) pv_close();
+    else {
+        pv_fill();
+        if (pv.end && pv.rd == pv.wr) pv_close();
+    }
+    R_UNLOCK(14);
+}
+
+/* Asks for a preview of item idx, or (idx < 0) for silence. UI task. */
+static void preview(int idx) {
+    const char *s;
+    char *d = b.pvpath;
+    int i = 0;
+    pv.on = 0;
+    if (idx < 0) { pv.cmd = -1; return; }
+    for (s = b.path; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
+    if (i < SRC_MAX - 1) { *d++ = '/'; i++; }
+    for (s = b.item[idx]; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
+    *d = 0;
+    pv.cmd = *s ? -1 : idx + 1;
+}
 
 /* The stock import's order (1.07's table): space, digits, letters with each capital just before its lowercase, then
    punctuation in ASCII order; anything else after. The end of a name sorts first. */
@@ -265,6 +508,7 @@ static void load(void) {
     *b.prefix = 0;
     *b.del = (void *)b_delete;
     b.step = 3; b.leds = 1; b.name = 0;
+    preview(-1);
     R_INPUTS_OFF();
     R_DOTS_ON();
     R_POSTING(1);
@@ -325,6 +569,8 @@ static void b_close(void) {
     *MSG_SLOT = b.msg;
     if (b.pool) R_FREE(b.pool);
     b.pool = 0; b.n = 0;
+    if (pv.ring) R_FREE(pv.ring);      /* the preview's file is closed: it plays only from a folder's files */
+    pv.ring = 0;
     R_SETPAGE(0, 1);
 }
 
@@ -332,6 +578,7 @@ static void b_close(void) {
 static int destination(int id) {
     int pad;
     if (id == BTN_CANCEL) {
+        preview(-1);
         b.step--;
         if (!b.step) select(b.sel);
         b.leds = 1;
@@ -374,7 +621,7 @@ static int b_event(void *page, struct event *e) {
         return 0;
     }
     if (id == BTN_CANCEL) {
-        if (b.level) { b.want = 1; return 0; }
+        if (b.level) { preview(-1); b.want = 1; return 0; }
         b_close();
         return -1;
     }
@@ -389,6 +636,7 @@ static int b_event(void *page, struct event *e) {
         if (idx >= b.n) return 0;
         if (!b.level && idx == b.sel) { b.back = idx; b.want = 2; return 0; }
         select(idx);
+        if (b.level) preview((pv.cmd ? pv.cmd == idx + 1 : pv.on && pv.idx == idx) ? -1 : idx);
     }
     return 0;
 }
@@ -430,6 +678,8 @@ static void b_tick(int ms) {
     int w = b.want, back = b.back, i;
     char *d, *s;
     (void)ms;
+    if (w) preview(-1);
+    pv_tick();
     if (!w) return;
     b.busy = 1;
     b.want = 0;

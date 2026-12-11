@@ -1,0 +1,94 @@
+name = "the sample browser previews a library file: a file's pad plays it once, as a pad at level 127 would; no pad changes"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[files]
+"/LIBRARY/BASS/B1.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+# BASS: its pad twice opens it.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+# B1's pad selects it and plays it, once.
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_plays = "tone"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+# The file stays selected: REC blinks.
+[[step]]
+expect_lit = "REC"
+
+# Out of the browser, pad A1 is still empty.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
