@@ -267,7 +267,12 @@ Each step ends with something runnable and a check that proves it.
 - [x] `docs/hardware/` documents every peripheral the emulator implements, with its evidence: `core.md` (time,
   boot, INTC, CMT, MTU2, DMAC, IIC3, flash, latches and stand-ins), `sd.md`, `panel.md` (ports, A/D),
   `midi.md` (SCIF0) and `wsp.md` (DSP, audio DMA).
-- [ ] A broken build is caught by the gate (negative test in CI). The test exists (`tests/gate.rs`), but CI never has Roland's file, so there it skips: it runs locally only.
+- [x] A broken build is caught by the gate (negative test in CI). CI never has Roland's file, so `tests/gate.rs`
+  checks the gate there on homemade builds: a few hand-assembled instructions at the addresses the gate watches.
+  The gate fails one that faults at once, one that sleeps forever, one with a bad checksum, and one that reaches
+  the Play page but has no updater, each with its reason. The 1.07 build broken at its start task, and the stock
+  and v2.30 builds that must pass, run locally only. That is a limit: before anything is flashed, run
+  `sh scripts/flash-gate.sh` on a machine that has Roland's file.
 
 ## Risks
 

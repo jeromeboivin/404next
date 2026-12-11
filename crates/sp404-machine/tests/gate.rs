@@ -1,13 +1,16 @@
 //! The flash gate on Roland's 1.07 file, on EXTRAfirmware v2.30 and on a deliberately broken
 //! build, with the scripted sessions in `tests/scripts/`. Skipped when `official/` does not hold
 //! the stock file; the v2.30 check also needs python3, to run the fork's patcher.
+//!
+//! The homemade builds at the end need nothing from Roland, so they run in CI too: a few
+//! hand-assembled instructions at the addresses the gate watches, and broken variants of them.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sp404_image::{UpdateFile, repack};
+use sp404_image::{Tag, UpdateFile, pack, repack};
 use sp404_machine::IMAGE_BASE;
-use sp404_machine::gate::{self, Outcome};
+use sp404_machine::gate::{self, Outcome, v107};
 use sp404_machine::script::{self, Script};
 
 fn root() -> PathBuf {
@@ -141,4 +144,129 @@ within = "200ms"
         ),
         "{why}"
     );
+}
+
+// ---------------------------------------------------------------- homemade builds
+
+/// Where the CPU starts in every homemade build.
+const ENTRY: u32 = 0x0C08_0800;
+
+const NOP: u16 = 0x0009;
+const SLEEP: u16 = 0x001B;
+/// An encoding the SH-2A does not define.
+const ILLEGAL: u16 = 0xFFFF;
+
+/// `mov.l @(4,PC),r0; jmp @r0; nop; nop; .long to`, at an address that is a multiple of 4.
+fn jump(to: u32) -> Vec<u16> {
+    vec![0xD001, 0x402B, NOP, NOP, (to >> 16) as u16, to as u16]
+}
+
+/// An update file of our own: the image holds the reset vector, then each piece of code at its
+/// address, and zeros everywhere else.
+fn homemade(code: &[(u32, Vec<u16>)]) -> Vec<u8> {
+    let end = code
+        .iter()
+        .map(|(at, words)| at + 2 * words.len() as u32)
+        .max()
+        .unwrap();
+    let mut image = vec![0u8; (end - IMAGE_BASE) as usize];
+    image[0..4].copy_from_slice(&ENTRY.to_be_bytes());
+    image[4..8].copy_from_slice(&0x0D00_0000u32.to_be_bytes());
+    for (at, words) in code {
+        let mut i = (at - IMAGE_BASE) as usize;
+        for w in words {
+            image[i..i + 2].copy_from_slice(&w.to_be_bytes());
+            i += 2;
+        }
+    }
+    let tag = Tag::parse(b"Roland MI059APLIVER.0.00-BLD.00000 homemade test").unwrap();
+    pack(&image, &tag)
+}
+
+/// Boots like 1.07 as far as the gate can tell without an updater: it reaches the update check,
+/// then calls `set_page(_, PLAY_PAGE)`. `set_page` jumps to the updater's FIN without having
+/// programmed anything.
+fn reaches_the_play_page() -> Vec<u8> {
+    let mut check = vec![
+        0xD001, 0xE501, /* mov #1,r5 */
+        0x400B, /* jsr @r0 */
+        NOP,
+    ];
+    check.extend([(v107::SET_PAGE >> 16) as u16, v107::SET_PAGE as u16]);
+    homemade(&[
+        (ENTRY, jump(v107::UPDATE_CHECK)),
+        (v107::UPDATE_CHECK, check),
+        (v107::SET_PAGE, jump(v107::UPDATE_DONE)),
+        (v107::UPDATE_DONE, vec![ILLEGAL]),
+    ])
+}
+
+/// A session that waits for the Play page's `---`, which no homemade build shows.
+fn play_page_script() -> Script {
+    let text =
+        "name = \"shows the Play page\"\n\n[[step]]\nuntil_display = \"---\"\nwithin = \"1s\"\n";
+    Script::parse("play.toml", text).unwrap()
+}
+
+fn fail_reason(report: &gate::Report, check: usize) -> &str {
+    match &report.checks[check].outcome {
+        Outcome::Fail(why) => why,
+        _ => panic!("check {} did not fail:\n{report}", check + 1),
+    }
+}
+
+/// The gate's own checks pass as far as the build gets, then it fails the build that cannot
+/// update itself: after it, a card could no longer bring the machine back to 1.07.
+#[test]
+fn a_homemade_build_without_an_updater_fails() {
+    let build = reaches_the_play_page();
+    let report = gate::run(&build, &build, &[play_page_script()]);
+    assert!(!report.passed(), "{report}");
+    for check in 0..3 {
+        assert!(
+            matches!(report.checks[check].outcome, Outcome::Pass(_)),
+            "{report}"
+        );
+    }
+    assert_eq!(
+        fail_reason(&report, 3),
+        "FIN, but only 0 words were programmed",
+        "{report}"
+    );
+    assert_eq!(report.checks[4].outcome, Outcome::Skipped, "{report}");
+    // Sessions start by having the build format a card, which this one cannot do.
+    assert!(
+        fail_reason(&report, 5).starts_with("play.toml: the build could not format a card"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_homemade_build_that_faults_at_once_fails() {
+    let build = homemade(&[(ENTRY, vec![ILLEGAL])]);
+    let report = gate::run(&build, &build, &[play_page_script()]);
+    assert!(!report.passed(), "{report}");
+    let why = fail_reason(&report, 0);
+    assert!(why.contains("illegal instruction"), "{report}");
+    assert!(why.contains("PC 0C080800"), "{report}");
+    assert_eq!(report.checks[1].outcome, Outcome::Skipped, "{report}");
+    assert_eq!(report.checks[5].outcome, Outcome::Skipped, "{report}");
+}
+
+#[test]
+fn a_homemade_build_that_sleeps_forever_fails() {
+    let build = homemade(&[(ENTRY, vec![SLEEP])]);
+    let report = gate::run(&build, &build, &[]);
+    assert!(!report.passed(), "{report}");
+    assert!(fail_reason(&report, 0).contains("SLEEP"), "{report}");
+}
+
+#[test]
+fn a_homemade_build_with_a_bad_checksum_fails() {
+    let mut build = reaches_the_play_page();
+    let at = build.len() - 48 - 2; // the sum, just before the tag
+    build[at] ^= 0xFF;
+    let report = gate::run(&build, &build, &[]);
+    assert!(!report.passed(), "{report}");
+    assert!(fail_reason(&report, 0).contains("checksum"), "{report}");
 }
