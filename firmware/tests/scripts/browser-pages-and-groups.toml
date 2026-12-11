@@ -1,0 +1,286 @@
+name = "the sample browser's pages and page groups: bank buttons choose the page, CTRL 1 the group of 120"
+
+[sounds.tick]
+tone = 1000.0
+seconds = 0.01
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+# 130 files: two page groups, the second with 10.
+[files]
+"/LIBRARY/MANY/F001.WAV" = "tick"
+"/LIBRARY/MANY/F002.WAV" = "tick"
+"/LIBRARY/MANY/F003.WAV" = "tick"
+"/LIBRARY/MANY/F004.WAV" = "tick"
+"/LIBRARY/MANY/F005.WAV" = "tick"
+"/LIBRARY/MANY/F006.WAV" = "tick"
+"/LIBRARY/MANY/F007.WAV" = "tick"
+"/LIBRARY/MANY/F008.WAV" = "tick"
+"/LIBRARY/MANY/F009.WAV" = "tick"
+"/LIBRARY/MANY/F010.WAV" = "tick"
+"/LIBRARY/MANY/F011.WAV" = "tick"
+"/LIBRARY/MANY/F012.WAV" = "tick"
+"/LIBRARY/MANY/F013.WAV" = "tick"
+"/LIBRARY/MANY/F014.WAV" = "tick"
+"/LIBRARY/MANY/F015.WAV" = "tick"
+"/LIBRARY/MANY/F016.WAV" = "tick"
+"/LIBRARY/MANY/F017.WAV" = "tick"
+"/LIBRARY/MANY/F018.WAV" = "tick"
+"/LIBRARY/MANY/F019.WAV" = "tick"
+"/LIBRARY/MANY/F020.WAV" = "tick"
+"/LIBRARY/MANY/F021.WAV" = "tick"
+"/LIBRARY/MANY/F022.WAV" = "tick"
+"/LIBRARY/MANY/F023.WAV" = "tick"
+"/LIBRARY/MANY/F024.WAV" = "tick"
+"/LIBRARY/MANY/F025.WAV" = "tick"
+"/LIBRARY/MANY/F026.WAV" = "tick"
+"/LIBRARY/MANY/F027.WAV" = "tick"
+"/LIBRARY/MANY/F028.WAV" = "tick"
+"/LIBRARY/MANY/F029.WAV" = "tick"
+"/LIBRARY/MANY/F030.WAV" = "tick"
+"/LIBRARY/MANY/F031.WAV" = "tick"
+"/LIBRARY/MANY/F032.WAV" = "tick"
+"/LIBRARY/MANY/F033.WAV" = "tick"
+"/LIBRARY/MANY/F034.WAV" = "tick"
+"/LIBRARY/MANY/F035.WAV" = "tick"
+"/LIBRARY/MANY/F036.WAV" = "tick"
+"/LIBRARY/MANY/F037.WAV" = "tick"
+"/LIBRARY/MANY/F038.WAV" = "tick"
+"/LIBRARY/MANY/F039.WAV" = "tick"
+"/LIBRARY/MANY/F040.WAV" = "tick"
+"/LIBRARY/MANY/F041.WAV" = "tick"
+"/LIBRARY/MANY/F042.WAV" = "tick"
+"/LIBRARY/MANY/F043.WAV" = "tick"
+"/LIBRARY/MANY/F044.WAV" = "tick"
+"/LIBRARY/MANY/F045.WAV" = "tick"
+"/LIBRARY/MANY/F046.WAV" = "tick"
+"/LIBRARY/MANY/F047.WAV" = "tick"
+"/LIBRARY/MANY/F048.WAV" = "tick"
+"/LIBRARY/MANY/F049.WAV" = "tick"
+"/LIBRARY/MANY/F050.WAV" = "tick"
+"/LIBRARY/MANY/F051.WAV" = "tick"
+"/LIBRARY/MANY/F052.WAV" = "tick"
+"/LIBRARY/MANY/F053.WAV" = "tick"
+"/LIBRARY/MANY/F054.WAV" = "tick"
+"/LIBRARY/MANY/F055.WAV" = "tick"
+"/LIBRARY/MANY/F056.WAV" = "tick"
+"/LIBRARY/MANY/F057.WAV" = "tick"
+"/LIBRARY/MANY/F058.WAV" = "tick"
+"/LIBRARY/MANY/F059.WAV" = "tick"
+"/LIBRARY/MANY/F060.WAV" = "tick"
+"/LIBRARY/MANY/F061.WAV" = "tick"
+"/LIBRARY/MANY/F062.WAV" = "tick"
+"/LIBRARY/MANY/F063.WAV" = "tick"
+"/LIBRARY/MANY/F064.WAV" = "tick"
+"/LIBRARY/MANY/F065.WAV" = "tick"
+"/LIBRARY/MANY/F066.WAV" = "tick"
+"/LIBRARY/MANY/F067.WAV" = "tick"
+"/LIBRARY/MANY/F068.WAV" = "tick"
+"/LIBRARY/MANY/F069.WAV" = "tick"
+"/LIBRARY/MANY/F070.WAV" = "tick"
+"/LIBRARY/MANY/F071.WAV" = "tick"
+"/LIBRARY/MANY/F072.WAV" = "tick"
+"/LIBRARY/MANY/F073.WAV" = "tick"
+"/LIBRARY/MANY/F074.WAV" = "tick"
+"/LIBRARY/MANY/F075.WAV" = "tick"
+"/LIBRARY/MANY/F076.WAV" = "tick"
+"/LIBRARY/MANY/F077.WAV" = "tick"
+"/LIBRARY/MANY/F078.WAV" = "tick"
+"/LIBRARY/MANY/F079.WAV" = "tick"
+"/LIBRARY/MANY/F080.WAV" = "tick"
+"/LIBRARY/MANY/F081.WAV" = "tick"
+"/LIBRARY/MANY/F082.WAV" = "tick"
+"/LIBRARY/MANY/F083.WAV" = "tick"
+"/LIBRARY/MANY/F084.WAV" = "tick"
+"/LIBRARY/MANY/F085.WAV" = "tick"
+"/LIBRARY/MANY/F086.WAV" = "tick"
+"/LIBRARY/MANY/F087.WAV" = "tick"
+"/LIBRARY/MANY/F088.WAV" = "tick"
+"/LIBRARY/MANY/F089.WAV" = "tick"
+"/LIBRARY/MANY/F090.WAV" = "tick"
+"/LIBRARY/MANY/F091.WAV" = "tick"
+"/LIBRARY/MANY/F092.WAV" = "tick"
+"/LIBRARY/MANY/F093.WAV" = "tick"
+"/LIBRARY/MANY/F094.WAV" = "tick"
+"/LIBRARY/MANY/F095.WAV" = "tick"
+"/LIBRARY/MANY/F096.WAV" = "tick"
+"/LIBRARY/MANY/F097.WAV" = "tick"
+"/LIBRARY/MANY/F098.WAV" = "tick"
+"/LIBRARY/MANY/F099.WAV" = "tick"
+"/LIBRARY/MANY/F100.WAV" = "tick"
+"/LIBRARY/MANY/F101.WAV" = "tick"
+"/LIBRARY/MANY/F102.WAV" = "tick"
+"/LIBRARY/MANY/F103.WAV" = "tick"
+"/LIBRARY/MANY/F104.WAV" = "tick"
+"/LIBRARY/MANY/F105.WAV" = "tick"
+"/LIBRARY/MANY/F106.WAV" = "tick"
+"/LIBRARY/MANY/F107.WAV" = "tick"
+"/LIBRARY/MANY/F108.WAV" = "tick"
+"/LIBRARY/MANY/F109.WAV" = "tick"
+"/LIBRARY/MANY/F110.WAV" = "tick"
+"/LIBRARY/MANY/F111.WAV" = "tick"
+"/LIBRARY/MANY/F112.WAV" = "tick"
+"/LIBRARY/MANY/F113.WAV" = "tick"
+"/LIBRARY/MANY/F114.WAV" = "tick"
+"/LIBRARY/MANY/F115.WAV" = "tick"
+"/LIBRARY/MANY/F116.WAV" = "tick"
+"/LIBRARY/MANY/F117.WAV" = "tick"
+"/LIBRARY/MANY/F118.WAV" = "tick"
+"/LIBRARY/MANY/F119.WAV" = "tick"
+"/LIBRARY/MANY/F120.WAV" = "tick"
+"/LIBRARY/MANY/F121.WAV" = "tick"
+"/LIBRARY/MANY/F122.WAV" = "tick"
+"/LIBRARY/MANY/F123.WAV" = "tick"
+"/LIBRARY/MANY/F124.WAV" = "tick"
+"/LIBRARY/MANY/F125.WAV" = "tick"
+"/LIBRARY/MANY/F126.WAV" = "tick"
+"/LIBRARY/MANY/F127.WAV" = "tick"
+"/LIBRARY/MANY/F128.WAV" = "tick"
+"/LIBRARY/MANY/F129.WAV" = "tick"
+"/LIBRARY/MANY/F130.WAV" = "tick"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "3s"
+
+[[step]]
+tap = "12"
+
+[[step]]
+until_display = "F01"
+within = "1s"
+
+[[step]]
+until_display = "012"
+within = "2s"
+
+# A bank button: its page; pressed again: its second page, the bank blinking.
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+until_display = "P 2"
+within = "1s"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+until_display = "P 7"
+within = "1s"
+
+# BANK B/G blinks: the emulator reads a bank LED at one instant, so only the others are checked.
+[[step]]
+expect_lit = "12"
+
+[[step]]
+expect_dark = ["BANK A/F", "BANK C/H", "BANK D/I", "BANK E/J"]
+
+[[step]]
+tap = "12"
+
+[[step]]
+until_display = "084"
+within = "2s"
+
+# CTRL 1 fully right: the second group, its number on the display, then its first page.
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = "G 2"
+within = "1s"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+expect_lit = ["1", "10", "BANK A/F"]
+
+[[step]]
+expect_dark = ["11", "12", "BANK B/G"]
+
+[[step]]
+tap = "10"
+
+[[step]]
+until_display = "130"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+until_display = "G 1"
+within = "1s"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "001"
+within = "2s"
+
+# Leaving from another bank's page: the Play page's bank LED is as it was.
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+until_display = "P 3"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"
+
+[[step]]
+expect_lit = "BANK A/F"
+
+[[step]]
+expect_dark = ["BANK C/H", "1", "10"]

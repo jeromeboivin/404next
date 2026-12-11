@@ -26,10 +26,15 @@ How the browser behaves, as settled with the owner:
 - **Pages.** Folders, then a folder's files, are laid out 12 to a page, in the stock import's order. The manual
   calls it ASCII order, but 1.07 sorts with its own table: digits, then letters (each capital just before its
   lowercase), then punctuation.
-  The bank buttons choose one of ten pages. CTRL 1 chooses the page group (items 1–120, 121–240, and so on).
-  The display briefly shows the group's first item number, such as `121`.
+  The bank buttons choose one of ten pages: a bank button gives its first page (BANK B/G: page 2), and pressed
+  again its second (page 7), its LED blinking, as for banks F to J. CTRL 1 chooses the page group (items 1–120,
+  121–240, and so on). The display briefly shows the group, `G 1` to `G99` (first decided as the group's first
+  item number, such as `121`, which stops fitting the three digits after 1,080 items). Hidden files, whose names
+  start with a dot, are not listed.
 - **The display.** While browsing, it shows the page, such as `F 1` for folders or `P 3` for files. Pressing a
-  pad scrolls that folder's or file's name once across the display, letters approximated. Long file names are
+  pad scrolls that folder's or file's name once across the display, letters approximated, and blinks the pad.
+  Pressing a folder's pad again opens the folder. While the browser is open, the pads choose items and play
+  nothing; MIDI notes still play. Long file names are
   shown as written: if Roland's card code reads only 8.3 names, our code reads the long-name entries itself.
 - **Loading.** It works like the stock import:
   1. Press a file's pad: it is selected and REC blinks.
@@ -63,8 +68,8 @@ How the browser behaves, as settled with the owner:
 | ~~Roland's file calls: opening a folder, listing it, reading, writing, creating a folder, and what each returns~~ | B1 | The disassembly (scratchpad only) and `vari.c`'s use of them, then calls from a test build in the emulator |
 | ~~Whether Roland's FAT code returns long file names~~ | B1 | The same; a card made in the emulator with long names |
 | ~~How the stock import writes a pad, and whether its routine can load one file onto one pad~~ | B1 | The disassembly, and comparing the card before and after an import in the emulator |
-| How to add a page to the panel's state machine (keys, LEDs, the display) the way EXTRAfirmware's menus do | B2 | The fork's chromatic and chop menus |
-| Free code and data space in the image after v2.30 | B2 | The fork's linker map and cave layout |
+| ~~How to add a page to the panel's state machine (keys, LEDs, the display) the way EXTRAfirmware's menus do~~ (the browser draws over the Play page through its hooks) | B2 | The fork's chromatic and chop menus |
+| ~~Free code and data space in the image after v2.30~~ (none: ADR 0004) | B2 | The fork's linker map and cave layout |
 | How a voice can play a file that is not on a pad, for preview | B5 | The disassembly of the voice start and the sample streaming at 0x0C08EE9C; tests in the emulator |
 
 ## Steps
@@ -128,6 +133,26 @@ file on the card, `/SP404PLUS/BROWSER.BIN`, loaded on first use. `firmware/src/f
 files on the pads, with pages, page groups, scrolling names and CANCEL. It creates `/LIBRARY` when it is missing.
 *Done when* scripted sessions in `firmware/tests/scripts/` pass for: opening and leaving, `ENP` and the created folder,
 pages, a page group past 120 items, long names, and every stock script still passes.
+*Status: done.* `firmware/src/firmware/browser/browser.c` (3 KB of the 16 KB). Sessions in
+`firmware/tests/scripts/`: `browser-creates-the-library`, `browser-lists-the-library` (order, hidden and other
+files, long names, an empty folder), `browser-pages-and-groups` (130 files), `browser-pads-dont-play`, and
+`browser-without-its-file`. The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried on
+the SP-404A.
+- **Lists.** The tick reads the folder through Roland's file calls under lock 14, keeps folders (or `.wav`,
+  `.aif` and `.aiff` files, any case), and sorts them with the stock import's order (1.07's table at
+  0x0C1312E8: space, digits, `A a B b … Z z`, then punctuation in ASCII order). Names go in one block from
+  Roland's `malloc` (256 KB, halved until it is given), taken on opening and freed on closing; a folder lists up
+  to 99 groups, or as many names as the block holds.
+- **Panel facts found on the way** (event ids as the Play page's handler gets them): SUB PAD is 0, pads 1 to 12,
+  bank buttons 15 to 19, FUNC 20, CANCEL 34; CTRL 1 to 3 are knob events (type 1) 0 to 2, 0 to 127. 1.07's
+  button-to-LED table (0x0C138B74) gives the banks LEDs 0 to 4 and the pads 49 to 60. Roland's malloc and free
+  take their own lock, so either task may call them. The Play page refresh runs every 100 ms.
+- **Pads.** They play through the note handler's play request, not the page's events, so swallowing their
+  events doesn't silence them. The browser points the handler's request word (0x0C08948C, which the fork aims at
+  its `req_stub`) at its own filter while open, and puts it back on closing. The script step `expect_silence`
+  checks it.
+- **Display.** 1.07's font has no glyph the emulator knows for a capital I (it draws segment c alone), and draws
+  K like T, V and W like U, X like H, Z like 2; scripts use names whose letters read back.
 
 **B3: Loading.** The full load flow, with the stock import's rules.
 *Done when* scripted sessions show: a load onto an empty pad that then plays the file's audio; a replacement after

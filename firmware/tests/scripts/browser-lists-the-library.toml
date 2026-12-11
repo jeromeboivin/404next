@@ -1,0 +1,126 @@
+name = "the sample browser lists the library's folders and their WAV and AIFF files, in the stock import's order"
+
+[sounds.tick]
+tone = 1000.0
+seconds = 0.01
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+# Folders BASS, DRUMS and EMPTY. In DRUMS, the stock import's order puts "bd 2" between "BD" and "SD" (ASCII
+# would put it last); "._BD.WAV" is a computer's hidden file, and "notes.WAVE" isn't a sample.
+[files]
+"/LIBRARY/BASS/B1.WAV" = "tick"
+"/LIBRARY/DRUMS/SD.WAV" = "tick"
+"/LIBRARY/DRUMS/bd 2.aif" = "tick"
+"/LIBRARY/DRUMS/BD.WAV" = "tick"
+"/LIBRARY/DRUMS/A very long name 01.wav" = "tick"
+"/LIBRARY/DRUMS/._BD.WAV" = "tick"
+"/LIBRARY/DRUMS/notes.WAVE" = "tick"
+"/LIBRARY/EMPTY/._X.WAV" = "tick"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+# The folders' page: one pad each.
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+expect_lit = ["1", "2", "3", "BANK A/F"]
+
+[[step]]
+expect_dark = ["4", "12"]
+
+# A folder's pad scrolls its name; pressed again, it opens the folder.
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+until_display = "UM5"
+within = "2s"
+
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+expect_lit = ["1", "2", "3", "4"]
+
+[[step]]
+expect_dark = "5"
+
+[[step]]
+tap = "3"
+
+[[step]]
+until_display = "d 2"
+within = "2s"
+
+# A long name, as written, without its extension.
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "Lon"
+within = "3s"
+
+[[step]]
+until_display = " 01"
+within = "5s"
+
+# CANCEL: back to the folders, then into a folder with nothing to list.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "2s"
+
+[[step]]
+tap = "3"
+
+[[step]]
+tap = "3"
+
+[[step]]
+until_display = "EnP"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"
+
+[[step]]
+expect_dark = ["1", "2", "3"]

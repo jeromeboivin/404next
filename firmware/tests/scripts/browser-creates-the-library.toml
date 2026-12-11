@@ -1,4 +1,4 @@
-name = "FUNC + SUB PAD opens the sample browser from the card; CANCEL closes it"
+name = "the sample browser opens with FUNC + SUB PAD, creates /LIBRARY on a card without one, and CANCEL closes it"
 
 [build_files]
 "/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
@@ -20,8 +20,13 @@ tap = "SUB PAD"
 [[step]]
 release = "FUNC"
 
+# An empty library: ENP, as 1.07 draws it.
 [[step]]
-until_display = "F 1"
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+until_empty = "/LIBRARY"
 within = "1s"
 
 [[step]]
@@ -31,7 +36,10 @@ tap = "CANCEL"
 until_display = "---"
 within = "1s"
 
-# A second time: the browser is already in memory.
+[[step]]
+expect_lit = "BANK A/F"
+
+# A second time: the browser is already in memory, and the library is there.
 [[step]]
 hold = "FUNC"
 
@@ -42,5 +50,5 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-until_display = "F 1"
+until_display = "EnP"
 within = "1s"

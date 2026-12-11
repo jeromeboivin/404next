@@ -107,6 +107,7 @@ enum Action {
     Midi(Vec<u8>),
     Capture,
     ExpectPlays(String),
+    ExpectSilence,
     ExpectSample { pad: String, sound: String },
 }
 
@@ -176,6 +177,7 @@ impl fmt::Display for Action {
             }
             Action::Capture => write!(f, "capture = true"),
             Action::ExpectPlays(sound) => write!(f, "expect_plays = {sound:?}"),
+            Action::ExpectSilence => write!(f, "expect_silence = true"),
             Action::ExpectSample { pad, sound } => {
                 write!(f, "expect_sample = {pad:?}, holds = {sound:?}")
             }
@@ -244,6 +246,7 @@ struct RawStep {
     midi: Option<Vec<u8>>,
     capture: Option<bool>,
     expect_plays: Option<String>,
+    expect_silence: Option<bool>,
     expect_sample: Option<String>,
     holds: Option<String>,
 }
@@ -344,6 +347,7 @@ impl RawStep {
             ("midi", self.midi.is_some()),
             ("capture", self.capture.is_some()),
             ("expect_plays", self.expect_plays.is_some()),
+            ("expect_silence", self.expect_silence.is_some()),
             ("expect_sample", self.expect_sample.is_some()),
         ];
         let given: Vec<&str> = actions.iter().filter(|a| a.1).map(|a| a.0).collect();
@@ -429,6 +433,9 @@ impl RawStep {
             Action::Capture
         } else if let Some(name) = self.expect_plays {
             Action::ExpectPlays(sound(name)?)
+        } else if self.expect_silence.is_some() {
+            yes(self.expect_silence, "expect_silence")?;
+            Action::ExpectSilence
         } else if let Some(p) = self.expect_sample {
             let name = self.holds.ok_or("`expect_sample` needs `holds`")?;
             Action::ExpectSample {
@@ -821,6 +828,20 @@ impl<'a> Runner<'a> {
                     None => Err(format!(
                         "not in the {:.2} s played since the capture",
                         captured.len() as f64 / f64::from(RATE_1_07)
+                    )),
+                }
+            }
+            Action::ExpectSilence => {
+                let captured = session
+                    .captured
+                    .as_mut()
+                    .ok_or("no `capture` step before")?;
+                captured.extend(m.bus.wsp.take_output());
+                match captured.iter().position(|f| *f != [0, 0]) {
+                    None => Ok(()),
+                    Some(i) => Err(format!(
+                        "sound at {:.3} s since the capture",
+                        i as f64 / f64::from(RATE_1_07)
                     )),
                 }
             }

@@ -325,7 +325,7 @@ def build_browser():
             try: t = int(p[3].split(',')[0].split()[0], 16)
             except ValueError: continue
             pools.update(range(t, t + (4 if p[2].split()[0] == 'mov.l' else 2), 2))
-    data_lo = min((v for k, v in syms.items() if k.startswith('t_')), default=EXTRAM + len(f))
+    data_lo = syms['ext_text_end']
     bad = []
     for line in dis.splitlines():
         p = line.split('\t')

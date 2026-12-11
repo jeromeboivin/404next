@@ -83,6 +83,7 @@ step cannot pass unnoticed.
 | `line_in = "noise"`, `after = "100ms"` | Plays a sound into the line input, starting after `after` (default at once). |
 | `capture = true` | Starts recording what the SP-404 plays. |
 | `expect_plays = "tone"` | Since `capture`, the SP-404 played the sound exactly as a pad at level 127 plays it, its default. The first and last 128 frames are left out, where 1.07 fades. Any dropout fails. |
+| `expect_silence = true` | Since `capture`, the SP-404 played nothing: every frame is zero. |
 | `expect_sample = "C1"`, `holds = "noise"` | Pad C1's sample file on the card (WAV or AIFF) holds the sound exactly, as sampling records it. |
 
 The display text is one character per digit, with a `.` after a character for its dot. Letters that 1.07

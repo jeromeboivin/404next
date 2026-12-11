@@ -7,7 +7,9 @@ MEMORY {
 SECTIONS {
   .ext : {
     KEEP(*(.ext.header))
-    *(.text) *(.text.*) *(.rodata) *(.rodata.*) *(.data) *(.data.*)
+    *(.text) *(.text.*)
+    ext_text_end = .;               /* code above, data below (build.py's instruction check) */
+    *(.rodata) *(.rodata.*) *(.data) *(.data.*)
     . = ALIGN(4);
     *(.bss) *(.bss.*) *(COMMON)
     . = ALIGN(4);

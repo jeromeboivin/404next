@@ -1,0 +1,93 @@
+name = "while the sample browser is open its pads choose items and play nothing; closed, they play again"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+"/LIBRARY/BASS/B1.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# The stock import puts the tone on pad A1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_silence = true
+
+# Back on the Play page, which shows pad A1's tempo now that it has a sample.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "120"
+within = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "tone"

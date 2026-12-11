@@ -92,7 +92,7 @@ The values Roland keeps for each pad besides the audio: start/end, volume, loop,
 _Avoid_: metadata, pad info
 
 **Library file**:
-A WAV or AIFF file in a library folder, in any format the stock import accepts. A load converts it onto the pad with Roland's own import conversion, so it takes about as long as the stock import (about half the file's playing time). It carries no pad settings yet: a load gives the pad the stock import's defaults. Other files are not library files and the browser does not list them.
+A WAV or AIFF file in a library folder, in any format the stock import accepts. A load converts it onto the pad with Roland's own import conversion, so it takes about as long as the stock import (about half the file's playing time). It carries no pad settings yet: a load gives the pad the stock import's defaults. Other files, and hidden ones whose names start with a dot (as computers leave them), are not library files and the browser does not list them.
 _Avoid_: library sample, raw file
 
 **Library**:
@@ -116,7 +116,7 @@ Twelve consecutive items (library folders or files) laid out on the 12 pads whil
 _Avoid_: screen, view
 
 **Page group**:
-Ten consecutive pages (120 items), one per bank button. CTRL 1 chooses the page group, so a folder of any length can be browsed.
+Ten consecutive pages (120 items), one per bank button. CTRL 1 chooses the page group, which the display names `G 1` to `G99`: a folder can hold 99 groups.
 _Avoid_: bank, section
 
 **Preview**:
