@@ -46,9 +46,10 @@ within = "1s"
 tap = "1"
 
 [[step]]
-expect_lit = "REC"
+expect_blinking = "REC"
 
-# REC: the destination, on the Play page's bank A, no pad yet.
+# REC: the destination, on the Play page's bank A, no pad yet. As when sampling, the free pads blink and REC
+# is lit; the chosen pad then lights, the others go dark, and REC blinks.
 [[step]]
 tap = "REC"
 
@@ -56,10 +57,25 @@ tap = "REC"
 expect_display = "A--"
 
 [[step]]
+expect_blinking = ["1", "2", "12"]
+
+[[step]]
+expect_steady = "REC"
+
+[[step]]
 tap = "1"
 
 [[step]]
 expect_display = "A 1"
+
+[[step]]
+expect_steady = "1"
+
+[[step]]
+expect_dark = ["2", "12"]
+
+[[step]]
+expect_blinking = "REC"
 
 [[step]]
 tap = "REC"

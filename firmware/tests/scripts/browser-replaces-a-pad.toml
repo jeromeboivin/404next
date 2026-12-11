@@ -149,8 +149,12 @@ tap = "REC"
 [[step]]
 expect_display = "A--"
 
+# A1 has a sample: dark, while the free pads blink.
 [[step]]
-expect_lit = "1"
+expect_dark = "1"
+
+[[step]]
+expect_blinking = "2"
 
 [[step]]
 tap = "1"

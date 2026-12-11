@@ -39,6 +39,8 @@ use crate::wsp::RATE_1_07;
 const ACTION: u64 = ms(100);
 /// How often `until_display` looks at the display.
 const LOOK: u64 = ms(10);
+/// How long `expect_blinking` and `expect_steady` watch the LEDs: more than one blink of 1.07's.
+const BLINK_WATCH: u64 = ms(1500);
 /// How far `expect_sound`'s length may be off, in seconds.
 const SOUND_SLACK: f64 = 0.02;
 
@@ -110,6 +112,8 @@ enum Action {
     ExpectDisplay(String),
     ExpectLit(Vec<&'static Button>),
     ExpectDark(Vec<&'static Button>),
+    ExpectBlinking(Vec<&'static Button>),
+    ExpectSteady(Vec<&'static Button>),
     LineIn { sound: String, after: u64 },
     Midi(Vec<u8>),
     Capture,
@@ -176,6 +180,8 @@ impl fmt::Display for Action {
             Action::ExpectDisplay(text) => write!(f, "expect_display = {text:?}"),
             Action::ExpectLit(bs) => write!(f, "expect_lit = {}", names(bs)),
             Action::ExpectDark(bs) => write!(f, "expect_dark = {}", names(bs)),
+            Action::ExpectBlinking(bs) => write!(f, "expect_blinking = {}", names(bs)),
+            Action::ExpectSteady(bs) => write!(f, "expect_steady = {}", names(bs)),
             Action::LineIn { sound, after } => {
                 write!(f, "line_in = {sound:?}, after = {:?}", duration(*after))
             }
@@ -254,6 +260,8 @@ struct RawStep {
     expect_display: Option<String>,
     expect_lit: Option<Names>,
     expect_dark: Option<Names>,
+    expect_blinking: Option<Names>,
+    expect_steady: Option<Names>,
     line_in: Option<String>,
     after: Option<String>,
     midi: Option<Vec<u8>>,
@@ -357,6 +365,8 @@ impl RawStep {
             ("expect_display", self.expect_display.is_some()),
             ("expect_lit", self.expect_lit.is_some()),
             ("expect_dark", self.expect_dark.is_some()),
+            ("expect_blinking", self.expect_blinking.is_some()),
+            ("expect_steady", self.expect_steady.is_some()),
             ("line_in", self.line_in.is_some()),
             ("midi", self.midi.is_some()),
             ("capture", self.capture.is_some()),
@@ -444,6 +454,10 @@ impl RawStep {
             Action::ExpectLit(lights(n)?)
         } else if let Some(n) = self.expect_dark {
             Action::ExpectDark(lights(n)?)
+        } else if let Some(n) = self.expect_blinking {
+            Action::ExpectBlinking(lights(n)?)
+        } else if let Some(n) = self.expect_steady {
+            Action::ExpectSteady(lights(n)?)
         } else if let Some(name) = self.line_in {
             Action::LineIn {
                 sound: plain(name, "line_in")?,
@@ -843,6 +857,40 @@ impl<'a> Runner<'a> {
                 Some(b) => Err(format!("{:?} is lit", b.name)),
                 None => Ok(()),
             },
+            Action::ExpectBlinking(bs) | Action::ExpectSteady(bs) => {
+                // How often each was seen lit, and dark.
+                let mut seen = vec![(0u32, 0u32); bs.len()];
+                let end = m.bus.now + BLINK_WATCH;
+                while m.bus.now < end {
+                    wait(m, LOOK)?;
+                    for (b, (on, off)) in bs.iter().zip(&mut seen) {
+                        if lit(m, b) {
+                            *on += 1;
+                        } else {
+                            *off += 1;
+                        }
+                    }
+                }
+                let blinking = matches!(action, Action::ExpectBlinking(_));
+                let wrong = bs.iter().zip(seen).find(|&(_, (on, off))| {
+                    if blinking {
+                        on == 0 || off == 0
+                    } else {
+                        off > 0
+                    }
+                });
+                match wrong {
+                    None => Ok(()),
+                    Some((b, (on, off))) => {
+                        let how = match (on, off) {
+                            (_, 0) => "steadily lit",
+                            (0, _) => "dark",
+                            _ => "blinking",
+                        };
+                        Err(format!("{:?} is {how}", b.name))
+                    }
+                }
+            }
             Action::LineIn { sound, after } => {
                 let at = m.bus.now + after;
                 m.bus

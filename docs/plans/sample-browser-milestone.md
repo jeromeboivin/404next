@@ -38,7 +38,7 @@ How the browser behaves, as settled with the owner:
   shown as written: if Roland's card code reads only 8.3 names, our code reads the long-name entries itself.
 - **Loading.** It works like the stock import:
   1. Press a file's pad: it is selected and REC blinks.
-  2. Press REC, then pick the destination bank and pad, which blink as in the import.
+  2. Press REC, then pick the destination bank and pad: the free pads blink, as when sampling.
   3. Press REC again. A pad that already has a sample makes REC blink once more, to confirm the replacement.
 
   CANCEL steps back one level, and out of the browser from the folder list. After a load, the browser stays on
@@ -175,7 +175,8 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
 - **The display while loading.** The destination (`A 1`), as the stock import shows `IMP`. The browser turns on
   the import's blinking dot with Roland's own call; the emulator shows no dot for the stock import either.
 - **Choosing the destination.** REC with a file selected starts on the Play page's bank: `A--` until a pad is
-  chosen, then `A 1`. Its pads with a sample are lit, the chosen one blinks; bank buttons change the bank (pressed
+  chosen, then `A 1`. As the stock sampling screen shows it, the free pads blink (none in a protected bank) and
+  REC is lit; the chosen pad is lit, the others dark, and REC blinks. Bank buttons change the bank (pressed
   again: F to J). A pad of a protected bank shows `Prt` for a second, as the import refuses it. REC on a pad with
   a sample shows `rEP` with REC blinking; REC again replaces it. Errors show the import's texts for a second
   (`UnS`, `FUL`, `EJC`, `Prt`), then the folder's page. Nothing plays while a pad is written, MIDI included.
@@ -199,7 +200,7 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
   runs it with the fork's own sessions; `version-screen` checks `3.00`.
 - **Docs:** the sample browser in `firmware/docs/USER_GUIDE.md`, `INSTALL.md` (step 4, the browser's file),
   `TROUBLESHOOTING.md`, `STATUS.md`, the web page, both READMEs and `firmware/CHANGELOG.md` (v3.00). Output
-  SHA-256 `49642c1c…`, `BROWSER.BIN` `8d582799…`.
+  SHA-256 `49642c1c…`, `BROWSER.BIN` `e2db8683…`.
 - **Left for the owner:** load a file on the SP-404A; turn Pages on; then tag v3.00 and make the GitHub release
   with `BROWSER.BIN`.
 

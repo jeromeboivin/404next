@@ -79,6 +79,8 @@ step cannot pass unnoticed.
 | `expect_display = "---"` | The display shows the text now. |
 | `expect_lit = ["REC", "1"]` | The LEDs are lit (or blinking) now. |
 | `expect_dark = "SUB PAD"` | The LEDs are dark now. |
+| `expect_blinking = ["1", "2"]` | Over the next 1.5 s, each LED is seen both lit and dark. |
+| `expect_steady = "REC"` | Over the next 1.5 s, each LED stays lit. |
 | `remove_card = true` | Takes the card out of the slot. |
 | `insert_card = "removed"` | Puts a card in the slot: the one taken out, or a new `sp404` or `pc` card. |
 | `power_cycle = true`, `held = ["MARK"]` | Switches off and on: the flash and the card stay as they are; `held` are down at power-on. |

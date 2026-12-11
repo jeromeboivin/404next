@@ -329,9 +329,10 @@ default. VOLUME still applies.
 ### Loading a file onto a pad
 
 1. Press the file's pad. **REC blinks.**
-2. Press **REC**. The display shows the destination bank, starting with the main screen's: `A--`. Pads that
-   already have a sample are lit. The bank buttons choose another bank (pressed again: F to J).
-3. Press the destination pad. It blinks and the display shows it, such as `A 1`.
+2. Press **REC**. The display shows the destination bank, starting with the main screen's: `A--`. As when
+   sampling, the free pads blink. The bank buttons choose another bank (pressed again: F to J).
+3. Press the destination pad. It lights, REC blinks, and the display shows it, such as `A 1`. A pad that already
+   has a sample (dark) can be chosen too.
 4. Press **REC**. The file is loaded and you are back on the folder's page. The file stays in the library.
 
 If the pad already has a sample, step 4 shows **`rEP`** with REC blinking: press **REC** again to replace it.

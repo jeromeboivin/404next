@@ -72,6 +72,16 @@ tap = "REC"
 [[step]]
 expect_display = "b--"
 
+# Nothing can be loaded here: no pad blinks.
+[[step]]
+expect_dark = ["1", "2", "12"]
+
+[[step]]
+wait = "250ms"
+
+[[step]]
+expect_dark = ["1", "2", "12"]
+
 [[step]]
 tap = "1"
 

@@ -9,7 +9,8 @@
    P10 for files), or ENP for an empty list; a card without /LIBRARY gets an empty one.
 
    B3, loading, as the stock import does it: a file's pad selects it and REC blinks; REC, then the destination
-   bank and pad (the display shows it, A-- .. J12; pads with a sample are lit); REC loads it. A pad that has a
+   bank and pad (the display shows it, A-- .. J12; as when sampling, the free pads blink, then the chosen one is
+   lit and REC blinks); REC loads it. A pad that has a
    sample asks once more (rEP, REC blinking) before it is replaced. CANCEL steps back. A protected bank shows Prt.
    The load is Roland's own import job, queued to Roland's file task as the import page queues it: it converts
    the file, writes the pad and its settings (EXTRAfirmware resets its own settings as after any import).
@@ -480,14 +481,16 @@ static void select(int idx) {
 static void unselect(void) { b.sel = -1; b.name = 0; b.leds = 1; }
 
 /* Browsing: the page's items lit, the selected one blinking, the page's bank; REC blinks with a file selected.
-   Choosing the destination: its bank, its pads with a sample lit, the destination blinking, REC lit, blinking
-   once there is a destination. Loading: the destination blinks. */
+   Choosing the destination, as the stock sampling screen shows it: its bank; until a pad is chosen, the free
+   pads blink (none in a protected bank) and REC is lit; then the chosen pad is lit, the others dark, and REC
+   blinks. Loading: the destination blinks. */
 static void set_leds(void) {
     int i, idx = b.group * GROUP + b.page * 12, k = b.step ? b.dbank : b.page, v;
+    int open = b.step == 1 && b.dpad < 0 && !R_PGET(P_PROTECT + b.dbank, -1);   /* free pads may be chosen */
     b.leds = 0;
     for (i = 0; i < 12; i++, idx++) {
         if (b.step == 3) v = i == b.dpad ? 2 : 0;
-        else if (b.step) v = i == b.dpad ? 2 : R_HAS(b.dbank * 12 + i);
+        else if (b.step) v = i == b.dpad ? 1 : open && !R_HAS(b.dbank * 12 + i) ? 2 : 0;
         else v = b.busy || idx >= b.n ? 0 : idx == b.sel ? 2 : 1;
         R_LED(LED_PAD + i, v);
     }

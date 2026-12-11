@@ -12,7 +12,7 @@ AIFF files from a library on the card and loads them onto any pad, without a com
 > **Current release: v3.00** (the version screen shows `3.00`), based on Roland's system 1.07.
 > Output file: `sp404sx_up.bin`, SHA-256 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`.
 > The sample browser's file: `BROWSER.BIN` from the release page, SHA-256
-> `8d5827993822fdcb18c2651b13cf7d7b2766a3929b7837dcc1bf63617c5674f6`.
+> `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.
 
 ## What it adds
 
