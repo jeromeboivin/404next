@@ -1,0 +1,130 @@
+# Milestone 3: pattern render
+
+**Goal:** on the SP-404SX/A itself, write 1, 2, 4 or 8 passes of a pattern onto an empty pad, dry, exactly as the
+pattern's pads sound when it plays. Stock 1.07 can't resample a pattern at all, and its resampling plays at most
+4 mono or 2 stereo voices. The terms are defined in `CONTEXT.md` (pattern, pass, resampling, pattern render,
+extension file). Release: **404Next 3.01**.
+
+**Inputs:** milestone 2's extension loader and browser; the emulator and flash gate; the fork's C code
+(`firmware/`); Roland's 1.07 update file and the SP-404A manuals (local only).
+
+## Decisions (2026-12-11)
+
+As settled with the owner:
+
+- **Render, not resample.** The result is dry, without effects. A real-time pattern resample through the
+  effects is not part of this milestone.
+- **Exact, through Roland's engine.** The audio comes from 1.07's own sequencer, voices and mixer, so every pad
+  setting is reproduced: start and end, reverse, loop and gate, Time Modify, varispeed, pan, mute groups.
+  [ADR 0006](../adr/0006-render-patterns-through-rolands-own-engine.md).
+- **Starting a render:**
+  1. With SELECT lit (pattern mode), press RESAMPLE. This depends on R1 confirming that stock RESAMPLE does
+     nothing in pattern mode.
+  2. Press the pattern's pad. Pads that hold a pattern blink.
+  3. Set the passes with CTRL 1 (1, 2, 4 or 8) and the tempo with CTRL 2. The display shows the last knob turned.
+  4. Press REC, then choose the destination as when sampling. Only empty pads blink, in any bank, and none in a
+     protected bank.
+  5. Press REC again to start.
+- **Tempo.** It defaults to the pattern's tempo. A tempo set with CTRL 2 applies to the render only, and the
+  pattern keeps its own.
+- **Length.** Exactly the chosen number of passes. Whatever is still ringing at the end of the last pass wraps
+  onto the start, as it would when the pattern loops, so the pad loops seamlessly.
+- **Level.** As heard when the pattern plays, so a dense pattern can clip, saturating as the output does. Effects
+  that are on are ignored.
+- **Channels.** The STEREO button decides, as for stock sampling.
+- **The new pad.** Its BPM is the render tempo and Loop is on. It's written the way the stock import writes a pad,
+  so a full card behaves as it does when stock sampling fills it.
+- **While rendering:**
+  - The aim is silent and faster than real time, with the percentage done on the display (`  0` to ` 99`) and
+    the pads locked.
+  - If R3 shows the card streaming can't beat real time, the render runs in real time instead. It plays aloud
+    the dry mix it captures, and pads played meanwhile are captured with the pattern. Knobs don't change the
+    render.
+- **CANCEL** aborts at any point, and the destination pad stays empty.
+- **Where the code lives.** In the extension file, which becomes `/404NEXT/404NEXT.BIN`.
+  [ADR 0007](../adr/0007-one-extension-file-for-every-card-loaded-feature.md).
+
+## What we already know
+
+| Fact | Source |
+|---|---|
+| Patterns are `/ROLAND/SP-404SX/PTN/PTN000nn.BIN`; 96 ticks per quarter note, 1–99 measures, about 16,000 notes | 1.07's strings; reference manual pp. 32, 49; the owner's card backup |
+| The sequencer (0x0C0BBB48) posts note events of kind 2 into the same queue as pads and MIDI; the sample task plays them through `play_pad` (0x0C084974) | `firmware/docs/DEV_NOTES.md` (chromatic and mute-group work) |
+| Pattern tempo ×100 is the u16 at offset 6 of `*0x0C13B230` (default 10200, 4000–20000) | DEV_NOTES, build 10 |
+| A 1 ms MTU2 tick adds 24 to a counter, probably the sequencer clock (unproven) | `docs/hardware/core.md` |
+| Every pad setting except level, velocity and per-pad LO-FI is known to be applied on the CPU, in the fill path, before the mixer | DEV_NOTES |
+| The mixer (0x0C093000) adds 12 voices into four stereo buses, each as sample × level × gain >> 17, 32 frames a block, called from the audio interrupt | `docs/hardware/wsp.md`, `docs/firmware/preview.md` |
+| Samples stream from the card: a 64 KB head per pad in RAM, then 24 KB refills queued in the sample task | DEV_NOTES |
+| The stock import job writes one file onto one pad with Roland's conversion and rollback; the browser already queues it for a load | `docs/firmware/card.md`, `browser.c` |
+| The extension RAM is 16 KB; `BROWSER.BIN` is 7,456 B; about 1.4 MB of Roland's heap is free after boot | `ext.h`, `browser.map`, sample-browser milestone |
+
+## Unknowns, and where each gets resolved
+
+| Unknown | Needed by | How we find out |
+|---|---|---|
+| What stock RESAMPLE does in pattern mode, and SELECT on the resample page | R1 | The emulator, with a scripted session |
+| The pattern file's format and where a loaded pattern sits in RAM | R1 | The disassembly (scratchpad only), files recorded in the emulator |
+| How the sequencer is clocked and how its position, tempo and passes are kept | R1 | The disassembly and traces in the emulator |
+| Whether the sequencer, voices and card streaming can be stepped outside the audio interrupt, and how fast | R3 | A throwaway probe in the emulator, then timing on the SP-404A |
+| Where level, velocity and per-pad LO-FI are applied (CPU or WSP) | R3 | The disassembly; comparing the mixer's output with the pad's file |
+| The real output gain (for "as heard") | R3 | On the SP-404A: resample one dry pad at level 127 on stock and compare with the pad's own file |
+| How stock mono sampling makes mono from the two channels | R4 | The disassembly of the sampling copy, and a mono sampling in the emulator |
+| Room in the loader for the hooks the render page needs (pattern mode, RESAMPLE) | R2 | The loader's map; the existing hook stubs |
+
+## Steps
+
+Each step ends with something runnable and a check that proves it.
+
+**R1: Research patterns and the sequencer.** The pattern file format, the sequencer's clock and state, and what
+RESAMPLE and SELECT do on each other's pages in stock 1.07. Record what we learn in `docs/firmware/patterns.md`,
+in our own words and addresses only.
+*Done when* the doc explains how to play a pattern from a chosen tick at a chosen tempo, and a scripted session
+on 1.07 records what RESAMPLE does in pattern mode.
+
+**R2: One extension file.** Rename `BROWSER.BIN` to `/404NEXT/404NEXT.BIN` and give its header an entry point for
+each feature. The loader opens the render page from pattern mode as it opens the browser from FUNC + SUB PAD.
+*Done when* every browser session passes with the renamed file, a session shows RESAMPLE in pattern mode
+opening an empty render page that CANCEL closes, and Roland's 1.07 still passes the gate.
+
+**R3: The render engine.** Step Roland's sequencer, voices and mixer block by block with the audio output
+detached, for N passes plus the tail. Capture the sum of the buses at the measured output gain, saturating, and
+wrap the tail onto the start. First a throwaway probe answers whether it can beat real time. If it can't, the
+real-time mode decided above replaces it.
+*Done when* host or emulator tests show the render of patterns using reverse, loop, gate, Time Modify,
+varispeed, pan and mute groups equals the dry output the emulator plays for the same passes, sample for sample
+wherever nothing clips.
+
+**R4: Writing the pad.** Write the render as a temporary WAV, mono or stereo as the STEREO button says, and hand
+it to the stock import job. Then set the pad's BPM to the render tempo and turn Loop on.
+*Done when* sessions show a render onto an empty pad that plays back as the pattern sounded (also after a power
+cycle), a full card behaving as with stock sampling, and the temporary file gone.
+
+**R5: The render page.** The flow, the knobs, the percentage display, CANCEL at every step, protected banks, and
+the passes (1, 2, 4, 8).
+*Done when* scripted sessions cover each decision above, and the gate passes on builds A and B and on 1.07.
+
+**R6: Release 3.01.** The flash gate; the owner's guide, install guide (the renamed file), troubleshooting and
+changelog; a hardware test checklist like `hardware-test-3.00.md`.
+*Done when* the owner has rendered patterns on the SP-404A following the checklist and the release carries
+`404NEXT.BIN`.
+
+## Exit criteria
+
+- [ ] A pattern renders onto an empty pad from the panel alone, in the emulator and on the SP-404A, and the pad
+  loops it seamlessly at the render tempo.
+- [ ] Every pad setting renders as it is heard, Time Modify included.
+- [ ] Every decision above has a scripted session, and the flash gate runs them all.
+- [ ] The owner's guide describes pattern render.
+
+## Risks
+
+- **Roland's engine is tied to the audio interrupt and the card task.** Stepping it outside them may need deep
+  changes, or turn out not to be possible at all. R3 starts with a probe so we find out early. The real-time mode
+  is the fallback the owner chose.
+- **Card bandwidth.** A render reads up to 12 pad files while it writes one. Faster than real time is a goal,
+  not a promise.
+- **Room.** The extension's 16 KB are shared with the browser, and the loader's free area is full. New hooks may
+  need room taken back from elsewhere.
+- **Card writes are not atomic.** A power cut while writing behaves as it does with stock sampling.
+- **Roland's licence.** As before: never commit Roland's code or anything derived from it. Notes give addresses
+  and behaviour in our own words.
