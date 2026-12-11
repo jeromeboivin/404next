@@ -147,6 +147,7 @@ static struct {
     unsigned char *raw;
     int fd, idx;                 /* the open file (-1 none) and the item it plays (-1 none) */
     int bits, chans, little, sign8;   /* the file's sample format */
+    int fb, hi, lo, k;           /* bytes a frame; where a sample's top 16 bits are; bytes a sample */
     unsigned left;               /* bytes of audio still in the file */
     int rlen, rpos;              /* what of raw is read, and used */
     unsigned step, phase;        /* source frames per output frame, Q16 */
@@ -254,25 +255,41 @@ static unsigned pv_header(int kind) {
             pv.left = size;
             if (!fmt || (pv.chans != 1 && pv.chans != 2) || (pv.bits != 8 && pv.bits != 16 && pv.bits != 24 &&
                 pv.bits != 32) || rate < 1000 || rate > 192000) return 0;
+            pv.k = pv.bits >> 3; pv.fb = pv.k * pv.chans;
+            pv.hi = pv.little ? pv.k - 1 : 0; pv.lo = pv.little ? pv.k - 2 : 1;
             return rate;
         }
         if (pv_skip(size + (size & 1))) return 0;
     }
 }
 
-/* The next source frame, as 16-bit samples; 0 at the end of the audio. */
-static int pv_frame(int *l, int *r) {
-    int k = pv.bits >> 3, i, c, v, s[2];
-    if (pv.left < (unsigned)(k * pv.chans)) return 0;
-    pv.left -= (unsigned)(k * pv.chans);
-    for (c = 0; c < pv.chans; c++) {
-        v = (int)pv_num(k, pv.little);
-        if (k == 1) v = pv.sign8 ? (s8)v << 8 : (v - 128) << 8;
-        else { for (i = k; i > 2; i--) v >>= 8; v = (short)v; }    /* the top 16 bits */
-        s[c] = v;
-    }
-    if (pv.rlen == 0) return 0;
-    *l = s[0]; *r = pv.chans == 2 ? s[1] : s[0];
+/* Keeps a whole frame in raw: moves what is left to the front and reads more. 0 if the file has no more. */
+static int pv_more(void) {
+    int rem = pv.rlen - pv.rpos, i, n;
+    for (i = 0; i < rem; i++) pv.raw[i] = pv.raw[pv.rpos + i];
+    n = R_READ(pv.fd, pv.raw + rem, RAW - rem);
+    pv.rlen = rem + (n > 0 ? n : 0);
+    pv.rpos = 0;
+    return pv.rlen >= pv.fb;
+}
+
+/* A sample's top 16 bits. */
+static inline __attribute__((always_inline)) int pv_sample(const unsigned char *p) {
+    if (pv.k == 1) return pv.sign8 ? (s8)p[0] << 8 : (p[0] - 128) << 8;
+    return (short)(p[pv.hi] << 8 | p[pv.lo]);
+}
+
+/* The next source frame, as 16-bit samples; 0 at the end of the audio. Taken straight from raw, a frame at a time:
+   a byte at a time costs the emulator more than it can spare (and the SP-404 a twentieth of its time). */
+static inline __attribute__((always_inline)) int pv_frame(int *l, int *r) {
+    const unsigned char *p;
+    if (pv.left < (unsigned)pv.fb) return 0;
+    if (pv.rlen - pv.rpos < pv.fb && !pv_more()) return 0;
+    p = pv.raw + pv.rpos;
+    pv.rpos += pv.fb;
+    pv.left -= (unsigned)pv.fb;
+    *l = pv_sample(p);
+    *r = pv.chans == 2 ? pv_sample(p + pv.k) : *l;
     return 1;
 }
 
@@ -309,24 +326,29 @@ static void pv_open(int kind) {
     pv.rd = pv.wr = 0;
 }
 
-/* Fills the ring, at the level a pad plays (127 of 1024). The tick, under lock 14. */
+/* Fills the ring, at the level a pad plays (127 of 1024). The tick, under lock 14. The frames either side of the
+   output stay in locals: this loop runs 44,100 times a second. */
 static void pv_fill(void) {
-    unsigned w = pv.wr, d;
-    int l, r;
+    unsigned w = pv.wr, d, phase = pv.phase, step = pv.step;
+    int l, r, pl = pv.pl, pr = pv.pr, cl = pv.cl, cr = pv.cr, cur = pv.cur;
     while (!pv.end && ((w + 1) & (RING - 1)) != pv.rd) {
-        d = pv.phase >> 1;                                   /* Q15, so the products fit */
-        l = pv.pl + (int)(((pv.cl - pv.pl) * (int)d) >> 15);
-        r = pv.pr + (int)(((pv.cr - pv.pr) * (int)d) >> 15);
+        if (step == 0x10000) { l = pl; r = pr; }             /* 44.1 kHz: the samples as they are */
+        else {
+            d = phase >> 1;                                  /* Q15, so the products fit */
+            l = pl + (((cl - pl) * (int)d) >> 15);
+            r = pr + (((cr - pr) * (int)d) >> 15);
+        }
         pv.ring[w] = (unsigned)((l * 127) >> 10) << 16 | ((unsigned)((r * 127) >> 10) & 0xFFFF);
         w = (w + 1) & (RING - 1);
-        for (pv.phase += pv.step; pv.phase >= 0x10000; pv.phase -= 0x10000) {
-            if (!pv.cur) { pv.end = 1; break; }
-            pv.pl = pv.cl; pv.pr = pv.cr;
-            pv.cur = pv_frame(&pv.cl, &pv.cr);
-            if (!pv.cur) { pv.cl = pv.pl; pv.cr = pv.pr; }
+        for (phase += step; phase >= 0x10000; phase -= 0x10000) {
+            if (!cur) { pv.end = 1; break; }
+            pl = cl; pr = cr;
+            cur = pv_frame(&cl, &cr);
+            if (!cur) { cl = pl; cr = pr; }
         }
         pv.wr = w;
     }
+    pv.phase = phase; pv.pl = pl; pv.pr = pr; pv.cl = cl; pv.cr = cr; pv.cur = cur;
 }
 
 /* The preview's part of the tick: a request, then the ring, then the end of the file. */

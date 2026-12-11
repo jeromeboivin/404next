@@ -199,7 +199,7 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
   runs it with the fork's own sessions; `version-screen` checks `3.00`.
 - **Docs:** the sample browser in `firmware/docs/USER_GUIDE.md`, `INSTALL.md` (step 4, the browser's file),
   `TROUBLESHOOTING.md`, `STATUS.md`, the web page, both READMEs and `firmware/CHANGELOG.md` (v3.00). Output
-  SHA-256 `49642c1c…`, `BROWSER.BIN` `875fba3a…`.
+  SHA-256 `49642c1c…`, `BROWSER.BIN` `8d582799…`.
 - **Left for the owner:** load a file on the SP-404A; turn Pages on; then tag v3.00 and make the GitHub release
   with `BROWSER.BIN`.
 

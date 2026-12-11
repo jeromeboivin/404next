@@ -5,7 +5,7 @@
 The first release as **404Next** (built on EXTRAfirmware v2.30, whose changes are listed below). The version screen
 shows `3.00`. Output `sp404sx_up.bin` SHA-256
 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`; the sample browser's file `BROWSER.BIN`
-(a release asset) SHA-256 `875fba3aa59312e1174bd7d337e375d361e214ec189b4e6165332dbb8c9f2099`.
+(a release asset) SHA-256 `8d5827993822fdcb18c2651b13cf7d7b2766a3929b7837dcc1bf63617c5674f6`.
 
 - **Sample browser:** **SHIFT + SUB PAD** (FUNC on the SP-404SX) on the main screen, in sample mode, lists the folders
   in `/LIBRARY` on the card, then a folder's WAV and AIFF files, 12 to a page on the pads, in the import's order. The
