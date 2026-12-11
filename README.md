@@ -1,123 +1,108 @@
 # 404Next
 
-Extensions to Roland's own firmware for the SP-404SX and SP-404A samplers, plus a Rust emulator of the
-whole machine that every build must pass before it touches hardware. The first feature is an on-device sample
-browser, released in 404Next 3.00 (see [firmware/README.md](firmware/README.md)).
+**New tricks for your SP-404SX or SP-404A.** 404Next is free custom firmware for Roland's classic sampler. Dig
+through your sample library and load sounds onto pads right on the machine, with no computer. Bend pads like
+tape, play a sample as a keyboard, chop a loop across the pads, choke your hi-hats and pan every pad.
 
 <p align="center">
-  <img src="firmware/docs/images/sample-browser.png" width="270" alt="The play window: the emulated SP-404A with 404Next's sample browser open, P.1 on the display and seven file pads lit">
-  &nbsp;
-  <img src="firmware/docs/images/debugger.png" width="520" alt="The debugger window: toolbar and live panel; the code panes are blanked out">
+  <img src="firmware/docs/images/sample-browser.png" width="300" alt="An SP-404A running 404Next, with the sample browser open: P.1 on the display and seven file pads lit">
 </p>
-<p align="center"><sub>Left: the play window, in the sample browser. Right: the debugger, with its registers, code and
-memory panes blanked out here (Roland's code is never published).</sub></p>
 
-Get the firmware: [release v3.00](https://github.com/jeromeboivin/404next/releases/tag/v3.00), and the
-[web patcher](https://jeromeboivin.github.io/404next/) that makes the update file from Roland's.
+**[Get v3.00](https://github.com/jeromeboivin/404next/releases/tag/v3.00)** ·
+**[Make the update file in your browser](https://jeromeboivin.github.io/404next/)** ·
+[User guide](firmware/docs/USER_GUIDE.md)
 
-Not affiliated with, endorsed by or supported by Roland Corporation. This repository contains no Roland
-code. You supply Roland's update file yourself. Roland, SP-404SX and SP-404A are trademarks or registered
-trademarks of Roland Corporation; they are used here only to say which machines this project is for.
+## What it does
 
-## Layout
+### Sample browser (new in 404Next)
 
-| Path | What |
-|---|---|
-| `crates/` | Rust workspace: update-file tools (`four0four-next-image`), SH-2A CPU (`sh2a`), machine (`four0four-next-machine`), emulator binary (`four0four-next-emu`) |
-| `firmware/` | Hard fork of SP-404SX/A EXTRAfirmware (C, patcher); see `firmware/FORK.md` |
-| `scripts/` | Release reproduction and CI helpers |
-| `docs/` | ADRs (`docs/adr/`), plans (`docs/plans/`), hardware notes |
-| `CONTEXT.md` | Glossary of the project's terms |
-| `official/` | Roland's update file, gitignored, never committed |
-| `reference/` | vendor manuals (Renesas), gitignored, never committed |
+Keep your sounds in folders on the SD card and browse them from the pads. Press **SHIFT + SUB PAD**
+(FUNC + SUB PAD on the SP-404SX): the pads light up with your folders, then with a folder's files, and each name
+scrolls across the display.
 
-## Roland's update file
+- **Listen first.** Tap a file's pad to hear it, dry, straight from the card. Tap another to compare.
+- **Load it anywhere.** Pick a file, press REC, choose a bank and a pad, press REC again. The sound lands on the
+  pad just as Roland's own import would put it there, and stays in your library for next time.
+- **Any WAV or AIFF**: 8, 16 or 24-bit, mono or stereo, any sample rate.
+- **Big libraries welcome**: 12 files a page, ten pages on the bank buttons, and more groups of 120 on CTRL 1.
 
-Download "SP-404SX System Update Version 1.07" from Roland's SP-404SX support page, which requires accepting
-Roland's licence agreement. Extract it into `official/` so that `official/sp404sx_sys_v107/sp404sx_up.bin`
-exists (MD5 `96a4e2622738acd48cbbbfc667ebcfe5`). Tests that need it are skipped when it is missing.
+A pad that already holds a sample asks before it is replaced, and protected banks stay protected.
 
-## Update file tools
+### From EXTRAfirmware
 
-```sh
-cargo run -p four0four-next-emu -- image info official/sp404sx_sys_v107/sp404sx_up.bin
-cargo run -p four0four-next-emu -- image unpack official/sp404sx_sys_v107/sp404sx_up.bin official/image-1.07.bin
-cargo run -p four0four-next-emu -- image repack official/sp404sx_sys_v107/sp404sx_up.bin <new-image> <out>/sp404sx_up.bin
-```
+- **Varispeed.** CTRL 3 on the TIME/BPM page speeds a pad up or slows it down like a tape or a turntable:
+  pitch and tempo move together, from half speed to +7 semitones, or locked to the pattern tempo. The display
+  shows the BPM you actually hear.
+- **Chromatic mode.** Turn a bank into a keyboard for one sample: pad 1 at its own pitch, each pad a semitone
+  up. Play it from the pads or a MIDI keyboard, and resample your melodies.
+- **Chop mode.** Cut a loop into 2 to 12 equal slices across a bank's pads, without touching the original on
+  the card. Each slice is a normal pad.
+- **Mute groups.** Put pads in a group so one cuts off the others, like open and closed hi-hats. Works from
+  pads, MIDI and patterns, across banks.
+- **Pan.** Every pad gets its own place in the stereo field, with smooth glides when you turn the knob.
 
-Write their outputs inside `official/` (or outside the repository): an unpacked or repacked image is Roland's code.
+Your settings are saved on the card, and a pad's speed, mute group and pan follow its sample when you copy or
+exchange it. Pads you leave alone sound exactly as they do on Roland's firmware.
 
-## Emulator
+## Built on EXTRAfirmware
 
-```sh
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin             # direct boot until the first unknown access or the limit; prints a report
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --latch     # log unknown accesses and carry on
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --until card_wait --trace official/trace.txt
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --until update_check   # with an empty SD card
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card <folder> --card-out official/card.img
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --midi song.mid --limit 2000000000   # MIDI file into MIDI IN from 3.5 s
-cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --line-in in.wav --audio-out out.wav --limit 2000000000   # 44.1 kHz WAV into the line input from 3.5 s; what it plays to a WAV
-cargo run --release -p four0four-next-emu -- play official/sp404sx_sys_v107/sp404sx_up.bin            # the SP-404A to play with, with sound
-cargo run --release -p four0four-next-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
-cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 17 s)
-cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts   # a fork build from build.py, with its own sessions
-cargo run --release -p four0four-next-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
-sh scripts/flash-gate.sh                                                                      # the gate on 1.07 and on the fork's build
-```
+404Next stands on the shoulders of **[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware)**
+by **good-scoop-labs**. They did the hard part: working out how the sampler's firmware thinks, finding room
+inside it, and adding varispeed, chromatic mode, chop mode, mute groups and pan, each one checked on real
+hardware and sounding bit-for-bit like stock when switched off. That is amazing work, and every feature above
+except the sample browser is theirs. 404Next started from their v2.30 and adds the sample browser on top.
 
-The play window shows the SP-404A as drawn from the unit (`crates/four0four-next-emu/assets/`): the back panel,
-the top panel and the front edge. It formats a card with the build, then runs at once. Click or drag the
-controls; a right-click keeps a button held, through a power cycle too. Turn the unit off and on with POWER,
-pull the card out or put it back at the SD slot, pick a host MIDI port at MIDI IN. VOLUME sets the host
-output level. `--card-out official/card.img` keeps the card when the window closes (a sparse file: a 4 GB card
-takes only what is on it), and `--card official/card.img` brings it back.
+If you enjoy these features, go give their repository a star, and support them through
+[GitHub Sponsors](https://github.com/sponsors/good-scoop-labs).
 
-The debugger window has a live panel. A click presses a pad or button. A right-click keeps a button held,
-through ⟲ Reset too: hold MARK and reset to see the version, or CANCEL to turn protection off. Drag a knob
-to turn it, and double-click it to centre it. Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5,
-banks on 6–0. The MIDI IN list under the panel connects a host MIDI port (a keyboard, or a sequencer's virtual port): notes on
-channel 1 play banks A–E from note 47, and channel 2 plays banks F–J. Card actions such as FUNC + pad 3 need a
-card the SP-404 formatted. The sound goes to the host's default output (needs the ALSA development
-package on Linux to build). With audio running, the emulator needs about 80% of a 2015 desktop CPU core to
-keep real time. The window keeps 0.1 s of sound in hand, so a pad sounds 0.1 s after it is pressed; on a
-slower host, or while the sample browser previews a file, the sound pauses now and then, and `--audio-out`
-still captures it whole. Press a bank
-button, then
-the same bank button again, then DEL, to have the emulated firmware format the card in the slot.
+## How to get it
 
-`--card <folder>` builds a 4 GB SDHC card holding a copy of the folder (for example a copy of a real card, or
-a folder with `sp404sx_up.bin` in it), formatted as the SP-404 formats cards: 1.07 updates only from such a
-card. `--watch <addr>` stops at the first data write to an address and `--from <addr>` starts the trace,
-breakpoints and watchpoints at a point in the boot.
+You need your SP-404SX or SP-404A, its AC adaptor and an SD card it formatted (back it up first).
 
-The gate boots the build with a card without an update file (to the update check, then the Play page), then
-with Roland's file on the card (the update must flash it back), then power-cycles into the flashed firmware.
-Meanwhile it replays each scripted session in `tests/scripts/` (format: `tests/scripts/README.md`): the panel
-behaviours every build must keep. It prints pass or FAIL for each check with the reason, and exits with status
-0 only if every check passes (see `docs/plans/emulator-milestone.md`, E6 and E10).
+1. Download **SP-404SX System Update Version 1.07** from
+   [Roland's support page](https://www.roland.com/us/support/by_product/sp-404sx/updates_drivers/39ba2f11-6740-46d0-9286-0229f3c71bf7/)
+   (the SP-404A uses the same file) and unzip it.
+2. Drop its `sp404sx_up.bin` onto the **[web patcher](https://jeromeboivin.github.io/404next/)**. It makes the
+   404Next file right in your browser; nothing is uploaded.
+3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says `3.00`.
+4. For the sample browser, put `BROWSER.BIN` from the
+   [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.00) in a `404NEXT` folder on the
+   card, and your sounds in folders inside a `LIBRARY` folder.
 
-The report gives the machine time, the interrupts accepted, the I²C transfers, the SD commands and every
-access to a stand-in or an unknown device. `symbols/1.07.sym` names addresses in the 1.07 image (names only,
-no code). Traces contain Roland's
-code addresses and data: keep them in `official/` or outside the repository.
+Step by step, with what the display shows at each step: [INSTALL.md](firmware/docs/INSTALL.md).
 
-## Checks
+**Changed your mind?** Install Roland's original file the same way and your sampler is stock again (turn chop
+mode off first). Never power off while the display shows `UPd`.
 
-```sh
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-sh firmware/src/tests/run_tests.sh          # firmware host tests (any C compiler)
-scripts/reproduce-release.sh                # needs official/ and the SH cross toolchain (GCC 13.3.0 + binutils 2.42)
-```
+## Tested on real hardware, and on a virtual one
 
-The CPU core's differential tests compare it with GNU objdump and the GDB SuperH simulator. They are
-skipped unless the tools are found on `PATH` or in `SH2A_TOOLS`:
+3.00 was tested on an SP-404A, from installing to loading a two-minute file. Before that, every build runs in
+**an emulator of the whole machine** that we wrote for this project. It plays the firmware with sound, replays a set of
+recorded sessions (press this pad, turn that knob, expect this sound) and only then does a build go
+near a real sampler. It comes with a debugger, too.
 
-```sh
-scripts/build-sh-sim.sh ~/.local/sh-sim     # builds sh-elf-run (gdb 15.2)
-SH2A_TOOLS=~/.local/sh-sim/bin:<dir of sh4-linux-gnu-as> cargo test -p sh2a --test differential
-SH2A_DIFF_CASES=3000 SH2A_DIFF_SEED=1000 ...   # more random blocks; SH2A_DIFF_BISECT=<seed> narrows one down
-```
+<p align="center">
+  <img src="firmware/docs/images/debugger.png" width="640" alt="The emulator's debugger, running 404Next with the sample browser open; its code panes are blanked out here">
+</p>
 
-## Licence
+Curious, or want to help? The [developer guide](docs/DEVELOPERS.md) shows how to build and run it.
 
-MIT (`LICENSE`). `firmware/` keeps its upstream MIT licence.
+## More
+
+- [User guide](firmware/docs/USER_GUIDE.md): every feature, button by button
+- [Install](firmware/docs/INSTALL.md) and [troubleshooting](firmware/docs/TROUBLESHOOTING.md)
+- [What's new](firmware/CHANGELOG.md) and [what's been tested on hardware](firmware/docs/STATUS.md)
+- [Developer guide](docs/DEVELOPERS.md)
+
+Found a bug or have an idea? [Open an issue](https://github.com/jeromeboivin/404next/issues).
+
+## The small print
+
+Unofficial, and not affiliated with, endorsed by or supported by Roland Corporation. Installing custom firmware
+is at your own risk. This repository contains no Roland code: you supply Roland's update file yourself. Please
+don't share `sp404sx_up.bin` files, stock or modified; they are Roland's code. Share the patcher instead.
+
+Roland, SP-404SX and SP-404A are trademarks or registered trademarks of Roland Corporation; they are used here
+only to say which machines 404Next runs on.
+
+MIT licence ([LICENSE](LICENSE)). `firmware/` keeps EXTRAfirmware's MIT licence.
