@@ -1,4 +1,6 @@
-# Installing SP-404SX/A EXTRAfirmware
+# Installing 404Next
+
+404Next is custom firmware for the Roland SP-404SX and SP-404A. It is not made or endorsed by Roland.
 
 ## What you need
 
@@ -11,7 +13,7 @@
 
 ## 1. Make the firmware file
 
-**Easiest: the web patcher.** Open the [web patcher](https://good-scoop-labs.github.io/sp-404sx-extrafirmware/), drop the official `sp404sx_up.bin`
+**Easiest: the web patcher.** Open the [web patcher](https://jeromeboivin.github.io/404next/), drop the official `sp404sx_up.bin`
 onto it and click **Download sp404sx_up.bin**. The page checks the file and the result exactly like the
 Python patcher, and nothing leaves your computer.
 
@@ -25,8 +27,8 @@ python3 patch.py path/to/sp404sx_up.bin
 It prints
 
 ```
-SP-404SX/A EXTRAfirmware v2.30 written to out/sp404sx_up.bin
-SHA-256 5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9
+404Next v3.00 written to out/sp404sx_up.bin
+SHA-256 49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -44,13 +46,28 @@ a file with exactly that name.
 
 ## 3. Check it
 
-Power off, then hold **MARK** while powering on: the display shows the version, **`2.30`**
+Power off, then hold **MARK** while powering on: the display shows the version, **`3.00`**
 (Roland's firmware shows `1.07`). You can also select a pad, press **TIME/BPM** and turn **CTRL 3**: the
 display shows a BPM that changes as you turn it.
 
 The firmware keeps its settings in `/ROLAND/SP-404SX/SMPL/` on the card, creating each file the first time you
 use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `CHOP.BIN` (chop mode), `MUTEGRP.BIN` (mute
 groups) and `PAN.BIN` (pans).
+
+## 4. Add the sample browser
+
+The sample browser's code is a file of its own on the card, so the update file stays the size it was:
+
+1. Download `BROWSER.BIN` from the [release page](https://github.com/jeromeboivin/404next/releases). Its SHA-256 is
+   `fca971ca4166ebe4154cac14b7d47c8df48af5d75381af88a33e9ce4a09d7f58`.
+2. On your computer, make a folder named `404NEXT` at the root of the card and copy `BROWSER.BIN` into it:
+   `/404NEXT/BROWSER.BIN`. Do this on every card you want to browse.
+3. Put your WAV and AIFF files in folders inside a `LIBRARY` folder at the root of the card, such as
+   `/LIBRARY/DRUMS/`.
+
+On the SP-404SX/A, press **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen: the display shows
+`F 1` and the pads show your folders. See the [user guide](USER_GUIDE.md#sample-browser). Without the file,
+SHIFT + SUB PAD does nothing.
 
 ## Going back to stock or an older version
 
@@ -60,13 +77,13 @@ pads; turning chop mode off puts the pads' own values back. EXTRAfirmware before
 `CHOP.BIN` and would play the bank's own samples with the slices' speeds, mute groups and pans. (Stock firmware
 ignores all these files, but turning chop mode off first keeps the card clean for any other firmware.)
 
-Then install Roland's original `sp404sx_up.bin` (straight from Roland's zip), or an older EXTRAfirmware file,
+Then install Roland's original `sp404sx_up.bin` (straight from Roland's zip), or an EXTRAfirmware file,
 the same way. Your samples and patterns are not affected. `VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`
-and `PAN.BIN` stay on the card; the stock firmware ignores them, and they are used again if you reinstall
-EXTRAfirmware.
+and `PAN.BIN` stay on the card, and so do `/404NEXT` and `/LIBRARY`; the stock firmware ignores them, and they are
+used again if you reinstall 404Next.
 
 ## SP-404A
 
 The SP-404A is the same instrument as the SP-404SX in a different case and runs the same firmware. It
-installs the same `sp404sx_up.bin` (Roland publishes the update on the SP-404SX page), and EXTRAfirmware
+installs the same `sp404sx_up.bin` (Roland publishes the update on the SP-404SX page), and 404Next
 works on it in exactly the same way. Everything in these guides applies to both.

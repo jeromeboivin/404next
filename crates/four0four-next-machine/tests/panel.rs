@@ -1,16 +1,16 @@
 //! The panel on Roland's 1.07 file (E7): the display at power-on, the power-on combinations,
 //! the bank and pad LEDs and the import message. Skipped when `official/` does not hold the
-//! stock file; the v2.30 check also needs python3, to run the fork's patcher.
+//! stock file; the release check also needs python3, to run the fork's patcher.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use sp404_machine::Machine;
-use sp404_machine::card::{Card, DEFAULT_SIZE};
-use sp404_machine::clock::ms;
-use sp404_machine::operate::{display, format_card, lit, power_on, tap, wait, watch};
-use sp404_machine::panel::{Button, Display, button};
+use four0four_next_machine::Machine;
+use four0four_next_machine::card::{Card, DEFAULT_SIZE};
+use four0four_next_machine::clock::ms;
+use four0four_next_machine::operate::{display, format_card, lit, power_on, tap, wait, watch};
+use four0four_next_machine::panel::{Button, Display, button};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -70,7 +70,7 @@ fn mark_at_power_on_shows_the_version() {
 }
 
 #[test]
-fn mark_at_power_on_shows_2_30_on_extrafirmware() {
+fn mark_at_power_on_shows_3_00_on_the_release() {
     let Some(stock) = stock() else { return };
     let dir = std::env::temp_dir().join(format!("sp404-panel-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -93,7 +93,7 @@ fn mark_at_power_on_shows_2_30_on_extrafirmware() {
     std::fs::remove_dir_all(&dir).ok();
     let mut m = power_on(&build, Some(sp404_card(&stock)), &[b("MARK")]).unwrap();
     let seen = watch(&mut m, ms(4000)).unwrap();
-    assert!(shows(&seen, "2.30"), "{:?}", texts(&seen));
+    assert!(shows(&seen, "3.00"), "{:?}", texts(&seen));
 }
 
 #[test]

@@ -1,10 +1,14 @@
-# SP-404SX Plus
+# 404Next
 
 Extensions to Roland's own firmware for the SP-404SX and SP-404A samplers, adding features the stock firmware lacks (first: loading samples from the SD card on the device itself).
 
 ## Language
 
 ### Firmware
+
+**404Next**:
+This project's firmware release: EXTRAfirmware's features plus ours, such as the sample browser. Its versions start at 3.00.
+_Avoid_: SP-404SX Plus, EXTRAfirmware (that is upstream's release)
 
 **Stock firmware**:
 Roland's official, unmodified firmware for the SP-404SX or SP-404A, as shipped in Roland's update file.
@@ -60,7 +64,7 @@ _Avoid_: golden test, macro
 
 **FUNC**:
 The SP-404SX's shift button, held with another button or a pad for its second function, such as FUNC + pad 3 for the stock import.
-_Avoid_: SHIFT (that is the SP-404MK2's name for it)
+_Avoid_: SHIFT (the label on the SP-404A and the SP-404MK2; the owner's guide says SHIFT, for both models)
 
 **Power cycle**:
 Turning the emulated machine off and on again: the flash and the card in the slot keep their contents, everything else starts over, and the bootloader's place is taken by booting whatever update file the flash holds.

@@ -1,8 +1,8 @@
 # MIDI IN
 
 What the emulator models for the SP-404SX/A's MIDI input (milestone step E8), and the evidence for each part.
-Code: `crates/sp404-machine/src/scif.rs` (the serial port), `midi.rs` (MIDI files and message helpers) and
-`crates/sp404-emu/src/midi_port.rs` (host ports). Addresses are in the 1.07 image. Their names are in
+Code: `crates/four0four-next-machine/src/scif.rs` (the serial port), `midi.rs` (MIDI files and message helpers) and
+`crates/four0four-next-emu/src/midi_port.rs` (host ports). Addresses are in the 1.07 image. Their names are in
 `symbols/1.07.sym`.
 
 ## The port
@@ -68,6 +68,6 @@ Checked in the emulator and against the owner's manual (p. 47–48):
 
 ## Tests
 
-`crates/sp404-machine/tests/midi.rs`: notes to pads, note 46, clock from a MIDI file at 150 and 90 BPM, and
+`crates/four0four-next-machine/tests/midi.rs`: notes to pads, note 46, clock from a MIDI file at 150 and 90 BPM, and
 MIDI SYNC Off. The tests are skipped without `official/`. `scif.rs` and `midi.rs` have unit tests that run
 everywhere.

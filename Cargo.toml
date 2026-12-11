@@ -19,12 +19,12 @@ all = { level = "warn", priority = -1 }
 [profile.dev.package.sh2a]
 opt-level = 3
 
-[profile.dev.package.sp404-machine]
+[profile.dev.package.four0four-next-machine]
 opt-level = 3
 
 # Real-time emulation needs the interpreter, the bus and the devices each optimised as one unit.
 [profile.release.package.sh2a]
 codegen-units = 1
 
-[profile.release.package.sp404-machine]
+[profile.release.package.four0four-next-machine]
 codegen-units = 1

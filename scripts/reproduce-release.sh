@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuilds the firmware fork from source and checks it is byte-identical to the release that the
-# fork's patcher produces (EXTRAfirmware v2.30 until our own releases replace it).
+# fork's patcher produces, and that the sample browser's BROWSER.BIN matches the hash in the patch data.
 #
 # usage: scripts/reproduce-release.sh [path/to/official/sp404sx_up.bin]
 # Needs: python3, and sh4-linux-gnu-gcc/ld/objcopy/nm/objdump on PATH (GCC 13.3.0 + binutils 2.42 for
@@ -21,3 +21,7 @@ b=$(sha256sum "$OUT/built.bin" | cut -d' ' -f1)
 echo "patcher: $a"
 echo "build:   $b"
 if [ "$a" = "$b" ]; then echo "byte-identical"; else echo "DIFFERENT" >&2; exit 1; fi
+c=$(sha256sum "$OUT/BROWSER.BIN" | cut -d' ' -f1)
+d=$(python3 -c 'import json,sys; s=open(sys.argv[1]).read(); print(json.loads(s[s.index("{"):s.rindex("}")+1])["browser"]["sha256"])' "$ROOT/firmware/docs/patch-data.js")
+echo "BROWSER.BIN: $c"
+if [ "$c" = "$d" ]; then echo "matches the patch data"; else echo "BROWSER.BIN DIFFERENT from the patch data ($d)" >&2; exit 1; fi

@@ -3,7 +3,7 @@
 What the emulator models for the SD card slot (milestone step E6), and the evidence for each part. The SH7263's
 SD host interface (SDHI, 0xFFFF3000) is documented by Renesas only under NDA, so its behaviour comes from
 the public TMIO drivers (Linux `tmio_mmc`, U-Boot `sh_sdhi`) and from what 1.07's driver does with it. Code:
-`crates/sp404-machine/src/sdhi.rs` (host), `sd.rs` (card protocol), `card.rs` (card contents).
+`crates/four0four-next-machine/src/sdhi.rs` (host), `sd.rs` (card protocol), `card.rs` (card contents).
 
 ## 1.07's driver
 

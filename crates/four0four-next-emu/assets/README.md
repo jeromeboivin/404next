@@ -10,7 +10,7 @@
   - Lit states come from the same file: the window renders it a second time with the fills
     `url(#cap)`, `url(#capdark)`, `url(#round)`, `url(#pad)` and `url(#padrim)` replaced by their
     `-lit` gradients.
-  - `cargo test -p sp404-emu` checks that every control is in the drawing and that no two buttons
+  - `cargo test -p four0four-next-emu` checks that every control is in the drawing and that no two buttons
     overlap.
 - `fonts/`: Roboto Condensed Regular and Bold, © 2015 Google Inc., under the Apache License 2.0
   (`fonts/LICENSE-Apache-2.0.txt`). Embedded so the drawing looks the same on every host.

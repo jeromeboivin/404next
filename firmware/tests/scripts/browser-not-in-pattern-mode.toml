@@ -1,7 +1,7 @@
 name = "the sample browser opens in sample mode only: FUNC + SUB PAD does nothing with SELECT lit"
 
 [build_files]
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
 [[step]]
 until_display = "---"

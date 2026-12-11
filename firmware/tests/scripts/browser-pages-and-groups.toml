@@ -5,7 +5,7 @@ tone = 1000.0
 seconds = 0.01
 
 [build_files]
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
 # 130 files: two page groups, the second with 10.
 [files]

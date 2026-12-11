@@ -1,4 +1,4 @@
-/* SP-404SX Plus: the interface between the loader (ext.c, in the update file) and an extension loaded from the
+/* 404Next: the interface between the loader (ext.c, in the update file) and an extension loaded from the
    card (the sample browser, browser/browser.c). See docs/adr/0004-load-the-sample-browser-from-the-card.md.
 
    The extension file is linked for EXT_BASE, RAM taken from the bottom of Roland's heap (link.ld region extram).

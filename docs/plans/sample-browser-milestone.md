@@ -95,7 +95,7 @@ calls, and the doc says how a load must write a pad.
   queue Roland's job or must run its steps itself.~~ It queues the job (B3 below).
 
 **B2 design (2026-12-11).** [ADR 0004](../adr/0004-load-the-sample-browser-from-the-card.md): the code lives in a
-file on the card, `/SP404PLUS/BROWSER.BIN`, loaded on first use. `firmware/src/firmware/ext.h` is the interface.
+file on the card, `/404NEXT/BROWSER.BIN`, loaded on first use. `firmware/src/firmware/ext.h` is the interface.
 - **The loader** (`ext.c`, in the update file, in the free area above the vector table). It sits in front of three
   existing hooks by retargeting their stubs' literals:
   - the Play page event: while the browser is open, every event goes to the browser; FUNC + SUB PAD asks for it
@@ -119,11 +119,11 @@ file on the card, `/SP404PLUS/BROWSER.BIN`, loaded on first use. `firmware/src/f
   refresh, tick). Open always opens: the browser shows its own errors. It calls Roland's functions by address,
   as the fork's code does.
 - **Building and installing.** `build.py` also writes `BROWSER.BIN` next to the update file, and checks its
-  instructions against the SH-2A list. The patcher gets the browser file in B4, with the release.
+  instructions against the SH-2A list. The release ships the browser file in B4 (as a release asset, decided then).
 - **Testing.** Scripts that need the fork live in `firmware/tests/scripts/` (the gate also runs `tests/scripts/`
   on Roland's 1.07, which has no browser). A script's `[build_files]` puts a file from next to the update file on
   the card. The gate takes `--scripts` more than once:
-  `sp404-emu gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts`.
+  `four0four-next-emu gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts`.
 - **First increment.** *Status: done.* FUNC + SUB PAD loads the file and shows `F 1`; CANCEL closes it; a second
   press opens it again without reading the card; without the file, the Play page stays as it is and the pads
   play. Both builds (A and B) and Roland's 1.07 pass the gate. Not yet tried on the SP-404A. (`F 1` rather than
@@ -186,6 +186,21 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
 
 **B4: First release.** The flash gate on the build; the owner's guide in `firmware/docs/`; the changelog.
 *Done when* the gate passes and the owner has loaded a file on the SP-404A.
+*Status: ready for the owner's test.* The gate passes; the owner has not yet loaded a file on the SP-404A.
+- **Our own name** (decided with the owner, [ADR 0005](../adr/0005-release-under-our-own-name.md)): the project
+  and firmware are **404Next**, v3.00; the repository becomes `404next`, the crates `four0four-next-*`, the card
+  folder `/404NEXT`. Roland's names stay only to say which machines it runs on, and where the firmware needs them.
+- **BROWSER.BIN is a release asset** (decided with the owner): the patchers make only `sp404sx_up.bin`; the patch
+  data (`firmware/docs/patch-data.js`) records `BROWSER.BIN`'s hash, which `scripts/reproduce-release.sh` checks.
+- **The web patcher** moves to this repository's GitHub Pages, published by a manual workflow
+  (`.github/workflows/pages.yml`) once the owner turns Pages on.
+- **The flash gate** (`scripts/flash-gate.sh`) now also builds the fork, when the SH cross compiler is there, and
+  runs it with the fork's own sessions; `version-screen` checks `3.00`.
+- **Docs:** the sample browser in `firmware/docs/USER_GUIDE.md`, `INSTALL.md` (step 4, the browser's file),
+  `TROUBLESHOOTING.md`, `STATUS.md`, the web page, both READMEs and `firmware/CHANGELOG.md` (v3.00). Output
+  SHA-256 `49642c1c…`, `BROWSER.BIN` `fca971ca…`.
+- **Left for the owner:** load a file on the SP-404A; turn Pages on; then tag v3.00 and make the GitHub release
+  with `BROWSER.BIN`.
 
 **B5: Preview.** Playing a library file from the browser, as decided above.
 *Done when* scripted sessions hear the file's audio from a preview (`expect_plays`), stop it each of the three

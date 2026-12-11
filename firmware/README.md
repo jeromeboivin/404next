@@ -1,14 +1,18 @@
-# SP-404SX/A EXTRAfirmware
+# 404Next
 
-**SP-404SX/A EXTRAfirmware** is custom system firmware for the **Roland SP-404SX and SP-404A**. The two are
+**404Next** is custom system firmware for the **Roland SP-404SX and SP-404A**, built on
+[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware) v2.30. The two machines are
 the same instrument in a different case and run the same firmware, so it works on both in exactly the same
 way. It adds tape-style **varispeed** to every pad (pitch and tempo change together, like speeding up or
 slowing down a tape or a turntable), a **chromatic mode** that turns a bank into a keyboard for one of its
 samples, playable from the pads and over MIDI, a **chop mode** that cuts a sample into equal slices across
-its bank's pads, per-pad **mute groups** (choke) and per-pad **pan**.
+its bank's pads, per-pad **mute groups** (choke), per-pad **pan**, and a **sample browser** that loads WAV and
+AIFF files from a library on the card onto any pad, without a computer.
 
-> **Current release: v2.30** (the version screen shows `2.30`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9`.
+> **Current release: v3.00** (the version screen shows `3.00`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`.
+> The sample browser's file: `BROWSER.BIN` from the release page, SHA-256
+> `fca971ca4166ebe4154cac14b7d47c8df48af5d75381af88a33e9ce4a09d7f58`.
 
 ## What it adds
 
@@ -86,6 +90,14 @@ stereo and mono pads, wherever the pad plays: pads, MIDI, patterns, resampling, 
 chromatic mode. Pads at `C` play bit-for-bit as stock. Saved on the card (`/ROLAND/SP-404SX/SMPL/PAN.BIN`),
 following the sample like the speeds. Turning CTRL 3 while a pad plays glides the pan smoothly, with no clicks.
 
+### Sample browser
+
+Put WAV and AIFF files in folders inside `/LIBRARY` on the card, and the browser's file in `/404NEXT/BROWSER.BIN`.
+**SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen opens it: the pads show the folders, then
+a folder's files, 12 to a page, with each name scrolling on the display. Press a file's pad, REC, the destination
+pad, REC: the file is converted onto the pad as Roland's import does it, and stays in the library. A pad that has a
+sample asks for one more REC before it is replaced; protected banks are refused with `Prt`.
+
 Full details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ## How to install
@@ -95,8 +107,8 @@ This repository contains **no Roland code**. You make the firmware file from Rol
 1. Download **SP-404SX System Update Version 1.07** from
    [Roland's support page](https://www.roland.com/us/support/by_product/sp-404sx/updates_drivers/39ba2f11-6740-46d0-9286-0229f3c71bf7/)
    and unzip it to get `sp404sx_up.bin` (the SP-404A uses this same file).
-2. Turn it into the EXTRAfirmware file (either way gives the identical file):
-   - **In the browser (easiest):** open the [web patcher](https://good-scoop-labs.github.io/sp-404sx-extrafirmware/)
+2. Turn it into the 404Next file (either way gives the identical file):
+   - **In the browser (easiest):** open the [web patcher](https://jeromeboivin.github.io/404next/)
      and drop the file onto it. Nothing is uploaded; it all runs in the page.
    - **With Python 3.8+** (no packages needed):
      ```
@@ -104,6 +116,8 @@ This repository contains **no Roland code**. You make the firmware file from Rol
      # -> out/sp404sx_up.bin
      ```
 3. Install it like a normal Roland update: see [docs/INSTALL.md](docs/INSTALL.md).
+4. For the sample browser, put `BROWSER.BIN` from the
+   [release page](https://github.com/jeromeboivin/404next/releases) in `/404NEXT/` on the card.
 
 Both patchers refuse any file that is not the official 1.07 update and check the result against the
 release hash before giving it to you. To go back to stock, turn chop mode off on every chopped bank, then
@@ -130,5 +144,6 @@ The update process is Roland's own and Roland's original update file always rest
 but never power off while the display shows `UPd`. Please don't post `sp404sx_up.bin` files (stock or
 modified); they are Roland's code. Share the patcher instead.
 
-The code in this repository is MIT licensed (see [LICENSE](LICENSE)). SP-404SX and SP-404A are trademarks
-of Roland Corporation.
+The code in this repository is MIT licensed (see [LICENSE](LICENSE)). Roland, SP-404SX and SP-404A are
+trademarks or registered trademarks of Roland Corporation; they are used here only to say which machines 404Next
+runs on. 404Next is based on EXTRAfirmware by good-scoop-labs (MIT).

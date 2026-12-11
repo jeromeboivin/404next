@@ -9,8 +9,8 @@
 //!   field has the focus).
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use sp404_machine::Machine;
-use sp404_machine::panel::{BUTTONS, Button, KNOBS, button};
+use four0four_next_machine::Machine;
+use four0four_next_machine::panel::{BUTTONS, Button, KNOBS, button};
 
 /// The panel's layout: rows of buttons, top to bottom, in a 360-unit-wide frame.
 const ROWS: [&[&str]; 5] = [

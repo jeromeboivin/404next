@@ -6,12 +6,12 @@ use std::f64::consts::{PI, TAU};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use sp404_machine::Machine;
-use sp404_machine::card::{Card, DEFAULT_SIZE};
-use sp404_machine::clock::ms;
-use sp404_machine::operate::{format_card, power_on, stock_import, tap, wait};
-use sp404_machine::panel::{Button, button};
-use sp404_machine::wav;
+use four0four_next_machine::Machine;
+use four0four_next_machine::card::{Card, DEFAULT_SIZE};
+use four0four_next_machine::clock::ms;
+use four0four_next_machine::operate::{format_card, power_on, stock_import, tap, wait};
+use four0four_next_machine::panel::{Button, button};
+use four0four_next_machine::wav;
 
 const RATE: f64 = 44_100.0;
 /// Peak of each test tone: twelve at once must not clip the mix.

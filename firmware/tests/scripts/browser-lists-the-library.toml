@@ -5,7 +5,7 @@ tone = 1000.0
 seconds = 0.01
 
 [build_files]
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
 # Folders BASS, DRUMS and EMPTY. In DRUMS, the stock import's order puts "bd 2" between "BD" and "SD" (ASCII
 # would put it last); "._BD.WAV" is a computer's hidden file, and "notes.WAVE" isn't a sample.

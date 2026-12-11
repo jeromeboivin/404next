@@ -44,7 +44,7 @@ Dockerfile                    Linux build environment (SH cross compiler, Python
 patch.py                      user patcher (Python, no packages)
 docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
-docs/extrafirmware-patch.js   release patch data (generated)
+docs/patch-data.js            release patch data (generated), with the hash of BROWSER.BIN
 src/firmware/                 vari.c and chop.c (C), stubs.S (entry stubs), link.ld, gen_ratio.py (knob table)
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
@@ -81,6 +81,7 @@ builds stage A (the chop menu only, none of its hooks); it is for development on
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20 and v2.30 with GCC 13.3.0 /
+binutils 2.42 built from source on macOS, 404Next v3.00 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -112,22 +113,27 @@ copy hooks).
 
 ## Releasing
 
-1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`.
-2. Test the file on hardware.
+1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`. It also writes the sample
+   browser's `out/BROWSER.BIN`.
+2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware.
 3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
-   `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin`.
+   `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
+   `out/BROWSER.BIN`'s hash); `../scripts/reproduce-release.sh` checks both files against the data.
 4. Run the three checks above (and `node src/tools/check_web_page.js official/sp404sx_up.bin` if Playwright
    is installed).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and
    the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
-6. Commit and tag (`git tag -a vX.YZ`).
+6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN` attached (it is
+   only this project's code; never attach `sp404sx_up.bin`).
 
 Never commit `sp404sx_up.bin` files (stock or built): they are Roland's code. `.gitignore` excludes them.
 
 ## GitHub Pages
 
-Live at <https://good-scoop-labs.github.io/sp-404sx-extrafirmware/>.
+Planned at <https://jeromeboivin.github.io/404next/> (upstream's page, which makes upstream's releases, is
+<https://good-scoop-labs.github.io/sp-404sx-extrafirmware/>).
 
-Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/docs`. The page links back to
+Settings → Pages → Source: *GitHub Actions*; then run the *Web patcher* workflow
+(`.github/workflows/pages.yml`) from the Actions tab: it publishes `firmware/docs`. The page links back to
 the repository automatically when served from `<user>.github.io/<repo>/`.

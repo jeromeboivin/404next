@@ -81,7 +81,7 @@ SECTIONS {
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk
-  /* SP-404SX Plus: the fork's RAM (.vbss) moved here from the cave to make room for the loader (ext.c); heap RAM is
+  /* 404Next: the fork's RAM (.vbss) moved here from the cave to make room for the loader (ext.c); heap RAM is
      garbage at power-on, so the loader's first tick clears vbss_start..vbss_end */
   .chopram (NOLOAD) : { *(.chopram) . = ALIGN(4); *(.panram) . = ALIGN(4);
                         vbss_start = .; *(.vbss) . = ALIGN(4); vbss_end = .; } > chopram

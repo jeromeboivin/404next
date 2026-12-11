@@ -1,4 +1,4 @@
-/* SP-404SX Plus: the sample browser, loaded from the card to EXT_BASE (see ../ext.h). The header comes first. */
+/* 404Next: the sample browser, loaded from the card to EXT_BASE (see ../ext.h). The header comes first. */
 OUTPUT_FORMAT("elf32-shbig-linux")
 ENTRY(ext_header)
 MEMORY {

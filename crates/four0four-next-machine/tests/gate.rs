@@ -1,6 +1,6 @@
-//! The flash gate on Roland's 1.07 file, on EXTRAfirmware v2.30 and on a deliberately broken
+//! The flash gate on Roland's 1.07 file, on the fork's release (404Next) and on a deliberately broken
 //! build, with the scripted sessions in `tests/scripts/`. Skipped when `official/` does not hold
-//! the stock file; the v2.30 check also needs python3, to run the fork's patcher.
+//! the stock file; the release check also needs python3, to run the fork's patcher.
 //!
 //! The homemade builds at the end need nothing from Roland, so they run in CI too: a few
 //! hand-assembled instructions at the addresses the gate watches, and broken variants of them.
@@ -8,10 +8,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sp404_image::{Tag, UpdateFile, pack, repack};
-use sp404_machine::IMAGE_BASE;
-use sp404_machine::gate::{self, Outcome, v107};
-use sp404_machine::script::{self, Script};
+use four0four_next_image::{Tag, UpdateFile, pack, repack};
+use four0four_next_machine::IMAGE_BASE;
+use four0four_next_machine::gate::{self, Outcome, v107};
+use four0four_next_machine::script::{self, Script};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -59,7 +59,7 @@ fn stock_file_passes_the_gate() {
 }
 
 #[test]
-fn extrafirmware_v2_30_passes_the_gate() {
+fn the_release_passes_the_gate() {
     let Some(stock) = stock() else { return };
     let dir = std::env::temp_dir().join(format!("sp404-gate-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

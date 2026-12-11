@@ -1,0 +1,6 @@
+name = "MARK held at power-on shows the release, 3.00"
+held = ["MARK"]
+
+[[step]]
+until_display = "3.00"
+within = "4s"

@@ -9,10 +9,10 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText, Sense};
-use sp404_machine::card::Card;
-use sp404_machine::clock::{CPU_HZ, ms};
-use sp404_machine::midi::{self, Event};
-use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report, wav, wsp};
+use four0four_next_machine::card::Card;
+use four0four_next_machine::clock::{CPU_HZ, ms};
+use four0four_next_machine::midi::{self, Event};
+use four0four_next_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report, wav, wsp};
 
 use crate::audio_out::AudioOut;
 use crate::midi_port::MidiPort;
@@ -285,7 +285,7 @@ impl Debugger {
             ui.label(format!(
                 "{} instructions   {:.3} ms   trace hash {:016x}",
                 self.machine.cpu.instructions,
-                self.machine.bus.now as f64 * 1000.0 / sp404_machine::clock::CPU_HZ as f64,
+                self.machine.bus.now as f64 * 1000.0 / four0four_next_machine::clock::CPU_HZ as f64,
                 self.machine.trace_hash()
             ));
             if let Some(stop) = &self.stop {

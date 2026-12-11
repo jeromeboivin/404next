@@ -4,9 +4,9 @@ This page covers what the emulator models of the SP-404SX/A's audio path (milest
 for each part. The WSP is Roland's mixing and effects DSP on CS4. The audio converters sit behind it.
 
 Code:
-- `crates/sp404-machine/src/wsp.rs`: the DSP stand-in;
+- `crates/four0four-next-machine/src/wsp.rs`: the DSP stand-in;
 - `wav.rs`: WAV files;
-- `crates/sp404-emu/src/audio_out.rs`: host audio.
+- `crates/four0four-next-emu/src/audio_out.rs`: host audio.
 
 Addresses are in the 1.07 image, and `symbols/1.07.sym` names them.
 

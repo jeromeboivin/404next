@@ -1,7 +1,7 @@
 name = "the sample browser opens with FUNC + SUB PAD, creates /LIBRARY on a card without one, and CANCEL closes it"
 
 [build_files]
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
 [[step]]
 until_display = "---"

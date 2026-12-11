@@ -18,7 +18,7 @@
 
 use std::fmt;
 
-use sp404_image::UpdateFile;
+use four0four_next_image::UpdateFile;
 
 use crate::card::{Card, DEFAULT_SIZE};
 use crate::clock::CPU_HZ;

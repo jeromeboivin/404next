@@ -37,18 +37,18 @@
 ```
 Cargo.toml                 Rust workspace (MIT)
 crates/
-  sp404-image/             update file: LZSS unpack/pack, checksum, tag, minimal-change repack
+  four0four-next-image/             update file: LZSS unpack/pack, checksum, tag, minimal-change repack
   sh2a/                    SH-2A CPU: decoder, interpreter, FPU, register banks, exceptions; no machine knowledge
-  sp404-machine/           bus + memory map, on-chip peripherals, NOR flash, SDRAM, SD card, panel, DSP stand-ins,
+  four0four-next-machine/           bus + memory map, on-chip peripherals, NOR flash, SDRAM, SD card, panel, DSP stand-ins,
                            scheduler, tracing, save states; no UI, no audio backend
-  sp404-emu/               binary: headless commands (run, trace, script, gate) and the egui virtual panel + cpal audio
+  four0four-next-emu/               binary: headless commands (run, trace, script, gate) and the egui virtual panel + cpal audio
 firmware/                  hard fork of EXTRAfirmware (C, patcher), imported unchanged in E0
 docs/hardware/             memory map, SoC, peripherals, panel, DSP interface: written as facts are confirmed
 tests/scripts/             scripted panel sessions used by the flash gate
 official/                  Roland's file (gitignored)
 ```
 
-`sh2a` and `sp404-machine` must not depend on egui, cpal or the file system layout, so the flash gate can run headless in CI. Gate tests skip themselves when `official/` is absent.
+`sh2a` and `four0four-next-machine` must not depend on egui, cpal or the file system layout, so the flash gate can run headless in CI. Gate tests skip themselves when `official/` is absent.
 
 ## Steps
 
@@ -84,7 +84,7 @@ Each step ends with something runnable and a check that proves it.
 - The egui window opens here as a debugger: registers, disassembly, memory, trace and the unknown-access log. The panel view sits next to it, still inert.
 
 *Done when* a run is deterministic (same inputs give the same trace hash) and stops at the first missing peripheral, with a readable report.
-*Status: done.* `crates/sp404-machine` and `sp404-emu run` / `sp404-emu debug`.
+*Status: done.* `crates/four0four-next-machine` and `four0four-next-emu run` / `four0four-next-emu debug`.
 - **Bus.** SDRAM (16 MB, cached and uncached views), on-chip RAM, the cache address arrays (writes accepted, nothing cached), and the NOR flash on CS0. Configuration-only modules (BSC, CPG, power-down, PFC, cache control) are latches that start at their reset values. Everything else is an *unknown access*: other peripheral modules, the WSP DSP on CS4, empty areas. The register names come from `data/sh7263-registers.tsv`: section 34 of the SH7263 manual, plus the SDHI's TMIO names.
 - **Flash.** 16-bit, AMD command set with a CFI query: that is what the app's flash code uses (0x0C0D1DC4 and on). The real part is unknown. The model answers CFI with 4 MB in 64 uniform 64 KB sectors, which fits every flash address the app uses. Program and erase complete at once.
 - **Direct boot.** The update file goes in flash at 0x20080000, as the updater writes it, and the image goes in SDRAM. The rest of the flash is erased (no bootloader). STBCR3 starts with MTU2 and SDHI0 clocked. PC and SP come from the image's vectors.
@@ -114,7 +114,7 @@ Each step ends with something runnable and a check that proves it.
 **E6: SD card and flash gate v1.**
 - Emulate the SD interface found in E6's trace, plus the SD protocol, over a FAT32 card image. Also offer "card from a directory": a builder that makes the image from a folder such as a copy of your real card.
 - Emulate the updater writing to the NOR flash.
-- Add `sp404-emu gate <file>`. For both the stock file and a patched build, it checks that:
+- Add `four0four-next-emu gate <file>`. For both the stock file and a patched build, it checks that:
   1. boot reaches the update check 0x0C0F0F78, with and without an update file on the card;
   2. with the stock file on the card, the emulated update flashes it and the flash re-decodes to the stock image (the way back works);
   3. then boot continues to the first page.
@@ -127,7 +127,7 @@ Each step ends with something runnable and a check that proves it.
 - **The SP-404's mark.** 1.07 runs an update only from a card formatted on an SP-404: its formatter writes the FAT library's name at byte 32 of the MBR, and 0x0C0E26D0 checks for it. Emulated cards carry the mark, unless made with `Card::formatted_on_pc`.
 - **Flash writes**: the E4 flash model already completes program and erase at once. The updater erases 9 sectors and programs 512 KB.
 - **Power cycle**: `Machine::boot` starts from whatever the flash holds, standing in for the bootloader: it decodes the update file at 0x20080000. `Machine::power_cycle` keeps the flash and the card.
-- **The gate** (`gate.rs`, `sp404-emu gate <file>`) boots the build three times from power-on, each with a fresh 4 GB card:
+- **The gate** (`gate.rs`, `four0four-next-emu gate <file>`) boots the build three times from power-on, each with a fresh 4 GB card:
   1. a card without an update file must reach the update check (0.30 s) and then the Play page (`set_page` slot 1, 2.82 s);
   2. with the stock file on the card, boot must reach the update check, and the update must show FIN with the flash holding the stock file, which decodes to the stock image (FIN at 2.79 s);
   3. with the file taken off the card, a power cycle must boot the flashed firmware to the Play page.
@@ -209,7 +209,7 @@ Each step ends with something runnable and a check that proves it.
 - A golden-test runner.
 - The gate now also runs the scripts in `tests/scripts/`. This milestone ships the scripts for the stock behaviours above. The browser milestone adds its own.
 
-*Done when* `sp404-emu gate` runs headless in CI (skipped without `official/`), and its report says pass or fail, with the reason for each failure.
+*Done when* `four0four-next-emu gate` runs headless in CI (skipped without `official/`), and its report says pass or fail, with the reason for each failure.
 
 *Status: done.* `tests/scripts/README.md` describes the format.
 - **Scripts** (`script.rs`): TOML, one action per `[[step]]`. The actions:
@@ -242,8 +242,8 @@ Each step ends with something runnable and a check that proves it.
 
   MARK showing the version and the MIDI clock tempo (read from 1.07's memory) stay in the Rust tests.
 - **Gate v2**: checks 1–5 as before, then one check per script. The scripts need the Play page, so they run
-  once check 2 passes, alongside checks 3–5. `sp404-emu gate` reads `tests/scripts/` (or `--scripts`), and
-  `sp404-emu script` runs chosen scripts. 1.07 and EXTRAfirmware v2.30 pass in about 17 s each on this
+  once check 2 passes, alongside checks 3–5. `four0four-next-emu gate` reads `tests/scripts/` (or `--scripts`), and
+  `four0four-next-emu script` runs chosen scripts. 1.07 and EXTRAfirmware v2.30 pass in about 17 s each on this
   host. `tests/gate.rs` runs the gate with the scripts on both, checks that a broken build skips them, and
   checks a failing script's message.
 - **CI**: the gate runs as `scripts/flash-gate.sh`, which gates 1.07 and the fork's build and says

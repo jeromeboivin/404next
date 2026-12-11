@@ -126,7 +126,7 @@ pub fn button_id(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sp404_machine::panel::BUTTONS;
+    use four0four_next_machine::panel::BUTTONS;
 
     #[test]
     fn every_button_knob_and_digit_is_in_the_drawing() {

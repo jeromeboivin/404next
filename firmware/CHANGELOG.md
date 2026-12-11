@@ -1,5 +1,26 @@
 # Changelog
 
+## v3.00
+
+The first release as **404Next** (built on EXTRAfirmware v2.30, whose changes are listed below). The version screen
+shows `3.00`. Output `sp404sx_up.bin` SHA-256
+`49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`; the sample browser's file `BROWSER.BIN`
+(a release asset) SHA-256 `fca971ca4166ebe4154cac14b7d47c8df48af5d75381af88a33e9ce4a09d7f58`.
+
+- **Sample browser:** **SHIFT + SUB PAD** (FUNC on the SP-404SX) on the main screen, in sample mode, lists the folders
+  in `/LIBRARY` on the card, then a folder's WAV and AIFF files, 12 to a page on the pads, in the import's order. The
+  bank buttons choose one of ten pages (pressed again: pages 6 to 10, the LED blinking), CTRL 1 the group of 120
+  (`G 1` … `G99`). A pad scrolls its item's name once; a folder's pad pressed again opens it. CANCEL goes back, and
+  closes the browser from the folders. `ENP` for an empty library or folder; a card without `/LIBRARY` gets one.
+  While it is open the pads play nothing; MIDI still plays.
+- **Loading:** a file's pad (REC blinks), REC, the destination bank and pad (`A--` … `J12`; pads with a sample lit),
+  REC. Roland's own import conversion writes the pad, with the import's default settings, and the file stays in the
+  library. A pad that has a sample asks once more (`rEP`, REC blinking); CANCEL steps back. A protected bank shows
+  `Prt`; the import's `UnS`, `FUL` and `EJC` show as with the import. A replaced pad's speed, mute group and pan reset,
+  as after an import.
+- **The browser's code is a file on the card**, `/404NEXT/BROWSER.BIN`, read the first time SHIFT + SUB PAD is
+  pressed; without it the combination does nothing. It runs in 16 KB taken from Roland's free memory (heap).
+
 ## v2.30
 
 New features. The version screen shows `2.30`. Output `sp404sx_up.bin` SHA-256

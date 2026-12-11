@@ -1339,6 +1339,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "four0four-next-emu"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "eframe",
+ "four0four-next-image",
+ "four0four-next-machine",
+ "midir",
+ "resvg",
+]
+
+[[package]]
+name = "four0four-next-image"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "four0four-next-machine"
+version = "0.1.0"
+dependencies = [
+ "fatfs",
+ "four0four-next-image",
+ "serde",
+ "sh2a",
+ "toml",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3176,7 +3206,7 @@ dependencies = [
 name = "sh2a"
 version = "0.1.0"
 dependencies = [
- "sp404-image",
+ "four0four-next-image",
 ]
 
 [[package]]
@@ -3343,36 +3373,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "sp404-emu"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "eframe",
- "midir",
- "resvg",
- "sp404-image",
- "sp404-machine",
-]
-
-[[package]]
-name = "sp404-image"
-version = "0.1.0"
-dependencies = [
- "sha2",
-]
-
-[[package]]
-name = "sp404-machine"
-version = "0.1.0"
-dependencies = [
- "fatfs",
- "serde",
- "sh2a",
- "sp404-image",
- "toml",
 ]
 
 [[package]]

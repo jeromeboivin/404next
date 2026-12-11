@@ -4,15 +4,21 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use four0four_next_image::{TagKind, UpdateFile, pack, repack};
 use sha2::{Digest, Sha256};
-use sp404_image::{TagKind, UpdateFile, pack, repack};
 
 const STOCK_SHA256: &str = "be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e";
-const EXTRAFIRMWARE_SHA256: &str =
-    "5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The release's SHA-256, from the patch data both patchers use (firmware/docs/patch-data.js).
+fn release_sha256() -> String {
+    let data = std::fs::read_to_string(root().join("firmware/docs/patch-data.js")).unwrap();
+    let out = &data[data.find("\"output\"").unwrap()..];
+    let at = out.find("\"sha256\":\"").unwrap() + "\"sha256\":\"".len();
+    out[at..at + 64].to_string()
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -75,12 +81,13 @@ fn repack_without_changes_is_the_stock_file() {
     assert!(r.file == file);
 }
 
-/// EXTRAfirmware v2.30, built by its own patcher. Our repack of its image onto the stock file must
-/// give the same bytes.
+/// The release patch.py makes (404Next, built on EXTRAfirmware): its hash is the one in the patch data, and our
+/// repack of its image onto the stock file must give the same bytes.
 #[test]
-fn repack_matches_extrafirmware_v2_30() {
+fn repack_matches_the_release() {
     let Some(file) = stock() else { return };
-    let dir = std::env::temp_dir().join(format!("sp404-image-test-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("four0four-next-image-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("sp404sx_up.bin");
     let run = Command::new("python3")
@@ -99,9 +106,9 @@ fn repack_matches_extrafirmware_v2_30() {
         }
     };
     std::fs::remove_dir_all(&dir).ok();
-    assert_eq!(sha256(&release), EXTRAFIRMWARE_SHA256);
+    assert_eq!(sha256(&release), release_sha256());
 
     let patched = UpdateFile::parse(&release).unwrap();
     let r = repack(&file, &patched.image).unwrap();
-    assert!(r.file == release, "repack differs from EXTRAfirmware v2.30");
+    assert!(r.file == release, "repack differs from the release");
 }

@@ -1007,11 +1007,11 @@ holds = "noise"
 
     #[test]
     fn build_files_are_read_by_name() {
-        let text = "name = \"x\"\n[build_files]\n\"/SP404PLUS/A.BIN\" = \"A.BIN\"\n[[step]]\nwait = \"1s\"\n";
+        let text = "name = \"x\"\n[build_files]\n\"/404NEXT/A.BIN\" = \"A.BIN\"\n[[step]]\nwait = \"1s\"\n";
         let mut s = Script::parse("t.toml", text).unwrap();
         assert_eq!(
             s.build_files,
-            [("/SP404PLUS/A.BIN".into(), "A.BIN".into(), None)]
+            [("/404NEXT/A.BIN".into(), "A.BIN".into(), None)]
         );
         s.load_build_files(|name| (name == "A.BIN").then(|| vec![1, 2]));
         assert_eq!(s.build_files[0].2, Some(vec![1, 2]));

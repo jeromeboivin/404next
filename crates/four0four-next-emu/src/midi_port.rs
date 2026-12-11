@@ -8,8 +8,8 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui;
+use four0four_next_machine::Machine;
 use midir::{Ignore, MidiInput, MidiInputConnection};
-use sp404_machine::Machine;
 
 pub struct MidiPort {
     names: Vec<String>,
@@ -38,7 +38,7 @@ impl Default for MidiPort {
 }
 
 fn input() -> Result<MidiInput, String> {
-    let mut i = MidiInput::new("sp404-emu").map_err(|e| e.to_string())?;
+    let mut i = MidiInput::new("four0four-next-emu").map_err(|e| e.to_string())?;
     // Clock and active sensing are MIDI too: let everything through.
     i.ignore(Ignore::None);
     Ok(i)

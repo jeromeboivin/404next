@@ -7,8 +7,8 @@ behaviours every build must keep. Behaviours that only stock 1.07 has, such as M
 showing `1.07`, stay in the Rust tests.
 
 ```sh
-cargo run --release -p sp404-emu -- script <build>/sp404sx_up.bin tests/scripts/bank-buttons.toml
-cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin      # the gate, with every script here
+cargo run --release -p four0four-next-emu -- script <build>/sp404sx_up.bin tests/scripts/bank-buttons.toml
+cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin      # the gate, with every script here
 sh scripts/flash-gate.sh                                             # the gate on 1.07 and on the fork's build
 ```
 
@@ -39,7 +39,7 @@ amplitude = 2000   # peak (default 2000: twelve at once stay clear of clipping)
 "/ROLAND/IMPORT/TONE.WAV" = "tone"
 
 [build_files]      # the build's own files, put on the card before power-on: the file of that name
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"   # next to the update file (a script fails without it)
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"   # next to the update file (a script fails without it)
 
 [[step]]
 until_display = "---"

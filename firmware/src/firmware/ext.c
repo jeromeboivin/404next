@@ -1,5 +1,5 @@
-/* SP-404SX Plus: the extension loader (included at the end of vari.c; in the free area above the vector table).
-   SHIFT + SUB PAD on the Play page loads /SP404PLUS/BROWSER.BIN into reserved RAM, the first time only, and
+/* 404Next: the extension loader (included at the end of vari.c; in the free area above the vector table).
+   SHIFT + SUB PAD on the Play page loads /404NEXT/BROWSER.BIN into reserved RAM, the first time only, and
    opens it. The loader sits in front of three hooks of the fork: the Play page event (pev_stub), the Play page
    refresh (pref_stub) and the 100 ms tick (tick_stub). Nothing here runs at power-on, so Roland's card updater
    always runs first: a bad extension file can't stop a card update. See ext.h.
@@ -16,7 +16,7 @@
    has cleared the fork's RAM. In the image (zeros), not garbage RAM. */
 struct ext { volatile unsigned char want, state, up; };
 struct ext ext_st SECT(".cavedata");
-static const char ext_path[] SECT(".rodata.cave") = "/SP404PLUS/BROWSER.BIN";
+static const char ext_path[] SECT(".rodata.cave") = "/404NEXT/BROWSER.BIN";
 extern unsigned vbss_start[], vbss_end[];                       /* link.ld */
 
 /* Play page event (pev_stub): the extension while it is open; SHIFT + SUB PAD asks for it; anything else goes on to

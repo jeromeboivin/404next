@@ -1,4 +1,4 @@
-name = "without /SP404PLUS/BROWSER.BIN, FUNC + SUB PAD leaves the Play page as it is"
+name = "without /404NEXT/BROWSER.BIN, FUNC + SUB PAD leaves the Play page as it is"
 
 [[step]]
 until_display = "---"

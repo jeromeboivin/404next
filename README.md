@@ -1,17 +1,18 @@
-# SP-404SX Plus
+# 404Next
 
 Extensions to Roland's own firmware for the SP-404SX and SP-404A samplers, plus a Rust emulator of the
-whole machine that every build must pass before it touches hardware. The first planned feature is an
-on-device sample browser.
+whole machine that every build must pass before it touches hardware. The first feature is an on-device sample
+browser, released in 404Next 3.00 (see [firmware/README.md](firmware/README.md)).
 
 Not affiliated with, endorsed by or supported by Roland Corporation. This repository contains no Roland
-code. You supply Roland's update file yourself.
+code. You supply Roland's update file yourself. Roland, SP-404SX and SP-404A are trademarks or registered
+trademarks of Roland Corporation; they are used here only to say which machines this project is for.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `crates/` | Rust workspace: update-file tools (`sp404-image`), SH-2A CPU (`sh2a`), machine (`sp404-machine`), emulator binary (`sp404-emu`) |
+| `crates/` | Rust workspace: update-file tools (`four0four-next-image`), SH-2A CPU (`sh2a`), machine (`four0four-next-machine`), emulator binary (`four0four-next-emu`) |
 | `firmware/` | Hard fork of SP-404SX/A EXTRAfirmware (C, patcher); see `firmware/FORK.md` |
 | `scripts/` | Release reproduction and CI helpers |
 | `docs/` | ADRs (`docs/adr/`), plans (`docs/plans/`), hardware notes |
@@ -28,9 +29,9 @@ exists (MD5 `96a4e2622738acd48cbbbfc667ebcfe5`). Tests that need it are skipped 
 ## Update file tools
 
 ```sh
-cargo run -p sp404-emu -- image info official/sp404sx_sys_v107/sp404sx_up.bin
-cargo run -p sp404-emu -- image unpack official/sp404sx_sys_v107/sp404sx_up.bin official/image-1.07.bin
-cargo run -p sp404-emu -- image repack official/sp404sx_sys_v107/sp404sx_up.bin <new-image> <out>/sp404sx_up.bin
+cargo run -p four0four-next-emu -- image info official/sp404sx_sys_v107/sp404sx_up.bin
+cargo run -p four0four-next-emu -- image unpack official/sp404sx_sys_v107/sp404sx_up.bin official/image-1.07.bin
+cargo run -p four0four-next-emu -- image repack official/sp404sx_sys_v107/sp404sx_up.bin <new-image> <out>/sp404sx_up.bin
 ```
 
 Write their outputs inside `official/` (or outside the repository): an unpacked or repacked image is Roland's code.
@@ -38,22 +39,22 @@ Write their outputs inside `official/` (or outside the repository): an unpacked 
 ## Emulator
 
 ```sh
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin             # direct boot until the first unknown access or the limit; prints a report
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --latch     # log unknown accesses and carry on
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --until card_wait --trace official/trace.txt
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --until update_check   # with an empty SD card
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card <folder> --card-out official/card.img
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --midi song.mid --limit 2000000000   # MIDI file into MIDI IN from 3.5 s
-cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --line-in in.wav --audio-out out.wav --limit 2000000000   # 44.1 kHz WAV into the line input from 3.5 s; what it plays to a WAV
-cargo run --release -p sp404-emu -- play official/sp404sx_sys_v107/sp404sx_up.bin            # the SP-404A to play with, with sound
-cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
-cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 17 s)
-cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts   # a fork build from build.py, with its own sessions
-cargo run --release -p sp404-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin             # direct boot until the first unknown access or the limit; prints a report
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --latch     # log unknown accesses and carry on
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --until card_wait --trace official/trace.txt
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --until update_check   # with an empty SD card
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card <folder> --card-out official/card.img
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --midi song.mid --limit 2000000000   # MIDI file into MIDI IN from 3.5 s
+cargo run --release -p four0four-next-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --line-in in.wav --audio-out out.wav --limit 2000000000   # 44.1 kHz WAV into the line input from 3.5 s; what it plays to a WAV
+cargo run --release -p four0four-next-emu -- play official/sp404sx_sys_v107/sp404sx_up.bin            # the SP-404A to play with, with sound
+cargo run --release -p four0four-next-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
+cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 17 s)
+cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts   # a fork build from build.py, with its own sessions
+cargo run --release -p four0four-next-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
 sh scripts/flash-gate.sh                                                                      # the gate on 1.07 and on the fork's build
 ```
 
-The play window shows the SP-404A as drawn from the unit (`crates/sp404-emu/assets/`): the back panel,
+The play window shows the SP-404A as drawn from the unit (`crates/four0four-next-emu/assets/`): the back panel,
 the top panel and the front edge. It formats a card with the build, then runs at once. Click or drag the
 controls; a right-click keeps a button held, through a power cycle too. Turn the unit off and on with POWER,
 pull the card out or put it back at the SD slot, pick a host MIDI port at MIDI IN. VOLUME sets the host

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 948 1700" width="948" height="1700" font-family="Roboto Condensed">
 <!-- SP-404A panel for the emulator window: back panel (seen from behind), top panel, front edge.
      Drawn for this project from photos of the unit; not Roland artwork. Ids are wired by
-     crates/sp404-emu/src/play.rs. Lit states: the window renders this file a second time with
+     crates/four0four-next-emu/src/play.rs. Lit states: the window renders this file a second time with
      url(#cap), url(#pad), url(#padrim), url(#capdark) and url(#round) replaced by their -lit
      variants, and shows each LED's share of the lit render. -->
 <defs>

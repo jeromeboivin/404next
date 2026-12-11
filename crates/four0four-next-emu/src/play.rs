@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
-use sp404_machine::card::Card;
-use sp404_machine::clock::{CPU_HZ, ms};
-use sp404_machine::panel::{BUTTONS, Button, KNOBS};
-use sp404_machine::{Machine, Options, Stop, midi};
+use four0four_next_machine::card::Card;
+use four0four_next_machine::clock::{CPU_HZ, ms};
+use four0four_next_machine::panel::{BUTTONS, Button, KNOBS};
+use four0four_next_machine::{Machine, Options, Stop, midi};
 
 use crate::audio_out::AudioOut;
 use crate::debugger::{Capture, Inputs, boot};

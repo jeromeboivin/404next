@@ -1,4 +1,4 @@
-//! `sp404-emu`: runs SP-404SX/A update files. Emulator commands arrive with milestone steps E4 to E10.
+//! `four0four-next-emu`: runs SP-404SX/A update files. Emulator commands arrive with milestone steps E4 to E10.
 
 mod audio_out;
 mod debugger;
@@ -10,19 +10,19 @@ mod play;
 use std::path::Path;
 use std::process::ExitCode;
 
-use sp404_image::{UpdateFile, repack};
-use sp404_machine::card::{self, Card};
-use sp404_machine::clock::ms;
-use sp404_machine::script::Script;
-use sp404_machine::wav;
-use sp404_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
-use sp404_machine::{midi, wsp};
+use four0four_next_image::{UpdateFile, repack};
+use four0four_next_machine::card::{self, Card};
+use four0four_next_machine::clock::ms;
+use four0four_next_machine::script::Script;
+use four0four_next_machine::wav;
+use four0four_next_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
+use four0four_next_machine::{midi, wsp};
 
 /// The symbols shipped for 1.07, used unless `--symbols` replaces them.
 const SYMBOLS: &str = include_str!("../../../symbols/1.07.sym");
 
 const USAGE: &str = "usage:
-  sp404-emu run <update-file> [options]
+  four0four-next-emu run <update-file> [options]
       Direct boot, then run until something stops the machine; print a report.
       --limit <n>        stop after n instructions (default 100000000)
       --until <addr|sym> stop when the PC reaches this address or symbol (repeatable)
@@ -46,7 +46,7 @@ const USAGE: &str = "usage:
       --line-in-at <ms>  machine time at which it starts (default 3500)
       --audio-out <file.wav>
                          write what the SP-404 plays as a 16-bit stereo WAV file
-  sp404-emu gate <update-file> [--stock <file>] [--scripts <dir>]
+  four0four-next-emu gate <update-file> [--stock <file>] [--scripts <dir>]
       The flash gate: boots the build with a card without an update file (to the update check,
       then the Play page), then with Roland's file on the card (the update must flash it), then
       power-cycles into the flashed firmware; runs every scripted session meanwhile. Prints pass
@@ -54,10 +54,10 @@ const USAGE: &str = "usage:
       --stock <file>     Roland's 1.07 file (default: official/sp404sx_sys_v107/sp404sx_up.bin)
       --scripts <dir>    the sessions to run: every .toml file in it (default: tests/scripts);
                          give it again for more folders, as firmware/tests/scripts for the fork
-  sp404-emu script <update-file> <script.toml>...
+  four0four-next-emu script <update-file> <script.toml>...
       Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
       pass or FAIL for each, with the reason. Exit status 0 only if all pass.
-  sp404-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
+  four0four-next-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
                 [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                 [--line-in-at <ms>] [--audio-out <file.wav>]
       The SP-404A to play with: its panel as drawn from the real unit, running at once, with sound.
@@ -66,16 +66,16 @@ const USAGE: &str = "usage:
       the card out or puts it back; MIDI IN connects a host port. Without --card, the build formats
       a new card first (about 3 s); --card-out writes the card when the window closes, and
       --card <image> takes it back next time.
-  sp404-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
+  four0four-next-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
                  [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                  [--line-in-at <ms>] [--audio-out <file.wav>]
       Direct boot in the debugger window (registers, disassembly, breakpoints, memory, trace,
       unknown-access log, panel, MIDI IN from a host port, audio out to the host). F5 runs or
       pauses, F10 steps. The MIDI file and the line input start again at each reset;
       --audio-out records from the start until the window closes.
-  sp404-emu image info <update-file>
-  sp404-emu image unpack <update-file> <image-out>
-  sp404-emu image repack <original-update-file> <new-image> <update-file-out>
+  four0four-next-emu image info <update-file>
+  four0four-next-emu image unpack <update-file> <image-out>
+  four0four-next-emu image repack <original-update-file> <new-image> <update-file-out>
 
 Keep Roland's file and everything made from it (images, repacked files) in official/ or outside the repo.";
 
@@ -442,7 +442,7 @@ fn gate(path: &str, opts: &[&str]) -> Result<()> {
     }
     let scripts = with_build_files(path, scripts(&paths)?);
     let started = std::time::Instant::now();
-    let report = sp404_machine::gate::run(&read(path)?, &read(stock)?, &scripts);
+    let report = four0four_next_machine::gate::run(&read(path)?, &read(stock)?, &scripts);
     print!("{report}");
     eprintln!("{:.1} s", started.elapsed().as_secs_f64());
     if report.passed() {
@@ -456,7 +456,7 @@ fn script(path: &str, files: &[&str]) -> Result<()> {
     let files: Vec<String> = files.iter().map(ToString::to_string).collect();
     let scripts = with_build_files(path, scripts(&files)?);
     let started = std::time::Instant::now();
-    let results = sp404_machine::script::run_all(&read(path)?, &scripts);
+    let results = four0four_next_machine::script::run_all(&read(path)?, &scripts);
     let mut failed = 0;
     for (s, r) in scripts.iter().zip(&results) {
         match r {
@@ -484,7 +484,7 @@ fn play(path: &str, opts: &[&str]) -> Result<()> {
         None => {
             eprintln!("formatting a card with the build…");
             let blank = Card::formatted_on_pc(args.card_size)?;
-            sp404_machine::operate::format_card(&file, blank)
+            four0four_next_machine::operate::format_card(&file, blank)
                 .map_err(|e| format!("{path}: formatting a card: {e}"))?
         }
     };

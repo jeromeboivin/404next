@@ -93,7 +93,7 @@ It follows constants through registers in straight-line code (`mov.l`/`mov.w` PC
 in an I/O area. Given `--registers <manual.txt>`, it names each address from a hardware manual's register list.
 
 ```sh
-cargo run -p sp404-emu -- image unpack official/sp404sx_sys_v107/sp404sx_up.bin official/image-1.07.bin
+cargo run -p four0four-next-emu -- image unpack official/sp404sx_sys_v107/sp404sx_up.bin official/image-1.07.bin
 pdftotext -layout reference/renesas/REN_r01uh0459ej0400_sh7263_MAH_20130924_1.pdf reference/renesas/sh7263.txt
 scripts/peripheral-fingerprint.py official/image-1.07.bin --min 2 --registers reference/renesas/sh7263.txt
 ```

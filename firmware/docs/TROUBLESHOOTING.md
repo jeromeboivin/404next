@@ -6,7 +6,7 @@
 Use `sp404sx_up.bin` straight from Roland's `sp404_sys_v107.zip`, not a renamed, re-saved or older/newer file.
 Its SHA-256 is `be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e`.
 
-**"This file is already SP-404SX/A EXTRAfirmware."**
+**"This file is already 404Next."**
 You dropped a file the patcher already made. You can install it as it is.
 
 **The web page does nothing.** Use a current browser with JavaScript enabled. Or use `python3 patch.py`,
@@ -28,13 +28,23 @@ display shows `UPd`.
 **It updates again at every power-on.** Delete `sp404sx_up.bin` from the card after `Fin`.
 
 **Going back to an older version or stock.** Turn chop mode off on every chopped bank first (CTRL 2 `OFF` and
-REC in the SHIFT + MARK menu of one of its slices). Older EXTRAfirmware doesn't know about chop mode and would play
+REC in the SHIFT + MARK menu of one of its slices). EXTRAfirmware before v2.30 doesn't know about chop mode and would play
 the bank's own samples with the slices' speeds, mute groups and pans. See [INSTALL.md](INSTALL.md).
 
 ## Using it
 
+**SHIFT + SUB PAD does nothing.** The card needs the browser's file at `/404NEXT/BROWSER.BIN`, from the release
+page, on the card in the slot (see [INSTALL.md](INSTALL.md), "Add the sample browser"). The browser opens from the
+main screen in sample mode only: with SELECT lit, or on another page, the combination does nothing.
+
+**The browser shows `ENP`.** The library is empty: put folders of WAV or AIFF files inside `/LIBRARY` at the root of
+the card. Files directly in `/LIBRARY`, folders inside folders, hidden files and other file types are not listed.
+
+**A loaded file shows `UnS`.** The SP-404SX/A can't read its format (the same files its import refuses), or its
+folder and file names are longer than 117 characters together: shorten them.
+
 **Turning CTRL 3 does nothing.** Make sure you are on the TIME/BPM page with a pad selected, and check
-that EXTRAfirmware is installed (see [INSTALL.md](INSTALL.md), "Check it").
+that 404Next is installed (see [INSTALL.md](INSTALL.md), "Check it").
 
 **A pad's speed was reset.** Moving CTRL 2 resets varispeed (as it resets Time Modify). Deleting,
 recording, resampling or importing onto a pad also resets it.
@@ -94,4 +104,4 @@ was playing.
 
 ## Reporting a problem
 
-Open an issue with: SP-404SX or SP-404A, release (v2.30, shown at power-on with MARK held), what you did, what you expected and what happened.
+Open an issue with: SP-404SX or SP-404A, release (v3.00, shown at power-on with MARK held), what you did, what you expected and what happened.

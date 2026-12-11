@@ -1,6 +1,6 @@
 # Symbols for Roland's SP-404SX/A application 1.07 (image at 0x0C080000).
 # Names and addresses only (no code). Seeded from EXTRAfirmware's notes (firmware/docs/DEV_NOTES.md)
-# and our own reading of the start-up, flash, kernel and SD code (E3–E8). Format: see crates/sp404-machine/src/symbols.rs.
+# and our own reading of the start-up, flash, kernel and SD code (E3–E8). Format: see crates/four0four-next-machine/src/symbols.rs.
 
 # Start-up
 0C080800 reset 0x30              # reset vector: IMASK = 15, SP, hook, then crt_start

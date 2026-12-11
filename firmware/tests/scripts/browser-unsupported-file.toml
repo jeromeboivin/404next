@@ -5,7 +5,7 @@ tone = 330.0
 seconds = 0.5
 
 [build_files]
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
 # A WAV file under an AIFF name: the AIFF conversion refuses it.
 [files]

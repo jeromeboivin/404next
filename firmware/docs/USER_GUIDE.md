@@ -1,7 +1,8 @@
-# SP-404SX/A EXTRAfirmware user guide
+# 404Next user guide
 
-Everything here applies to the SP-404SX and SP-404A alike. EXTRAfirmware adds five things, each with its own
-controls; everything else works as with Roland's firmware:
+404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds six things, each with its own controls;
+everything else works as with Roland's firmware:
 
 | Feature | How to open it | Control |
 |---|---|---|
@@ -10,6 +11,7 @@ controls; everything else works as with Roland's firmware:
 | [Mute groups](#mute-groups) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 1 |
 | [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
+| [Sample browser](#sample-browser) | **SHIFT + SUB PAD** on the main screen | Pads, bank buttons, CTRL 1, REC, CANCEL |
 
 Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`) play bit-for-bit as stock.
 
@@ -276,12 +278,68 @@ Pans are saved on the card in `/ROLAND/SP-404SX/SMPL/PAN.BIN`, about a second af
 power-on. Like the speeds, a pan follows the **sample**: **copy** gives the new pad the same pan, **exchange** swaps
 them with the samples, and **deleting, recording over or importing** onto a pad sets it back to `C`.
 
+## Sample browser
+
+The sample browser loads WAV and AIFF files from a library on the card onto any pad, without a computer. Loading
+works like Roland's import (SHIFT + pad 3), but you choose one file and its pad, and the file stays on the card.
+
+### Setting up the card
+
+- **The browser's file.** Download `BROWSER.BIN` from the release page and put it in a folder named `404NEXT` at the
+  root of the card: `/404NEXT/BROWSER.BIN`. Every card you want to browse needs it. Without it, SHIFT + SUB PAD
+  does nothing.
+- **The library.** Put your files in folders inside a `LIBRARY` folder at the root of the card, for example
+  `/LIBRARY/DRUMS/KICK 01.WAV`. Only that one level of folders is listed: files directly in `LIBRARY` and folders
+  inside folders are not. Hidden files (names starting with a dot, such as the `._` files a Mac leaves behind) are
+  not listed either. A card with no `LIBRARY` folder gets an empty one the first time you open the browser.
+- **Files.** Any WAV or AIFF file Roland's import accepts (`.wav`, `.aif`, `.aiff`, in any case). Long names are
+  fine.
+
+### Browsing
+
+1. On the main screen, in sample mode (SELECT dark), press **SHIFT + SUB PAD**. The pads show the library's
+   folders, 12 to a page: a lit pad has a folder. The display shows the page, `F 1`.
+2. Press a folder's pad: it blinks and its name scrolls once across the display. Press it again to open the folder.
+   The pads now show its files and the display shows `P 1`.
+3. Press a file's pad to see its name.
+
+- **Pages.** The bank buttons choose the page: BANK A/F gives page 1, BANK B/G page 2, and so on. Pressed again,
+  a bank button gives its second page (6 to 10), its LED blinking, as for banks F to J.
+- **More than 120 items.** CTRL 1 chooses the group of 120: the display shows `G 1`, `G 2`… for a second.
+- **`ENP`** means the library or the folder is empty.
+- **CANCEL** goes back from a folder's files to the folders, and closes the browser from the folders.
+- While the browser is open, the pads choose items and play nothing. MIDI notes still play.
+- The display shows names as best its three digits can: letters approximated, other characters as spaces.
+
+### Loading a file onto a pad
+
+1. Press the file's pad. **REC blinks.**
+2. Press **REC**. The display shows the destination bank, starting with the main screen's: `A--`. Pads that
+   already have a sample are lit. The bank buttons choose another bank (pressed again: F to J).
+3. Press the destination pad. It blinks and the display shows it, such as `A 1`.
+4. Press **REC**. The file is loaded and you are back on the folder's page. The file stays in the library.
+
+If the pad already has a sample, step 4 shows **`rEP`** with REC blinking: press **REC** again to replace it.
+**CANCEL** steps back one step at a time.
+
+While the file loads, the display shows the destination. Nothing plays, and the pads and buttons wait. **Don't
+power off.** Loading takes about as long as Roland's import, roughly half the file's playing time. The pad gets
+the import's default settings, and a replaced pad goes back to normal speed, no mute group and pan `C`, as after
+an import.
+
+| Display | Meaning |
+|---|---|
+| `Prt` | The bank is protected: choose another bank, or turn its protection off |
+| `UnS` | The file can't be loaded: a format the SP-404SX/A doesn't support, or a folder and file name longer than 117 characters together |
+| `FUL` | The card is full |
+| `EJC` | The card was taken out |
+
 ## What else changes
 
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `2.30` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `3.00` instead of `1.07`.
 
 ## Limits and notes
 
@@ -294,3 +352,6 @@ them with the samples, and **deleting, recording over or importing** onto a pad 
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
+- Speeds, mute groups and pans tell a pad's sample has changed by its length and format. A sample replaced by one
+  of exactly the same length and format (through the browser or Roland's import) keeps them.
+- The sample browser lists up to 11,880 items in a folder (99 groups of 120), fewer if the names are very long.

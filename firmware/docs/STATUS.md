@@ -7,6 +7,19 @@ version screen (one byte). Release v2.11 = the last fix test build plus the `2.1
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
+## 404Next v3.00 (sample browser)
+
+Not yet confirmed on hardware. In the emulator, the flash gate passes on the release with every stock session and
+the browser's own (`firmware/tests/scripts/`): opening and leaving, listing and paging, loading onto an empty pad
+(which then plays the file, also after a power cycle), replacing a pad (`rEP`), a protected bank (`Prt`), an
+unsupported file (`UnS`), pattern mode refusing it, and the version screen `3.00`.
+
+To confirm on the SP-404SX/A:
+- loading a file onto an empty pad, and replacing a pad's sample;
+- the dot blinking while a file loads (the emulator shows no dot for Roland's import either);
+- a large file (tens of seconds) and a long list (more than 120 files);
+- everything from v2.30 still working.
+
 ## v2.30 (chop mode, pan glide, chromatic CTRL 2 OFF)
 
 Confirmed on hardware (chop test builds B, the last one being the merged branch byte for byte):

@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
 
+use four0four_next_image::{TAG_LEN, UpdateFile};
 use sh2a::cpu::vector;
 use sh2a::{Cpu, Decoder, Insn, Step, decode32};
-use sp404_image::{TAG_LEN, UpdateFile};
 
 use crate::bus::{Access, Fault, SDRAM_BASE, SystemBus, UnknownAccess};
 use crate::clock::{CYCLES_PER_INSTRUCTION, NEVER};
@@ -155,7 +155,7 @@ pub fn interrupt_name(vector: u32) -> String {
 
 #[derive(Debug)]
 pub enum BootError {
-    File(sp404_image::Error),
+    File(four0four_next_image::Error),
     TooLarge(usize),
     /// The flash holds no update file at 0x20080000 (its length field is erased or too large).
     NoApp,

@@ -28,3 +28,6 @@ which a power cycle and a card update undo.
 - The loader only fit once EXTRAfirmware's variables moved from the free area to the heap RAM it already
   reserved, which the loader clears on its first tick.
 - Later extensions can be loaded the same way.
+- Changed for the first release (B4): the patchers make only the update file. `BROWSER.BIN` holds only our code, so
+  it ships as an asset of the GitHub release, and the patch data records its hash. The card folder is `/404NEXT`
+  ([ADR 0005](0005-release-under-our-own-name.md)).

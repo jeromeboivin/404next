@@ -5,9 +5,9 @@
 //! registers keep what is written and read back alternately that value and its complement, so
 //! status polls complete. The machine model with real peripherals is milestone E4.
 
+use four0four_next_image::UpdateFile;
 use sh2a::cpu::{Bus, Cpu};
 use sh2a::{Decoder, Step};
-use sp404_image::UpdateFile;
 use std::collections::HashMap;
 use std::path::Path;
 

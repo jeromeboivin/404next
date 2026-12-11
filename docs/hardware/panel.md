@@ -2,7 +2,7 @@
 
 What the emulator models for the SP-404SX's panel (milestone step E7), and the evidence for each part. The
 wiring comes from what 1.07 does with the SH7263's I/O ports and A/D converter. The names of the buttons
-come from what 1.07 does when each one is pressed. Code: `crates/sp404-machine/src/panel.rs` (the panel),
+come from what 1.07 does when each one is pressed. Code: `crates/four0four-next-machine/src/panel.rs` (the panel),
 `ports.rs` (the port registers), `adc.rs` (the A/D converter) and `operate.rs` (pressing buttons, formatting a
 card). All addresses are in the 1.07 image. Their names are in `symbols/1.07.sym`.
 
@@ -122,6 +122,6 @@ On a fresh card the Play page shows `---`, not a BPM.
 
 ## Tests
 
-`crates/sp404-machine/tests/panel.rs` covers the power-on display, MARK (1.07 and v2.30), CANCEL, the bank
+`crates/four0four-next-machine/tests/panel.rs` covers the power-on display, MARK (1.07 and v2.30), CANCEL, the bank
 LEDs, REC and the pads, SUB PAD and EXT SOURCE, and the import message on an SP-404-formatted card and on a PC-formatted
 one. The tests are skipped without `official/`.

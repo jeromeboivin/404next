@@ -1,5 +1,5 @@
 [package]
-name = "sp404-machine"
+name = "four0four-next-machine"
 description = "Emulated SP-404SX/A machine: memory map, peripherals, SD card, panel, DSP stand-in"
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 sh2a = { path = "../sh2a" }
-sp404-image = { path = "../sp404-image" }
+four0four-next-image = { path = "../four0four-next-image" }
 # FAT file system for the emulated SD card. No chrono: files get a fixed date, so runs stay deterministic.
 fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
 # Scripted panel sessions (`script.rs`) are TOML. No `display` feature: scripts are only read.

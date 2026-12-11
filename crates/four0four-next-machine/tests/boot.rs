@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
+use four0four_next_image::{Tag, pack};
+use four0four_next_machine::{Machine, Options, Stop, Symbols, Unknown, UnknownAccess, report};
 use sh2a::cpu::vector;
-use sp404_image::{Tag, pack};
-use sp404_machine::{Machine, Options, Stop, Symbols, Unknown, UnknownAccess, report};
 
 const TAG: &[u8; 48] = b"Roland MI059APLIVER.0.00-BLD.00000 0000 00 00 00";
 
@@ -140,7 +140,7 @@ fn a_timer_interrupt_wakes_the_sleeping_cpu() {
         assert_eq!(m.run(1000, &[rte]), Stop::Breakpoint(rte));
         assert_eq!(m.cpu.r[10], i as u32);
         // Each tick is 100 × 8 Pφ cycles after the last; the handler is a few instructions in.
-        let tick = 100 * 8 * sp404_machine::clock::P_DIVIDER;
+        let tick = 100 * 8 * four0four_next_machine::clock::P_DIVIDER;
         assert!((started + i * tick..started + i * tick + 10).contains(&m.bus.now));
     }
     assert_eq!(m.interrupts.get(&142), Some(&5));
@@ -428,13 +428,13 @@ fn stock_boot_waits_for_a_card_then_releases_the_tasks() {
     for &n in &ticks_between[1..] {
         assert!((95..=105).contains(&n), "{ticks_between:?}");
     }
-    let seconds = m.bus.now as f64 / sp404_machine::clock::CPU_HZ as f64;
+    let seconds = m.bus.now as f64 / four0four_next_machine::clock::CPU_HZ as f64;
     assert!((3.0..3.3).contains(&seconds), "{seconds}");
     assert!(m.interrupts[&142] >= 3000, "{:?}", m.interrupts);
 
     // The released tasks start MTU2 channel 2 at about 3.2 s: a second 1 ms interrupt.
     assert_eq!(m.run(240_000_000, &[]), Stop::Limit);
-    let mtu2_ms = m.bus.now as f64 * 1000.0 / sp404_machine::clock::CPU_HZ as f64 - 3203.0;
+    let mtu2_ms = m.bus.now as f64 * 1000.0 / four0four_next_machine::clock::CPU_HZ as f64 - 3203.0;
     let tgi2a = m.interrupts[&157] as f64;
     assert!((tgi2a - mtu2_ms).abs() < 5.0, "{tgi2a} in {mtu2_ms} ms");
     let unknown: Vec<_> = m.bus.log.iter().filter(|(_, e)| !e.stand_in).collect();

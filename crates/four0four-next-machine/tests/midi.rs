@@ -4,12 +4,12 @@
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use sp404_machine::Machine;
-use sp404_machine::card::{Card, DEFAULT_SIZE};
-use sp404_machine::clock::ms;
-use sp404_machine::midi::{self, CLOCK, note_off, note_on};
-use sp404_machine::operate::{format_card, lit, power_on, stock_import, tap, wait, watch};
-use sp404_machine::panel::{Button, button};
+use four0four_next_machine::Machine;
+use four0four_next_machine::card::{Card, DEFAULT_SIZE};
+use four0four_next_machine::clock::ms;
+use four0four_next_machine::midi::{self, CLOCK, note_off, note_on};
+use four0four_next_machine::operate::{format_card, lit, power_on, stock_import, tap, wait, watch};
+use four0four_next_machine::panel::{Button, button};
 
 /// Where 1.07 keeps the tempo, in hundredths of a BPM.
 const TEMPO: u32 = 0x0CDA_A510;

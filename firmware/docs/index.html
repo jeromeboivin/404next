@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SP-404SX/A EXTRAfirmware</title>
-<meta name="description" content="Make the SP-404SX/A EXTRAfirmware update file from Roland's official SP-404SX System Update 1.07, in your browser.">
+<title>404Next</title>
+<meta name="description" content="Make the 404Next update file for the Roland SP-404SX and SP-404A from Roland's official SP-404SX System Update 1.07, in your browser.">
 <style>
   :root {
     --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1b; --muted: #5d5b55; --line: #d9d6cf; --drop: #fbfaf7;
@@ -62,8 +62,8 @@
 <body>
 <main>
   <header>
-    <h1>SP-404SX/A EXTRAfirmware</h1>
-    <p>Tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI), chop mode (equal slices across a bank's pads), mute groups and per-pad pan on the Roland SP-404SX and SP-404A (same firmware, works the same on both).</p>
+    <h1>404Next</h1>
+    <p>A sample browser that loads files from the card onto any pad, tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI), chop mode (equal slices across a bank&rsquo;s pads), mute groups and per-pad pan on the Roland SP-404SX and SP-404A (same firmware, works the same on both). Built on EXTRAfirmware.</p>
     <span class="badge" id="badge">Release &hellip;</span>
   </header>
 
@@ -76,7 +76,7 @@
   </section>
 
   <section>
-    <h2><span class="n">2</span>Make the EXTRAfirmware file</h2>
+    <h2><span class="n">2</span>Make the 404Next file</h2>
     <label class="drop" id="drop">
       <input type="file" id="file" accept=".bin">
       <strong>Drop <code>sp404sx_up.bin</code> here</strong>
@@ -95,11 +95,23 @@
       <li>The display shows <code>UPd</code> and then <code>Fin</code> after about ten seconds. Never power off while it says <code>UPd</code>.</li>
       <li>Power off, take out the card and delete <code>sp404sx_up.bin</code> from it on your computer (otherwise it updates again at every power-on), then put the card back in the SP-404SX/A.</li>
     </ol>
-    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>2.30</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>3.00</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+  </section>
+
+  <section>
+    <h2><span class="n">4</span>Add the sample browser</h2>
+    <p>Download <code>BROWSER.BIN</code> from the <a href="https://github.com/jeromeboivin/404next/releases" rel="noopener">release page</a> and copy it into a folder named <code>404NEXT</code> at the root of the card: <code>/404NEXT/BROWSER.BIN</code>. Do this on every card you want to browse. Put your WAV and AIFF files in folders inside a <code>LIBRARY</code> folder at the root of the card.</p>
   </section>
 
   <section>
     <h2>What it adds</h2>
+
+    <h3>Sample browser</h3>
+    <ul>
+      <li>Press <strong>SHIFT&nbsp;+&nbsp;SUB&nbsp;PAD</strong> (FUNC on the SP-404SX) on the main screen: the pads show the folders in <code>/LIBRARY</code>, then a folder&rsquo;s files, 12 to a page, each name scrolling on the display. The bank buttons choose the page, CTRL&nbsp;1 the group of 120.</li>
+      <li>Press a file&rsquo;s pad, REC, the destination pad, REC: the file is converted onto the pad as Roland&rsquo;s import does it, and stays in the library. A pad that has a sample asks for one more REC (<code>rEP</code>); protected banks are refused with <code>Prt</code>.</li>
+      <li>Any WAV or AIFF file Roland&rsquo;s import accepts. While the browser is open the pads choose files and play nothing; MIDI still plays.</li>
+    </ul>
 
     <h3>Varispeed</h3>
     <ul>
@@ -153,16 +165,17 @@
   <footer>
     <p>Unofficial. Not affiliated with or endorsed by Roland. Use at your own risk; Roland&rsquo;s original update always restores the stock firmware.</p>
     <p id="repo"></p>
-    <p>If you find EXTRAfirmware useful, you can support its development via <a href="https://github.com/sponsors/good-scoop-labs" rel="noopener">GitHub Sponsors</a>.</p>
+    <p>Roland, SP-404SX and SP-404A are trademarks or registered trademarks of Roland Corporation, used here only to say which machines 404Next runs on.</p>
+    <p>404Next is built on <a href="https://github.com/good-scoop-labs/sp-404sx-extrafirmware" rel="noopener">EXTRAfirmware</a> by good-scoop-labs, which you can support via <a href="https://github.com/sponsors/good-scoop-labs" rel="noopener">GitHub Sponsors</a>.</p>
   </footer>
 </main>
 
-<script src="extrafirmware-patch.js"></script>
+<script src="patch-data.js"></script>
 <script src="patcher-core.js"></script>
 <script>
 (function () {
   'use strict';
-  var data = window.EXTRAFIRMWARE_PATCH, core = window.ExtraPatcher;
+  var data = window.PATCH_DATA, core = window.ExtraPatcher;
   var input = document.getElementById('file'), drop = document.getElementById('drop');
   var status = document.getElementById('status'), dl = document.getElementById('dl');
   var result = null;

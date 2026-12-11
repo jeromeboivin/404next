@@ -1,4 +1,4 @@
-/* SP-404SX Plus: the sample browser, loaded from the card by the loader (../ext.c) the first time FUNC + SUB PAD
+/* 404Next: the sample browser, loaded from the card by the loader (../ext.c) the first time FUNC + SUB PAD
    is pressed on the Play page. See docs/plans/sample-browser-milestone.md and CONTEXT.md.
 
    B2, read-only: the library's folders, then a folder's WAV and AIFF files, 12 to a page on the pads, in the

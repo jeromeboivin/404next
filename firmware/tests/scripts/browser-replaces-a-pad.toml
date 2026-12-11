@@ -10,7 +10,7 @@ noise = true
 seconds = 0.6
 
 [build_files]
-"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
 
 [files]
 "/LIBRARY/BASS/B1.WAV" = "tone"
