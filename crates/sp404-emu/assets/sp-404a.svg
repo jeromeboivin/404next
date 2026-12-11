@@ -339,51 +339,51 @@
 <text x="803" y="1063.96" font-size="11" font-weight="bold" fill="#ececec" text-anchor="middle">SHIFT</text>
 <line x1="130" y1="1106" x2="820" y2="1106" stroke="#3fbf57" stroke-width="1.5"/>
 <g id="btn-1"><rect x="132.0" y="1118.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="136.0" y="1122.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="228" y="1152" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">1</text>
+<text x="228" y="1152" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">1</text>
 <rect x="136.0" y="1222" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="188" y="1235" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">COPY</text>
 <g id="btn-2"><rect x="276.0" y="1118.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="280.0" y="1122.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="372" y="1152" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">2</text>
+<text x="372" y="1152" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">2</text>
 <rect x="280.0" y="1222" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="332" y="1235" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">EXCHANGE</text>
 <g id="btn-3"><rect x="420.0" y="1118.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="424.0" y="1122.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="516" y="1152" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">3</text>
+<text x="516" y="1152" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">3</text>
 <rect x="424.0" y="1222" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="476" y="1235" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">IMPORT</text>
 <g id="btn-4"><rect x="564.0" y="1118.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="568.0" y="1122.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="660" y="1152" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">4</text>
+<text x="660" y="1152" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">4</text>
 <rect x="568.0" y="1222" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="620" y="1235" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">AUTO TRIG LEVEL</text>
 <g id="btn-5"><rect x="132.0" y="1248.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="136.0" y="1252.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="228" y="1282" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">5</text>
+<text x="228" y="1282" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">5</text>
 <rect x="136.0" y="1352" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="188" y="1365" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">BACKUP LOAD</text>
 <g id="btn-6"><rect x="276.0" y="1248.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="280.0" y="1252.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="372" y="1282" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">6</text>
+<text x="372" y="1282" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">6</text>
 <rect x="280.0" y="1352" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="332" y="1365" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">BACKUP SAVE</text>
 <g id="btn-7"><rect x="420.0" y="1248.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="424.0" y="1252.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="516" y="1282" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">7</text>
+<text x="516" y="1282" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">7</text>
 <rect x="424.0" y="1352" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="476" y="1365" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">ILLUMINATION</text>
 <g id="btn-8"><rect x="564.0" y="1248.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="568.0" y="1252.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="660" y="1282" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">8</text>
+<text x="660" y="1282" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">8</text>
 <rect x="568.0" y="1352" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="620" y="1365" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">EFFECT LIMIT</text>
 <g id="btn-9"><rect x="132.0" y="1378.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="136.0" y="1382.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="228" y="1412" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">9</text>
+<text x="228" y="1412" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">9</text>
 <rect x="136.0" y="1482" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="188" y="1495" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">MIDI CH</text>
 <g id="btn-10"><rect x="276.0" y="1378.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="280.0" y="1382.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="372" y="1412" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">10</text>
+<text x="372" y="1412" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">10</text>
 <rect x="280.0" y="1482" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="332" y="1495" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">MIDI SYNC</text>
 <g id="btn-11"><rect x="420.0" y="1378.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="424.0" y="1382.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="516" y="1412" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">11</text>
+<text x="516" y="1412" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">11</text>
 <rect x="424.0" y="1482" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="476" y="1495" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">INPUT GAIN</text>
 <g id="btn-12"><rect x="564.0" y="1378.0" width="112" height="100" rx="11" fill="url(#padrim)"/><rect x="568.0" y="1382.0" width="104" height="92" rx="8" fill="url(#pad)" stroke="#000" stroke-width="2"/></g>
-<text x="660" y="1412" font-size="24" font-weight="bold" fill="#ff5a3c" text-anchor="end">12</text>
+<text x="660" y="1412" font-size="24" font-weight="bold" fill="#ececec" text-anchor="end">12</text>
 <rect x="568.0" y="1482" width="104" height="17" rx="2" fill="none" stroke="#8d9096" stroke-width="1.3"/>
 <text x="620" y="1495" font-size="11.5" font-weight="normal" fill="#ececec" text-anchor="middle">OUTPUT GAIN</text>
 <g id="btn-hold"><rect x="711" y="1122" width="108" height="92" rx="8" fill="url(#cap)" stroke="#0a0a0b" stroke-width="2"/><rect x="713" y="1124" width="104" height="46" rx="7" fill="#ffffff" opacity="0.10"/></g>
@@ -405,9 +405,6 @@
 <text x="150" y="1562" font-size="13" font-weight="bold" fill="#ececec" text-anchor="middle">PHONES</text>
 <text x="388" y="1550" font-size="15" font-weight="bold" fill="#ececec" text-anchor="middle" font-style="italic">SD</text>
 <text x="388" y="1564" font-size="9" font-weight="bold" fill="#ececec" text-anchor="middle">HC</text>
-<rect x="436" y="1520" width="150" height="52" rx="5" fill="#222326" stroke="#3a3b40"/>
-<text x="511" y="1540" font-size="12" font-weight="normal" fill="#ececec" text-anchor="middle">Sounds by</text>
-<text x="511" y="1563" font-size="19" font-weight="bold" fill="#ececec" text-anchor="middle">L<tspan fill="#3fbf57">oo</tspan>pmasters</text>
 <text x="660" y="1562" font-size="13" font-weight="bold" fill="#ececec" text-anchor="middle">MIC LEVEL</text>
 <text x="772" y="1562" font-size="13" font-weight="bold" fill="#ececec" text-anchor="middle">MIC IN</text>
 </g>
