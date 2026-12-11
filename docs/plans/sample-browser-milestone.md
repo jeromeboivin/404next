@@ -1,0 +1,126 @@
+# Milestone 2: the sample browser
+
+**Goal:** on the SP-404SX/A itself, choose a file in the card's library and load it onto a pad, without a
+computer, then preview files before loading them. The terms are defined in `CONTEXT.md` (sample browser, library,
+library folder, library file, page, page group, load, preview).
+
+**Inputs:** milestone 1's emulator and flash gate; the fork's C code (`firmware/`), built on EXTRAfirmware v2.30;
+Roland's 1.07 update file (local only); the owner's and reference manuals of the SP-404A (local only).
+
+## Decisions (2026-12-11)
+
+How the browser behaves, as settled with the owner:
+
+- **Opening.** SHIFT + SUB PAD opens the browser. Neither 1.07 nor EXTRAfirmware v2.30 does anything with that
+  combination (checked in the emulator: the display stays `---` and the bank LED is unchanged).
+- **The stock import's rules.** The browser works only in sample mode, with SELECT dark. It refuses a protected
+  bank with `Prt`, and the dot blinks while it writes. A pad it replaces loses its extension settings (speed,
+  mute group, pan, chop), as an import does.
+- **The library.** Folders under `/LIBRARY` at the card root, one level deep. When the card has no `/LIBRARY`, the
+  browser creates an empty one and shows `ENP`. An empty library folder also shows `ENP`.
+- **Library files.** Any WAV or AIFF file the stock import accepts. A load converts it with Roland's own import
+  conversion, so it takes about as long as the stock import (about half the file's playing time); that is
+  acceptable. A load gives the pad the stock import's default settings: library files carry no pad settings yet.
+  Other files are not listed. (First decided as "pad-format files only, copied"; changed in B1 once we found the
+  import's conversion can be called on any file.)
+- **Pages.** Folders, then a folder's files, are laid out 12 to a page, in the stock import's order. The manual
+  calls it ASCII order, but 1.07 sorts with its own table: digits, then letters (each capital just before its
+  lowercase), then punctuation.
+  The bank buttons choose one of ten pages. CTRL 1 chooses the page group (items 1–120, 121–240, and so on).
+  The display briefly shows the group's first item number, such as `121`.
+- **The display.** While browsing, it shows the page, such as `F 1` for folders or `P 3` for files. Pressing a
+  pad scrolls that folder's or file's name once across the display, letters approximated. Long file names are
+  shown as written: if Roland's card code reads only 8.3 names, our code reads the long-name entries itself.
+- **Loading.** It works like the stock import:
+  1. Press a file's pad: it is selected and REC blinks.
+  2. Press REC, then pick the destination bank and pad, which blink as in the import.
+  3. Press REC again. A pad that already has a sample makes REC blink once more, to confirm the replacement.
+
+  CANCEL steps back one level, and out of the browser from the folder list. After a load, the browser stays on
+  the folder's page.
+- **Preview** (second slice). Pressing a file's pad plays the whole file once. Pressing the same pad again,
+  another pad or CANCEL stops it. Preview must start fast, so it cannot go through a conversion.
+- **Order of work.** Loading first, preview after: a useful browser can go on the SP-404A before the riskiest
+  part. Each slice ends with a build that passes the flash gate.
+- **The converter.** SP404SXWaveConverter (a separate repository) gets an "Export to library" feature, as
+  separate work. It is optional now: WAV and AIFF files can be copied into a library folder by hand.
+
+## What we already know
+
+| Fact | Source |
+|---|---|
+| A pad's sample is `ROLAND/SP-404SX/SMPL/<bank><7-digit number>.WAV` (for example `A0000001.WAV`), with a 512-byte header holding an `RLND` chunk that includes the pad's index, and the audio from byte 512 | SP404SXWaveConverter's writer, which follows public format notes |
+| Pad settings are 32-byte big-endian records in `SMPL/PAD_INFO.BIN`, 120 of them: start and end at 8 and 12, level 16, loop 18, gate 19, reverse 20, channels 22, tempo at 24 and 28 | The same |
+| The stock import takes `/ROLAND/IMPORT`'s WAV/AIFF files in ASCII order, overwrites pads, skips protected banks, deletes what it imported, and shows `iNP`, `ENP`, `UnS` and `Prt` | Reference manual, p. 36 |
+| SHIFT is used with every pad, CANCEL, REMAIN and TAP TEMPO (stock), and with TIME/BPM, MARK and START/END/LEVEL (EXTRAfirmware) | Both manuals; EXTRAfirmware's user guide |
+| EXTRAfirmware already reads and writes its own files on the card through Roland's file code (`firmware/src/firmware/vari.c`) | The fork's code |
+| The emulator runs 1.07 and patched builds with the panel, the card and dry audio; scripted sessions can press buttons, wait for the display and check a pad's sample | Milestone 1 |
+
+## Unknowns, and where each gets resolved
+
+| Unknown | Needed by | How we find out |
+|---|---|---|
+| ~~Roland's file calls: opening a folder, listing it, reading, writing, creating a folder, and what each returns~~ | B1 | The disassembly (scratchpad only) and `vari.c`'s use of them, then calls from a test build in the emulator |
+| ~~Whether Roland's FAT code returns long file names~~ | B1 | The same; a card made in the emulator with long names |
+| ~~How the stock import writes a pad, and whether its routine can load one file onto one pad~~ | B1 | The disassembly, and comparing the card before and after an import in the emulator |
+| How to add a page to the panel's state machine (keys, LEDs, the display) the way EXTRAfirmware's menus do | B2 | The fork's chromatic and chop menus |
+| Free code and data space in the image after v2.30 | B2 | The fork's linker map and cave layout |
+| How a voice can play a file that is not on a pad, for preview | B5 | The disassembly of the voice start and the sample streaming at 0x0C08EE9C; tests in the emulator |
+
+## Steps
+
+Each step ends with something runnable and a check that proves it.
+
+**B1: Research the card and import code.** Name Roland's file calls and the import's pad-writing routine in
+1.07, with arguments and results. Record what we learn in `docs/firmware/` (our own words and addresses, no
+Roland code bytes).
+*Done when* a throwaway test build, run in the emulator, lists `/LIBRARY` and writes a test file through Roland's
+calls, and the doc says how a load must write a pad.
+*Status: done.* [`docs/firmware/card.md`](../firmware/card.md); the names are in `symbols/1.07.sym`.
+- **The probe.** Instead of a test build, a throwaway probe (scratchpad only) called Roland's functions in the
+  emulator from the 100 ms background tick, where EXTRAfirmware does its card work. It listed `/LIBRARY` and a
+  folder, checked a long-named file and created a folder. The machine ran on normally afterwards.
+- **Long names.** Folder reads return long names exactly as written, so the browser needs no long-name code.
+  Entries come unsorted, with `.` and `..`.
+- **The import.** One job converts one file onto one pad, with a rollback on failure. Only its source path and
+  the final deletion of the source tie it to `/ROLAND/IMPORT`. That's why the browser now loads any WAV or
+  AIFF (decision above).
+- **Order.** The import sorts with its own table, not ASCII.
+- **Still open** (B3): what the conversion needs besides the two file handles, and whether the browser can
+  queue Roland's job or must run its steps itself.
+
+**B2: The browser page, read-only.** SHIFT + SUB PAD opens a page that lists `/LIBRARY`'s folders and a folder's
+files on the pads, with pages, page groups, scrolling names and CANCEL. It creates `/LIBRARY` when it is missing.
+*Done when* scripted sessions in `tests/scripts/` pass for: opening and leaving, `ENP` and the created folder,
+pages, a page group past 120 items, long names, and every stock script still passes.
+
+**B3: Loading.** The full load flow, with the stock import's rules.
+*Done when* scripted sessions show: a load onto an empty pad that then plays the file's audio; a replacement after
+the extra confirmation; `Prt` on a protected bank; the extension settings reset on a replaced pad; and pattern
+mode refusing to open the browser. A power cycle keeps every loaded pad.
+
+**B4: First release.** The flash gate on the build; the owner's guide in `firmware/docs/`; the changelog.
+*Done when* the gate passes and the owner has loaded a file on the SP-404A.
+
+**B5: Preview.** Playing a library file from the browser, as decided above.
+*Done when* scripted sessions hear the file's audio from a preview (`expect_plays`), stop it each of the three
+ways, and the gate passes. Then a second release, as in B4.
+
+## Exit criteria
+
+- [ ] A file in `/LIBRARY/<folder>/` can be loaded onto any pad from the panel alone, in the emulator and on the
+  SP-404A.
+- [ ] Preview plays a library file without changing any pad.
+- [ ] Every browser behaviour above has a scripted session, and the flash gate runs them all.
+- [ ] The owner's guide describes the browser.
+
+## Risks
+
+- **Preview may need deep changes.** The voice engine may only stream from pads. Then preview needs a hidden pad
+  or a new streaming path. This is why it comes last.
+- **Code space.** v2.30 already fills caves in the image. If the browser does not fit, we need a new place for
+  code, which is a bigger change to the patcher.
+- **Card writes are not atomic.** A power cut during a load can leave the pad half-written, as with the stock
+  import. We match the stock behaviour (the blinking dot) and do not try to do better in this milestone.
+- **Roland's licence.** As in milestone 1: never commit Roland's code or anything derived from it. Research
+  notes give addresses and behaviour in our own words.

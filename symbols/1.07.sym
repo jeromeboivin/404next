@@ -52,6 +52,11 @@
 0C0F4004 memcpy
 0C0F48AC divide
 0C0EFE60 read_be16
+0C0F2F3C strcpy
+0C0F2FB8 sprintf
+0C0F3F90 memset
+0C0EFF70 malloc
+0C0F0010 free
 
 # NOR flash (CS0, 0x20000000)
 0C0D1DBC flash_reset
@@ -91,7 +96,16 @@
 0C0D2B30 file_write
 0C0D2B8C file_close
 0C0D2C50 file_delete
+0C0D28A8 dir_create              # (path); 0 = done (see docs/firmware/card.md)
+0C0D2BD0 file_exists             # (path); nonzero if it is there
+0C0D2CEC file_rename             # (old, new)
 0C0EF484 card_ready
+0C0878B8 list_files              # (dir, out, pattern, max): 255-byte names of the files matching *.EXT
+0C0880FE import_file             # the import's job for one file: name in param 46, pad in param 61
+0C0870DC import_convert          # (context, source fd, destination fd): WAV/AIFF to a pad file
+0C0953B8 pad_file_base           # (buffer, pad): /ROLAND/SP-404SX/SMPL/<bank>00000<nn>
+0C0953FC pad_file_path           # (buffer, pad): the base plus .WAV or .AIF
+0C0954A0 pad_delete_files        # (pad): deletes the pad's .AIF and .WAV
 
 # Parameters and pads
 0C082B34 param_get               # (id, pad)

@@ -85,18 +85,18 @@ One of the 120 sample slots, named by bank and number (A1 to J12).
 _Avoid_: slot, key
 
 **Empty pad**:
-A pad with no sample; the only kind of pad a load may target.
+A pad with no sample. A load goes to an empty pad at once; any other pad needs a confirmation first.
 
 **Pad settings**:
 The values Roland keeps for each pad besides the audio: start/end, volume, loop, gate, reverse, tempo.
 _Avoid_: metadata, pad info
 
 **Library file**:
-An audio file in a library folder, already in Roland's pad format, together with the pad settings it will carry when loaded.
+A WAV or AIFF file in a library folder, in any format the stock import accepts. A load converts it onto the pad with Roland's own import conversion, so it takes about as long as the stock import (about half the file's playing time). It carries no pad settings yet: a load gives the pad the stock import's defaults. Other files are not library files and the browser does not list them.
 _Avoid_: library sample, raw file
 
 **Library**:
-The user's own folders of audio files on the SD card, kept outside Roland's folders and never altered by loading.
+The user's own folders of audio files on the SD card, under `/LIBRARY` at the card root, outside Roland's folders and never altered by loading. The sample browser creates an empty `/LIBRARY` when the card has none.
 _Avoid_: import folder, sample pool
 
 **Library folder**:
@@ -104,19 +104,23 @@ One folder of the library; folders do not nest.
 _Avoid_: category, directory, kit
 
 **Sample browser**:
-The on-device feature for choosing a file in the library and loading it onto a pad, without a computer.
+The on-device feature for choosing a file in the library and loading it onto a pad, without a computer. SHIFT + SUB PAD opens it; it follows the stock import's rules (sample mode only, protected banks refused, the dot blinks while writing, a replaced pad loses its extension settings).
 _Avoid_: file browser, importer
 
 **Load**:
-Copying one library file onto one pad, replacing the pad's sample; the library file stays where it is.
+Copying one library file onto one pad; the library file stays where it is. On a pad that has a sample, the load replaces it, after a confirmation.
 _Avoid_: import, assign
 
 **Page**:
-Twelve consecutive items (library folders or files) laid out on the 12 pads while browsing, chosen with a bank button.
+Twelve consecutive items (library folders or files) laid out on the 12 pads while browsing, chosen with a bank button. Items are in the order the stock import uses: digits, then letters (each capital just before its lowercase), then punctuation.
 _Avoid_: screen, view
 
+**Page group**:
+Ten consecutive pages (120 items), one per bank button. CTRL 1 chooses the page group, so a folder of any length can be browsed.
+_Avoid_: bank, section
+
 **Preview**:
-Playing a library file from the sample browser before it is loaded, without changing any pad.
+Playing a library file from the sample browser before it is loaded, without changing any pad. It plays the whole file once; pressing the pad again, another pad or CANCEL stops it.
 _Avoid_: audition, prelisten
 
 **Stock import**:
