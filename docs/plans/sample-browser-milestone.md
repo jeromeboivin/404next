@@ -201,7 +201,8 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
 - **Docs:** the sample browser in `firmware/docs/USER_GUIDE.md`, `INSTALL.md` (step 4, the browser's file),
   `TROUBLESHOOTING.md`, `STATUS.md`, the web page, both READMEs and `firmware/CHANGELOG.md` (v3.00). Output
   SHA-256 `49642c1c…`, `BROWSER.BIN` `e2db8683…`.
-- **Left for the owner:** load a file on the SP-404A; turn Pages on; then tag v3.00 and make the GitHub release
+- **Left for the owner:** load a file on the SP-404A, following [the hardware test](hardware-test-3.00.md); turn
+  Pages on; then tag v3.00 and make the GitHub release
   with `BROWSER.BIN`.
 
 **B5: Preview.** Playing a library file from the browser, as decided above.

@@ -16,7 +16,8 @@ unsupported file (`UnS`), pattern mode refusing it, preview (a file played exact
 its pad, by another file's pad, by CANCEL and by a load; WAV and AIFF, 8 to 24 bits, mono and stereo, 22.05 and
 48 kHz), and the version screen `3.00`.
 
-To confirm on the SP-404SX/A:
+To confirm on the SP-404SX/A (the step-by-step test, with a test library to copy to the card:
+[`docs/plans/hardware-test-3.00.md`](../../docs/plans/hardware-test-3.00.md)):
 - loading a file onto an empty pad, and replacing a pad's sample;
 - the dot blinking while a file loads (the emulator shows no dot for Roland's import either);
 - a large file (tens of seconds) and a long list (more than 120 files);

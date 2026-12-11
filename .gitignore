@@ -6,3 +6,6 @@
 # Vendor manuals (Renesas): local reference only, never committed
 /reference/
 __pycache__/
+
+# Local output: patched files, test cards
+/out/
