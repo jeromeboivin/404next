@@ -1187,3 +1187,4 @@ MUTE(tick) int mute_tick(int ret, int ms) {
 }
 
 #include "chop.c"
+#include "ext.c"

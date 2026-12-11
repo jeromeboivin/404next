@@ -1,0 +1,30 @@
+name = "without /SP404PLUS/BROWSER.BIN, FUNC + SUB PAD leaves the Play page as it is"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_display = "---"
+
+# The pads still play as before.
+[[step]]
+tap = "1"
+
+[[step]]
+expect_display = "---"

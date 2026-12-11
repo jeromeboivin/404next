@@ -139,9 +139,9 @@ tick_stub:
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
 #if CHOP_FULL
-.Lc_tick:       .long chop_tick     /* around mute_tick, chr_tick, vari_tick */
+.Lc_tick:       .long ext_tick       /* chop_tick (around mute_tick, chr_tick, vari_tick), then the loader */
 #else
-.Lc_tick:       .long mute_tick     /* then chr_tick, vari_tick */
+.Lc_tick:       .long ext_tick       /* mute_tick (then chr_tick, vari_tick), then the loader */
 #endif
         .global load_stub, tick_stub, persist_lits_end
 persist_lits_end:
@@ -240,7 +240,7 @@ pref_stub:                       /* play page refresh: Roland's refresh, then C.
         nop
         .balign 4
 chr_lits2:
-.Lc_pev:        .long mute_page_event   /* then chr_page_event */
+.Lc_pev:        .long ext_pev                   /* the loader, then mute_page_event, chr_page_event */
 .Lpev_orig:     .long 0x0C0C5384
 .Lc_note:       .long chr_note
 .Lnote_orig:    .long 0x0C089330
@@ -251,7 +251,7 @@ chr_lits2:
 .Lhold_orig:    .long 0x0C082B34
 .Lc_pen:        .long chr_page_enter
 .Lpen_orig:     .long 0x0C0C5250
-.Lc_pref:       .long mute_page_refresh /* chr_page_refresh, then the mute menu */
+.Lc_pref:       .long ext_pref                   /* the extension while open, else mute_page_refresh (chr_page_refresh, the menu) */
 .Lpref_orig:    .long 0x0C0C53F4
 #if CHOP_FULL
 .Lc_xop:        .long chop_xop      /* not with a chopped bank's slices; then vari_xop */

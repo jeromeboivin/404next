@@ -252,6 +252,9 @@ PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C,
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
+# SP-404SX Plus: the extension loaded from the card (ext.c, ext.h, browser/) runs in EXTRAM_LEN more bytes taken
+# from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
+EXTRAM, EXTRAM_LEN = CHOPRAM + CHOPRAM_LEN, 0x4000
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 
@@ -294,6 +297,45 @@ def compile_all():
     extra = {n: rd(n + '.bin') for n, *_ in EXTRA}
     extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
+
+def build_browser():
+    """The sample browser, loaded from the card (browser/): linked for EXTRAM, header filled in. Returns the file."""
+    d = os.path.join(SRC, 'browser')
+    r = lambda cmd: subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True).stdout
+    r(['sh4-linux-gnu-gcc', *CF, '-c', 'browser.c', '-o', 'browser.o'])
+    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'browser.ld',
+       '-Map', 'browser.map', '-o', 'browser.elf', 'browser.o'])
+    assert not r(['sh4-linux-gnu-nm', '-u', 'browser.elf']).strip(), 'browser: undefined symbols'
+    syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', 'browser.elf']).splitlines()}
+    assert syms['ext_header'] == EXTRAM, 'browser: the header must come first'
+    r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', 'browser.elf', 'BROWSER.BIN'])
+    f = bytearray(open(os.path.join(d, 'BROWSER.BIN'), 'rb').read())
+    f += bytes(-len(f) % 4)
+    assert len(f) <= EXTRAM_LEN, f'browser: {len(f)} B, more than {EXTRAM_LEN}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, 'browser: magic'
+    f[4:8] = struct.pack('>I', len(f))
+    f[8:12] = bytes(4)
+    f[8:12] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
+    # every instruction on the SH-2A allow-list (literal pools and the header skipped)
+    dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', 'browser.elf'])
+    pools = set(range(EXTRAM, EXTRAM + 28))
+    for line in dis.splitlines():
+        p = line.split('\t')
+        if len(p) >= 4 and p[2].split() and p[2].split()[0] in ('mov.l', 'mov.w'):
+            try: t = int(p[3].split(',')[0].split()[0], 16)
+            except ValueError: continue
+            pools.update(range(t, t + (4 if p[2].split()[0] == 'mov.l' else 2), 2))
+    data_lo = min((v for k, v in syms.items() if k.startswith('t_')), default=EXTRAM + len(f))
+    bad = []
+    for line in dis.splitlines():
+        p = line.split('\t')
+        if len(p) < 3 or not p[0].strip().endswith(':') or not p[2].strip(): continue
+        a = int(p[0].strip()[:-1], 16)
+        m = p[2].split()[0]
+        if a in pools or a >= data_lo or m.startswith('.'): continue
+        if m in DENY or m not in ALLOW: bad.append((hex(a), m))
+    assert not bad, f'browser: instructions not on the SH-2A list: {bad}'
+    return bytes(f)
 
 def check_instructions(dis, syms, cave_len):
     """Decoded instructions in code ranges must be on the SH-2A allow-list.
@@ -401,7 +443,7 @@ def build(official):
     cave, dump, persist, wsp, helper, dev, extra, syms, dis = compile_all()
     bad, seen = check_instructions(dis, syms, len(cave))
     assert not bad, f'non-SH-2A or unexpected instructions: {bad}'
-    assert syms['_start'] == CAVE and CAVE + len(cave) <= min(syms['vari_vs'], syms['vari_snap']) and syms['vari_tab'] + 244 <= CAVE_END
+    assert syms['_start'] == CAVE and CAVE + len(cave) <= CAVE_END
     assert DUMP + len(dump) <= DUMP_END and OSFN + len(persist) <= OSFN_END
     assert WSPFN + len(wsp) <= WSPFN_END and HELPER_CODE + len(helper) <= HELPER_END
     assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
@@ -604,8 +646,11 @@ def build(official):
         [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
         [t for _, t in HEAP_LOADS], 'heap bounds'
     assert syms['chop_tab'] == CHOPRAM and syms['chop_tab'] + syms['size']['chop_tab'] <= syms['pan_gl'] and \
-        syms['pan_gl'] + syms['size']['pan_gl'] <= CHOPRAM + CHOPRAM_LEN, 'chop slots, then pan glide state, in CHOPRAM'
-    put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)
+        syms['pan_gl'] + syms['size']['pan_gl'] <= syms['vbss_start'] <= syms['vari_vs'] and \
+        syms['vari_tab'] + 244 <= syms['vbss_end'] <= CHOPRAM + CHOPRAM_LEN, 'chop slots, pan glide state, then the fork RAM, in CHOPRAM'
+    hdr = open(os.path.join(SRC, 'ext.h')).read()
+    assert f'#define EXT_BASE    {EXTRAM:#010X}u'.replace('0X', '0x') in hdr and f'#define EXT_MAX     {EXTRAM_LEN:#x}u' in hdr, 'ext.h'
+    put32(new, HEAP_LO, CHOPRAM, EXTRAM + EXTRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
     new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
@@ -707,7 +752,7 @@ def build(official):
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
-                ram=(syms['vari_vs'], syms['vari_tab'] + 244), persist=len(persist), wsp=len(wsp), helper=len(helper),
+                ram=(syms['vbss_start'], syms['vbss_end']), persist=len(persist), wsp=len(wsp), helper=len(helper),
                 vt=(len(vt), vtd - VT, len(vtdata), VT_END - vtd),
                 load_stub=load_stub, tick_stub=tick_stub)
     return out, info
@@ -720,7 +765,11 @@ if __name__ == '__main__':
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
     print(f'wrote {a.o} ({len(out)} bytes, MD5 {hashlib.md5(out).hexdigest()})')
-    print(f"free area: {info['cave']} B code/data + RAM {info['ram'][0]:#x}..{info['ram'][1]:#x}; "
+    browser = build_browser()
+    bp = os.path.join(os.path.dirname(a.o), 'BROWSER.BIN')
+    open(bp, 'wb').write(browser)
+    print(f'wrote {bp} ({len(browser)} of {EXTRAM_LEN} B); copy it to the card as /SP404PLUS/BROWSER.BIN')
+    print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; fork RAM {info['ram'][0]:#x}..{info['ram'][1]:#x}; "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")
     print(f"program bytes changed: {info['diff']}; Roland tokens rewritten: {info['rewritten']}")
     print('stubs:', {k: hex(v) for k, v in info['stubs'].items()}, 'load', hex(info['load_stub']), 'tick', hex(info['tick_stub']))

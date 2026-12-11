@@ -48,6 +48,7 @@ cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin
 cargo run --release -p sp404-emu -- play official/sp404sx_sys_v107/sp404sx_up.bin            # the SP-404A to play with, with sound
 cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
 cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 17 s)
+cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts   # a fork build from build.py, with its own sessions
 cargo run --release -p sp404-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
 sh scripts/flash-gate.sh                                                                      # the gate on 1.07 and on the fork's build
 ```

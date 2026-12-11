@@ -58,6 +58,9 @@ pub struct Script {
     sounds: BTreeMap<String, Sound>,
     /// Files put on the card before power-on: path, sound.
     files: Vec<(String, String)>,
+    /// The build's own files put on the card before power-on: path, the file's name next to the
+    /// update file, and its bytes once [`Script::load_build_files`] found them.
+    build_files: Vec<(String, String, Option<Vec<u8>>)>,
     steps: Vec<Step>,
 }
 
@@ -193,6 +196,8 @@ struct RawScript {
     sounds: BTreeMap<String, RawSound>,
     #[serde(default)]
     files: BTreeMap<String, String>,
+    #[serde(default)]
+    build_files: BTreeMap<String, String>,
     step: Vec<Spanned<RawStep>>,
 }
 
@@ -532,6 +537,15 @@ impl Script {
             }
             files.push((path, sound));
         }
+        let mut build_files = Vec::new();
+        for (path, name) in raw.build_files {
+            if card.is_none() {
+                return Err(format!(
+                    "{file}: build_files: there is no card to put {path} on"
+                ));
+            }
+            build_files.push((path, name, None));
+        }
         let mut steps = Vec::new();
         for s in raw.step {
             let line = line_at(s.span().start);
@@ -548,8 +562,17 @@ impl Script {
             held,
             sounds,
             files,
+            build_files,
             steps,
         })
+    }
+
+    /// Reads the build's files the script puts on the card: `read` gets a name from
+    /// `build_files` and gives the file of that name next to the update file, if there is one.
+    pub fn load_build_files(&mut self, read: impl Fn(&str) -> Option<Vec<u8>>) {
+        for (_, name, bytes) in &mut self.build_files {
+            *bytes = read(name);
+        }
     }
 }
 
@@ -614,6 +637,16 @@ impl<'a> Runner<'a> {
                 for (path, sound) in &script.files {
                     card.write_file(path, &script.sounds[sound].wav())
                         .map_err(|e| format!("{}: files: {path}: {e}", script.file))?;
+                }
+                for (path, name, bytes) in &script.build_files {
+                    let bytes = bytes.as_ref().ok_or_else(|| {
+                        format!(
+                            "{}: build_files: the build has no {name} next to its update file",
+                            script.file
+                        )
+                    })?;
+                    card.write_file(path, bytes)
+                        .map_err(|e| format!("{}: build_files: {path}: {e}", script.file))?;
                 }
                 Some(card)
             }
@@ -945,6 +978,22 @@ holds = "noise"
         assert!(error(&format!("{head}expect_sample = \"K1\"\nholds = \"x\"\n")).contains("A–J"));
         assert!(error("name = \"x\"\ncard = \"sd\"\n[[step]]\nwait = \"1s\"\n").contains("none"));
         assert!(error("name = \"x\"\n").contains("missing field `step`"));
+        assert!(
+            error("name = \"x\"\ncard = \"none\"\n[build_files]\n\"/A.BIN\" = \"A.BIN\"\n[[step]]\nwait = \"1s\"\n")
+                .contains("build_files: there is no card to put /A.BIN on")
+        );
+    }
+
+    #[test]
+    fn build_files_are_read_by_name() {
+        let text = "name = \"x\"\n[build_files]\n\"/SP404PLUS/A.BIN\" = \"A.BIN\"\n[[step]]\nwait = \"1s\"\n";
+        let mut s = Script::parse("t.toml", text).unwrap();
+        assert_eq!(
+            s.build_files,
+            [("/SP404PLUS/A.BIN".into(), "A.BIN".into(), None)]
+        );
+        s.load_build_files(|name| (name == "A.BIN").then(|| vec![1, 2]));
+        assert_eq!(s.build_files[0].2, Some(vec![1, 2]));
     }
 
     #[test]

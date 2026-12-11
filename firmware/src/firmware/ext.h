@@ -1,0 +1,32 @@
+/* SP-404SX Plus: the interface between the loader (ext.c, in the update file) and an extension loaded from the
+   card (the sample browser, browser/browser.c). See docs/adr/0004-load-the-sample-browser-from-the-card.md.
+
+   The extension file is linked for EXT_BASE, RAM taken from the bottom of Roland's heap (link.ld region extram).
+   It starts with struct ext_hdr. The loader reads the whole file to EXT_BASE, checks the header, writes the
+   operand cache back over it (that RAM never held code, so the instruction cache has nothing stale), then calls
+   the entry points:
+   - open(): from the 100 ms tick (card access allowed, lock 14 not held); it always opens, and shows its own
+     errors.
+   - event(page, e): from the Play page event handler, for every event while open; < 0 = closed (the extension
+     has put the Play page back itself).
+   - refresh(page): the Play page refresh while open, in place of Roland's and the fork's (returns what they do).
+   - tick(ms): from the 100 ms tick while open (card access allowed, lock 14 not held). */
+#ifndef EXT_H
+#define EXT_H
+
+#define EXT_VERSION 1u               /* bumped whenever this interface changes: a mismatched file is refused */
+#define EXT_MAGIC   (0x53505800u | EXT_VERSION)   /* "SPX" and the version: one word for the loader to check */
+#define EXT_BASE    0x0CE34C54u      /* = CHOPRAM + CHOPRAM_LEN in src/tools/build.py */
+#define EXT_MAX     0x4000u          /* EXTRAM_LEN in src/tools/build.py */
+
+struct event;
+struct ext_hdr {
+    unsigned magic, size, sum;            /* size: the file's; sum: 32-bit sum of its words with this field as 0
+                                             (for tools: the loader checks the magic and the size) */
+    void (*open)(void);
+    int  (*event)(void *page, struct event *e);
+    int  (*refresh)(void *page);
+    void (*tick)(int ms);
+};
+
+#endif

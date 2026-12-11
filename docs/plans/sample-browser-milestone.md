@@ -11,7 +11,7 @@ Roland's 1.07 update file (local only); the owner's and reference manuals of the
 
 How the browser behaves, as settled with the owner:
 
-- **Opening.** SHIFT + SUB PAD opens the browser. Neither 1.07 nor EXTRAfirmware v2.30 does anything with that
+- **Opening.** FUNC + SUB PAD opens the browser. Neither 1.07 nor EXTRAfirmware v2.30 does anything with that
   combination (checked in the emulator: the display stays `---` and the bank LED is unchanged).
 - **The stock import's rules.** The browser works only in sample mode, with SELECT dark. It refuses a protected
   bank with `Prt`, and the dot blinks while it writes. A pad it replaces loses its extension settings (speed,
@@ -52,7 +52,7 @@ How the browser behaves, as settled with the owner:
 | A pad's sample is `ROLAND/SP-404SX/SMPL/<bank><7-digit number>.WAV` (for example `A0000001.WAV`), with a 512-byte header holding an `RLND` chunk that includes the pad's index, and the audio from byte 512 | SP404SXWaveConverter's writer, which follows public format notes |
 | Pad settings are 32-byte big-endian records in `SMPL/PAD_INFO.BIN`, 120 of them: start and end at 8 and 12, level 16, loop 18, gate 19, reverse 20, channels 22, tempo at 24 and 28 | The same |
 | The stock import takes `/ROLAND/IMPORT`'s WAV/AIFF files in ASCII order, overwrites pads, skips protected banks, deletes what it imported, and shows `iNP`, `ENP`, `UnS` and `Prt` | Reference manual, p. 36 |
-| SHIFT is used with every pad, CANCEL, REMAIN and TAP TEMPO (stock), and with TIME/BPM, MARK and START/END/LEVEL (EXTRAfirmware) | Both manuals; EXTRAfirmware's user guide |
+| FUNC is used with every pad, CANCEL, REMAIN and TAP TEMPO (stock), and with TIME/BPM, MARK and START/END/LEVEL (EXTRAfirmware) | Both manuals; EXTRAfirmware's user guide |
 | EXTRAfirmware already reads and writes its own files on the card through Roland's file code (`firmware/src/firmware/vari.c`) | The fork's code |
 | The emulator runs 1.07 and patched builds with the panel, the card and dry audio; scripted sessions can press buttons, wait for the display and check a pad's sample | Milestone 1 |
 
@@ -89,9 +89,44 @@ calls, and the doc says how a load must write a pad.
 - **Still open** (B3): what the conversion needs besides the two file handles, and whether the browser can
   queue Roland's job or must run its steps itself.
 
-**B2: The browser page, read-only.** SHIFT + SUB PAD opens a page that lists `/LIBRARY`'s folders and a folder's
+**B2 design (2026-12-11).** [ADR 0004](../adr/0004-load-the-sample-browser-from-the-card.md): the code lives in a
+file on the card, `/SP404PLUS/BROWSER.BIN`, loaded on first use. `firmware/src/firmware/ext.h` is the interface.
+- **The loader** (`ext.c`, in the update file, in the free area above the vector table). It sits in front of three
+  existing hooks by retargeting their stubs' literals:
+  - the Play page event: while the browser is open, every event goes to the browser; FUNC + SUB PAD asks for it
+    (SUB PAD's event id is 0, pads are 1 to 12; FUNC is button 20, held); anything else goes on to
+    EXTRAfirmware's chain as before;
+  - the Play page refresh: while open, the browser's refresh replaces Roland's and EXTRAfirmware's, so the browser
+    owns the display;
+  - the 100 ms background tick: card work happens here, under lock 14, never in the button handler. The loader
+    reads the file into reserved RAM, checks its magic (which carries the interface version) and its size, writes
+    the operand cache back over it, then opens the browser. A missing or bad file does nothing: there was no room
+    left for a message.
+- **Room for the loader.** The free area had no room for it. EXTRAfirmware's own variables (`.vbss`, 444 bytes)
+  moved out of it into the 4 KB EXTRAfirmware already takes from the heap, after the pan glide state. That RAM
+  is not cleared at power-on, as the free area was, so the loader's first tick clears it. Nothing reads it
+  earlier: it is the resampler's state and the speed table, used once pads play, and the table is loaded by a tick.
+- **Reserved RAM.** 16 KB more from the bottom of Roland's heap, after EXTRAfirmware's 4 KB (Roland's heap is
+  about 1.4 MB, and 1,434 KB of it is free after boot in the emulator). While open, the browser borrows its name
+  buffer from Roland's `malloc`, as the stock import does, and frees it when it closes.
+- **The browser file.** Our code only, linked for the reserved RAM (`browser/browser.ld`). It starts with a
+  header: magic, size, checksum (for tools; the loader has no room to check it), and entry points (open, event,
+  refresh, tick). Open always opens: the browser shows its own errors. It calls Roland's functions by address,
+  as the fork's code does.
+- **Building and installing.** `build.py` also writes `BROWSER.BIN` next to the update file, and checks its
+  instructions against the SH-2A list. The patcher gets the browser file in B4, with the release.
+- **Testing.** Scripts that need the fork live in `firmware/tests/scripts/` (the gate also runs `tests/scripts/`
+  on Roland's 1.07, which has no browser). A script's `[build_files]` puts a file from next to the update file on
+  the card. The gate takes `--scripts` more than once:
+  `sp404-emu gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts`.
+- **First increment.** *Status: done.* FUNC + SUB PAD loads the file and shows `F 1`; CANCEL closes it; a second
+  press opens it again without reading the card; without the file, the Play page stays as it is and the pads
+  play. Both builds (A and B) and Roland's 1.07 pass the gate. Not yet tried on the SP-404A. (`F 1` rather than
+  `LIb`: 1.07 draws a capital I as one segment, which the emulator can't read back as a letter.)
+
+**B2: The browser page, read-only.** FUNC + SUB PAD opens a page that lists `/LIBRARY`'s folders and a folder's
 files on the pads, with pages, page groups, scrolling names and CANCEL. It creates `/LIBRARY` when it is missing.
-*Done when* scripted sessions in `tests/scripts/` pass for: opening and leaving, `ENP` and the created folder,
+*Done when* scripted sessions in `firmware/tests/scripts/` pass for: opening and leaving, `ENP` and the created folder,
 pages, a page group past 120 items, long names, and every stock script still passes.
 
 **B3: Loading.** The full load flow, with the stock import's rules.

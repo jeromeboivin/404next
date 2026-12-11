@@ -104,7 +104,7 @@ One folder of the library; folders do not nest.
 _Avoid_: category, directory, kit
 
 **Sample browser**:
-The on-device feature for choosing a file in the library and loading it onto a pad, without a computer. SHIFT + SUB PAD opens it; it follows the stock import's rules (sample mode only, protected banks refused, the dot blinks while writing, a replaced pad loses its extension settings).
+The on-device feature for choosing a file in the library and loading it onto a pad, without a computer. FUNC + SUB PAD opens it; it follows the stock import's rules (sample mode only, protected banks refused, the dot blinks while writing, a replaced pad loses its extension settings).
 _Avoid_: file browser, importer
 
 **Load**:

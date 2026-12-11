@@ -9,6 +9,10 @@ src/firmware/ratio.c
 src/firmware/*.o
 src/firmware/*.elf
 src/firmware/*.map
+src/firmware/browser/*.o
+src/firmware/browser/*.elf
+src/firmware/browser/*.map
+src/firmware/browser/BROWSER.BIN
 __pycache__/
 *.pyc
 .DS_Store

@@ -38,6 +38,9 @@ amplitude = 2000   # peak (default 2000: twelve at once stay clear of clipping)
 [files]            # put on the card before power-on, as WAV files
 "/ROLAND/IMPORT/TONE.WAV" = "tone"
 
+[build_files]      # the build's own files, put on the card before power-on: the file of that name
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"   # next to the update file (a script fails without it)
+
 [[step]]
 until_display = "---"
 within = "4s"

@@ -52,7 +52,8 @@ const USAGE: &str = "usage:
       power-cycles into the flashed firmware; runs every scripted session meanwhile. Prints pass
       or FAIL for each check, with the reason. Exit status 0 only if every check passes.
       --stock <file>     Roland's 1.07 file (default: official/sp404sx_sys_v107/sp404sx_up.bin)
-      --scripts <dir>    the sessions to run: every .toml file in it (default: tests/scripts)
+      --scripts <dir>    the sessions to run: every .toml file in it (default: tests/scripts);
+                         give it again for more folders, as firmware/tests/scripts for the fork
   sp404-emu script <update-file> <script.toml>...
       Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
       pass or FAIL for each, with the reason. Exit status 0 only if all pass.
@@ -390,6 +391,18 @@ fn scripts(paths: &[String]) -> Result<Vec<Script>> {
         .collect()
 }
 
+/// `scripts` with the build's own files they put on the card (`build_files`), read from the
+/// folder of the update file at `build`.
+fn with_build_files(build: &str, mut scripts: Vec<Script>) -> Vec<Script> {
+    let dir = std::path::Path::new(build)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
+    for s in &mut scripts {
+        s.load_build_files(|name| std::fs::read(dir.join(name)).ok());
+    }
+    scripts
+}
+
 /// The .toml files in `dir`, by name.
 fn scripts_in(dir: &str) -> Result<Vec<String>> {
     let entries = std::fs::read_dir(dir)
@@ -406,17 +419,28 @@ fn scripts_in(dir: &str) -> Result<Vec<String>> {
 }
 
 fn gate(path: &str, opts: &[&str]) -> Result<()> {
-    let (mut stock, mut dir) = ("official/sp404sx_sys_v107/sp404sx_up.bin", "tests/scripts");
+    let mut stock = "official/sp404sx_sys_v107/sp404sx_up.bin";
+    let mut dirs = Vec::new();
     let mut rest = opts;
     loop {
         match rest {
             [] => break,
             ["--stock", file, more @ ..] => (stock, rest) = (file, more),
-            ["--scripts", d, more @ ..] => (dir, rest) = (d, more),
+            ["--scripts", d, more @ ..] => {
+                dirs.push(*d);
+                rest = more;
+            }
             _ => return Err(format!("bad gate options\n\n{USAGE}").into()),
         }
     }
-    let scripts = scripts(&scripts_in(dir)?)?;
+    if dirs.is_empty() {
+        dirs.push("tests/scripts");
+    }
+    let mut paths = Vec::new();
+    for d in dirs {
+        paths.extend(scripts_in(d)?);
+    }
+    let scripts = with_build_files(path, scripts(&paths)?);
     let started = std::time::Instant::now();
     let report = sp404_machine::gate::run(&read(path)?, &read(stock)?, &scripts);
     print!("{report}");
@@ -430,7 +454,7 @@ fn gate(path: &str, opts: &[&str]) -> Result<()> {
 
 fn script(path: &str, files: &[&str]) -> Result<()> {
     let files: Vec<String> = files.iter().map(ToString::to_string).collect();
-    let scripts = scripts(&files)?;
+    let scripts = with_build_files(path, scripts(&files)?);
     let started = std::time::Instant::now();
     let results = sp404_machine::script::run_all(&read(path)?, &scripts);
     let mut failed = 0;
