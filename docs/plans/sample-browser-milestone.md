@@ -127,7 +127,7 @@ file on the card, `/404NEXT/BROWSER.BIN`, loaded on first use. `firmware/src/fir
   `four0four-next-emu gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts`.
 - **First increment.** *Status: done.* FUNC + SUB PAD loads the file and shows `F 1`; CANCEL closes it; a second
   press opens it again without reading the card; without the file, the Play page stays as it is and the pads
-  play. Both builds (A and B) and Roland's 1.07 pass the gate. Not yet tried on the SP-404A. (`F 1` rather than
+  play. Both builds (A and B) and Roland's 1.07 pass the gate. Works on the SP-404A (the 3.00 hardware test). (`F 1` rather than
   `LIb`: 1.07 draws a capital I as one segment, which the emulator can't read back as a letter.)
 
 **B2: The browser page, read-only.** FUNC + SUB PAD opens a page that lists `/LIBRARY`'s folders and a folder's
@@ -137,8 +137,8 @@ pages, a page group past 120 items, long names, and every stock script still pas
 *Status: done.* `firmware/src/firmware/browser/browser.c` (3 KB of the 16 KB). Sessions in
 `firmware/tests/scripts/`: `browser-creates-the-library`, `browser-lists-the-library` (order, hidden and other
 files, long names, an empty folder), `browser-pages-and-groups` (130 files), `browser-pads-dont-play`, and
-`browser-without-its-file`. The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried on
-the SP-404A.
+`browser-without-its-file`. The gate passes on builds A and B with them, and on Roland's 1.07. Works on
+the SP-404A (the 3.00 hardware test).
 - **Lists.** The tick reads the folder through Roland's file calls under lock 14, keeps folders (or `.wav`,
   `.aif` and `.aiff` files, any case), and sorts them with the stock import's order (1.07's table at
   0x0C1312E8: space, digits, `A a B b … Z z`, then punctuation in ASCII order). Names go in one block from
@@ -163,7 +163,7 @@ mode refusing to open the browser. A power cycle keeps every loaded pad.
 `browser-loads-onto-an-empty-pad` (the pad plays the file, also after a power cycle; the library keeps the file),
 `browser-replaces-a-pad` (`rEP`, CANCEL back, then the replacement; pan and speed back to their defaults),
 `browser-protected-bank`, `browser-not-in-pattern-mode` and `browser-unsupported-file` (`UnS`, the pad stays
-empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried on the SP-404A.
+empty). The gate passes on builds A and B with them, and on Roland's 1.07. Works on the SP-404A (the 3.00 hardware test).
 - **The load is Roland's own import job.** The browser queues it to the file task as the import page does
   (parameter 46: the name, 61: the pad 0..119; message 34 for a WAV, 35 for an AIFF), so the conversion, the pad's
   settings, the rollback and EXTRAfirmware's own resets are the stock import's. For the length of one load it
@@ -188,7 +188,8 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
 
 **B4: First release.** The flash gate on the build; the owner's guide in `firmware/docs/`; the changelog.
 *Done when* the gate passes and the owner has loaded a file on the SP-404A.
-*Status: ready for the owner's test.* The gate passes; the owner has not yet loaded a file on the SP-404A.
+*Status: done.* The gate passes, and the owner ran [the hardware test](hardware-test-3.00.md) on the SP-404A
+(2026-12-11): everything worked.
 - **Our own name** (decided with the owner, [ADR 0005](../adr/0005-release-under-our-own-name.md)): the project
   and firmware are **404Next**, v3.00; the repository becomes `404next`, the crates `four0four-next-*`, the card
   folder `/404NEXT`. Roland's names stay only to say which machines it runs on, and where the firmware needs them.
@@ -201,17 +202,16 @@ empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not y
 - **Docs:** the sample browser in `firmware/docs/USER_GUIDE.md`, `INSTALL.md` (step 4, the browser's file),
   `TROUBLESHOOTING.md`, `STATUS.md`, the web page, both READMEs and `firmware/CHANGELOG.md` (v3.00). Output
   SHA-256 `49642c1c…`, `BROWSER.BIN` `e2db8683…`.
-- **Left for the owner:** load a file on the SP-404A, following [the hardware test](hardware-test-3.00.md); turn
-  Pages on; then tag v3.00 and make the GitHub release
-  with `BROWSER.BIN`.
+- **Hardware (2026-12-11):** the owner loaded files on the SP-404A following [the hardware test](hardware-test-3.00.md)
+  and reported that everything works. Then v3.00 was tagged and released on GitHub with `BROWSER.BIN`.
 
 **B5: Preview.** Playing a library file from the browser, as decided above.
 *Done when* scripted sessions hear the file's audio from a preview (`expect_plays`), stop it each of the three
 ways, and the gate passes. Then a second release, as in B4.
-*Status: done in the emulator.* In `browser.c` (`BROWSER.BIN` 6,972 of 16 KB); the update file is unchanged.
+*Status: done.* In `browser.c` (`BROWSER.BIN` 6,972 of 16 KB); the update file is unchanged.
 Sessions in `firmware/tests/scripts/`: `browser-previews-a-file` (exactly as a pad plays it; no pad changes),
 `browser-preview-stops` (its pad, another file's pad, CANCEL, a load; REC keeps it) and `browser-preview-formats`.
-The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried on the SP-404A.
+The gate passes on builds A and B with them, and on Roland's 1.07. Works on the SP-404A (the 3.00 hardware test).
 - **Decisions with the owner (2026-12-11):** preview plays every file the browser lists, converted as it plays by
   our own code (linear interpolation to 44.1 kHz, the top 16 bits); another file's pad plays that file instead;
   REC keeps it playing while the destination is chosen, and the load stops it; it is dry, without effects. It
@@ -222,16 +222,16 @@ The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried
 - **Scripts.** Sounds now take `rate`, `bits` and `aiff`, and `expect_sound` checks how long something played,
   for files `expect_plays` can't compare exactly. `browser-lists-the-library`'s `bd 2.aif` became a real AIFF:
   preview showed `UnS` for the WAV it held.
-- **Left for the SP-404A:** whether the first bus is dry with an effect on, and whether the card keeps up with a
-  large file while pads play.
+- **On the SP-404A (2026-12-11):** the owner's hardware test passed: the preview is dry with an effect on, and
+  the card keeps up with a large file while pads play.
 
 ## Exit criteria
 
-- [ ] A file in `/LIBRARY/<folder>/` can be loaded onto any pad from the panel alone, in the emulator and on the
+- [x] A file in `/LIBRARY/<folder>/` can be loaded onto any pad from the panel alone, in the emulator and on the
   SP-404A.
-- [ ] Preview plays a library file without changing any pad. (In the emulator: yes; on the SP-404A: not yet.)
-- [ ] Every browser behaviour above has a scripted session, and the flash gate runs them all.
-- [ ] The owner's guide describes the browser.
+- [x] Preview plays a library file without changing any pad, in the emulator and on the SP-404A.
+- [x] Every browser behaviour above has a scripted session, and the flash gate runs them all.
+- [x] The owner's guide describes the browser.
 
 ## Risks
 

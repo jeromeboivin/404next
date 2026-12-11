@@ -4,6 +4,9 @@ What 3.00 needs from a real SP-404A before it is released: the sample browser (m
 a quick check that v2.30's features still work. The emulator passes all of this already. What it can't tell, the
 hardware must: the card's speed, effects on a preview, the dot while loading, the real sound.
 
+**Result (2026-12-11):** the owner ran this test on the SP-404A with the release files (`sp404sx_up.bin`
+SHA-256 `49642c1c…`, `BROWSER.BIN` `e2db8683…`) and reported that everything works. 3.00 was then released.
+
 Tick each box, and for anything that goes wrong, note the step number, what the display showed and what you heard.
 
 ## What you need

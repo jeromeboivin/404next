@@ -4,6 +4,17 @@ Extensions to Roland's own firmware for the SP-404SX and SP-404A samplers, plus 
 whole machine that every build must pass before it touches hardware. The first feature is an on-device sample
 browser, released in 404Next 3.00 (see [firmware/README.md](firmware/README.md)).
 
+<p align="center">
+  <img src="firmware/docs/images/sample-browser.png" width="270" alt="The play window: the emulated SP-404A with 404Next's sample browser open, P.1 on the display and seven file pads lit">
+  &nbsp;
+  <img src="firmware/docs/images/debugger.png" width="520" alt="The debugger window: toolbar and live panel; the code panes are blanked out">
+</p>
+<p align="center"><sub>Left: the play window, in the sample browser. Right: the debugger, with its registers, code and
+memory panes blanked out here (Roland's code is never published).</sub></p>
+
+Get the firmware: [release v3.00](https://github.com/jeromeboivin/404next/releases/tag/v3.00), and the
+[web patcher](https://jeromeboivin.github.io/404next/) that makes the update file from Roland's.
+
 Not affiliated with, endorsed by or supported by Roland Corporation. This repository contains no Roland
 code. You supply Roland's update file yourself. Roland, SP-404SX and SP-404A are trademarks or registered
 trademarks of Roland Corporation; they are used here only to say which machines this project is for.

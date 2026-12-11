@@ -92,6 +92,9 @@ following the sample like the speeds. Turning CTRL 3 while a pad plays glides th
 
 ### Sample browser
 
+<img src="docs/images/sample-browser.png" width="220" align="right" alt="The sample browser in the emulator: P.1 on the display and seven file pads lit">
+
+
 Put WAV and AIFF files in folders inside `/LIBRARY` on the card, and the browser's file in `/404NEXT/BROWSER.BIN`.
 **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen opens it: the pads show the folders, then
 a folder's files, 12 to a page, with each name scrolling on the display. A file's pad plays the file once (again
@@ -100,6 +103,7 @@ pad, REC: the file is converted onto the pad as Roland's import does it, and sta
 sample asks for one more REC before it is replaced; protected banks are refused with `Prt`.
 
 Full details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+<br clear="right">
 
 ## How to install
 

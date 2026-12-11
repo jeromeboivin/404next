@@ -1,6 +1,7 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.30 = chop test build B (which includes the
+What has been confirmed on hardware, and what hasn't yet. Release v3.00 is the build the owner tested on the SP-404A,
+byte for byte. Release v2.30 = chop test build B (which includes the
 pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
 mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test build v2.11-issue1b plus the `2.12`
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
@@ -9,21 +10,24 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 ## 404Next v3.00 (sample browser, with preview)
 
-Not yet confirmed on hardware. In the emulator, the flash gate passes on the release with every stock session and
-the browser's own (`firmware/tests/scripts/`): opening and leaving, listing and paging, loading onto an empty pad
-(which then plays the file, also after a power cycle), replacing a pad (`rEP`), a protected bank (`Prt`), an
-unsupported file (`UnS`), pattern mode refusing it, preview (a file played exactly as a pad plays it; stopped by
-its pad, by another file's pad, by CANCEL and by a load; WAV and AIFF, 8 to 24 bits, mono and stereo, 22.05 and
-48 kHz), and the version screen `3.00`.
+Confirmed on hardware (the owner's SP-404A, 2026-12-11, following the step-by-step test with its test library,
+[`docs/plans/hardware-test-3.00.md`](../../docs/plans/hardware-test-3.00.md)); everything worked:
+- installing, and the version screen `3.00`;
+- everything from v2.30 still working;
+- opening and leaving the browser, listing and paging, a long list (more than 120 files), `ENP`, what is listed
+  and what is refused (`UnS`);
+- preview: every format of the test library, stopped by its pad, by another file's pad and by CANCEL, kept
+  playing while REC's destination is chosen; dry with an effect on; a long file playing without gaps while pads
+  play; its level matching a pad's;
+- loading a file onto an empty pad, a large file (tens of seconds), replacing a pad's sample (`rEP`, with its pan
+  and speed reset), a protected bank (`Prt`), and the loaded pads still playing after a power cycle.
 
-To confirm on the SP-404SX/A (the step-by-step test, with a test library to copy to the card:
-[`docs/plans/hardware-test-3.00.md`](../../docs/plans/hardware-test-3.00.md)):
-- loading a file onto an empty pad, and replacing a pad's sample;
-- the dot blinking while a file loads (the emulator shows no dot for Roland's import either);
-- a large file (tens of seconds) and a long list (more than 120 files);
-- preview: that it is dry (no effect on it) with an effect on, as the emulator can't tell; that a long file plays
-  without gaps while pads play too; that its level matches a pad's;
-- everything from v2.30 still working.
+In the emulator, the flash gate passes on the release with every stock session and the browser's own
+(`firmware/tests/scripts/`): opening and leaving, listing and paging, loading onto an empty pad (which then plays
+the file, also after a power cycle), replacing a pad (`rEP`), a protected bank (`Prt`), an unsupported file
+(`UnS`), pattern mode refusing it, preview (a file played exactly as a pad plays it; stopped by its pad, by
+another file's pad, by CANCEL and by a load; WAV and AIFF, 8 to 24 bits, mono and stereo, 22.05 and 48 kHz), and
+the version screen `3.00`.
 
 ## v2.30 (chop mode, pan glide, chromatic CTRL 2 OFF)
 

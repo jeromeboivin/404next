@@ -56,6 +56,12 @@
     background: var(--accent); color: var(--accent-ink); cursor: pointer; }
   button:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
   .muted { color: var(--muted); font-size: .9rem; }
+  figure { margin: 10px 0; }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  figure.side { float: right; width: 200px; margin: 4px 0 10px 16px; }
+  figcaption { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+  .clear { clear: both; }
+  @media (max-width: 520px) { figure.side { float: none; width: 60%; margin: 10px auto; } }
   footer { margin-top: 26px; color: var(--muted); font-size: .85rem; }
 </style>
 </head>
@@ -107,6 +113,10 @@
     <h2>What it adds</h2>
 
     <h3>Sample browser</h3>
+    <figure class="side">
+      <img src="images/sample-browser.png" width="541" height="977" alt="The sample browser in 404Next's emulator: the display shows P.1 and the pads of seven files are lit">
+      <figcaption>The sample browser, in the emulator: a folder&rsquo;s first page (<code>P&nbsp;1</code>), one lit pad per file.</figcaption>
+    </figure>
     <ul>
       <li>Press <strong>SHIFT&nbsp;+&nbsp;SUB&nbsp;PAD</strong> (FUNC on the SP-404SX) on the main screen: the pads show the folders in <code>/LIBRARY</code>, then a folder&rsquo;s files, 12 to a page, each name scrolling on the display. The bank buttons choose the page, CTRL&nbsp;1 the group of 120.</li>
       <li>A file&rsquo;s pad plays the file once, as it is on the card; the same pad again or CANCEL stops it, another file&rsquo;s pad plays that one instead.</li>
@@ -114,7 +124,7 @@
       <li>Any WAV or AIFF file Roland&rsquo;s import accepts. While the browser is open the pads choose files and play no pad samples; MIDI still plays.</li>
     </ul>
 
-    <h3>Varispeed</h3>
+    <h3 class="clear">Varispeed</h3>
     <ul>
       <li><strong>CTRL&nbsp;3 on the TIME/BPM page</strong> sets each pad&rsquo;s speed, tape style (pitch and tempo together): fully left OFF, then &minus;12 to +7 semitones (centre = normal), fully right <strong>PTN</strong> to follow the pattern tempo live (0.25&times; to 4&times;).</li>
       <li>The display shows the BPM you hear. CTRL&nbsp;1 and CTRL&nbsp;2 also show their value &times; the pad&rsquo;s speed.</li>
@@ -161,6 +171,16 @@
       <li>Pads at normal speed / OFF, with no mute group and at pan C play bit-for-bit as with Roland&rsquo;s firmware.</li>
       <li>Roland&rsquo;s factory hardware-test mode is removed to make room. Nothing else changes.</li>
     </ul>
+  </section>
+
+  <section>
+    <h2>The emulator</h2>
+    <p>Every 404Next build runs first in an emulator of the whole SP-404SX/A, written in Rust, which plays it with sound and replays scripted sessions before a build touches hardware. Its debugger shows the CPU registers, the code with breakpoints, a trace and the memory, next to the live panel.</p>
+    <figure>
+      <img src="images/debugger.png" width="1000" height="633" alt="The emulator's debugger: toolbar, live front panel with the sample browser open, MIDI and audio status; the code panes are blanked out">
+      <figcaption>The debugger, running 404Next with the sample browser open. The registers, code and memory panes are blanked out here: Roland&rsquo;s code is never published.</figcaption>
+    </figure>
+    <p>See the <a href="https://github.com/jeromeboivin/404next#emulator" rel="noopener">repository</a> to build and run it; you need Roland&rsquo;s update file.</p>
   </section>
 
   <footer>
