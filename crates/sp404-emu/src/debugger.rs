@@ -535,7 +535,8 @@ impl eframe::App for Debugger {
     }
 }
 
-fn boot(file: &[u8], latch: bool, inputs: &Inputs) -> Result<Machine, String> {
+/// Direct boot with what goes into the machine at each power-on.
+pub fn boot(file: &[u8], latch: bool, inputs: &Inputs) -> Result<Machine, String> {
     let options = Options {
         unknown: if latch {
             UnknownAccess::Latch

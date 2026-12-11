@@ -27,6 +27,8 @@ pub struct AudioOut {
     phase: f64,
     last: [f32; 2],
     pub muted: bool,
+    /// Output level, 0 to 1 (the play window's VOLUME knob).
+    pub volume: f32,
 }
 
 impl AudioOut {
@@ -40,6 +42,7 @@ impl AudioOut {
             phase: 0.0,
             last: [0.0; 2],
             muted: false,
+            volume: 1.0,
         };
         match out.start() {
             Ok(d) => out.description = d,
@@ -102,7 +105,11 @@ impl AudioOut {
             return;
         }
         let step = rate as f64 / self.rate as f64;
-        let scale = if self.muted { 0.0 } else { 1.0 / 32768.0 };
+        let scale = if self.muted {
+            0.0
+        } else {
+            self.volume / 32768.0
+        };
         let mut out = Vec::with_capacity(frames.len() * self.rate as usize / rate as usize + 2);
         for f in frames {
             let next = [f[0] as f32 * scale, f[1] as f32 * scale];

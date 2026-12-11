@@ -45,11 +45,19 @@ cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card <folder> --card-out official/card.img
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --midi song.mid --limit 2000000000   # MIDI file into MIDI IN from 3.5 s
 cargo run --release -p sp404-emu -- run official/sp404sx_sys_v107/sp404sx_up.bin --card blank --line-in in.wav --audio-out out.wav --limit 2000000000   # 44.1 kHz WAV into the line input from 3.5 s; what it plays to a WAV
+cargo run --release -p sp404-emu -- play official/sp404sx_sys_v107/sp404sx_up.bin            # the SP-404A to play with, with sound
 cargo run --release -p sp404-emu -- debug official/sp404sx_sys_v107/sp404sx_up.bin           # debugger window (F5 run/pause, F10 step), sound on the default output
 cargo run --release -p sp404-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 17 s)
 cargo run --release -p sp404-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
 sh scripts/flash-gate.sh                                                                      # the gate on 1.07 and on the fork's build
 ```
+
+The play window shows the SP-404A as drawn from the unit (`crates/sp404-emu/assets/`): the back panel,
+the top panel and the front edge. It formats a card with the build, then runs at once. Click or drag the
+controls; a right-click keeps a button held, through a power cycle too. Turn the unit off and on with POWER,
+pull the card out or put it back at the SD slot, pick a host MIDI port at MIDI IN. VOLUME sets the host
+output level. `--card-out official/card.img` keeps the card when the window closes (a sparse file: a 4 GB card
+takes only what is on it), and `--card official/card.img` brings it back.
 
 The debugger window has a live panel. A click presses a pad or button. A right-click keeps a button held,
 through ⟲ Reset too: hold MARK and reset to see the version, or CANCEL to turn protection off. Drag a knob

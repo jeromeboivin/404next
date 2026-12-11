@@ -1,0 +1,16 @@
+# Assets of the play window
+
+- `sp-404a.svg`: the SP-404A as the play window shows it. The back panel is on top, seen from
+  behind; then the top panel; then the front edge. It was drawn for this project from photos of
+  the unit; it contains no Roland artwork and leaves out the Roland logo. The Loopmasters name
+  and the SP-404A wordmark are their owners' trademarks, set in Roboto Condensed to resemble the
+  unit.
+  - Ids name what the window wires: `btn-<button>` (see `button_id` in `src/panel_art.rs`),
+    `knob-*`, `digit-0`–`digit-2`, `switch-power`, `slot-sd`, `jack-*`.
+  - Lit states come from the same file: the window renders it a second time with the fills
+    `url(#cap)`, `url(#capdark)`, `url(#round)`, `url(#pad)` and `url(#padrim)` replaced by their
+    `-lit` gradients.
+  - `cargo test -p sp404-emu` checks that every control is in the drawing and that no two buttons
+    overlap.
+- `fonts/`: Roboto Condensed Regular and Bold, © 2015 Google Inc., under the Apache License 2.0
+  (`fonts/LICENSE-Apache-2.0.txt`). Embedded so the drawing looks the same on every host.

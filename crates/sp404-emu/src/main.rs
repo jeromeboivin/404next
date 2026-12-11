@@ -3,7 +3,9 @@
 mod audio_out;
 mod debugger;
 mod midi_port;
+mod panel_art;
 mod panel_view;
+mod play;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -54,6 +56,15 @@ const USAGE: &str = "usage:
   sp404-emu script <update-file> <script.toml>...
       Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
       pass or FAIL for each, with the reason. Exit status 0 only if all pass.
+  sp404-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
+                [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
+                [--line-in-at <ms>] [--audio-out <file.wav>]
+      The SP-404A to play with: its panel as drawn from the real unit, running at once, with sound.
+      Click or drag the controls, right-click a button to keep it held; keys as in debug. POWER
+      on the back panel switches off and on, keeping the flash and the card; the SD slot pulls
+      the card out or puts it back; MIDI IN connects a host port. Without --card, the build formats
+      a new card first (about 3 s); --card-out writes the card when the window closes, and
+      --card <image> takes it back next time.
   sp404-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
                  [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                  [--line-in-at <ms>] [--audio-out <file.wav>]
@@ -72,6 +83,7 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
         ["run", file, opts @ ..] => run(file, opts),
+        ["play", file, opts @ ..] => play(file, opts),
         ["debug", file, opts @ ..] => debug(file, opts),
         ["gate", file, opts @ ..] => gate(file, opts),
         ["script", file, scripts @ ..] if !scripts.is_empty() => script(file, scripts),
@@ -230,7 +242,8 @@ fn make_card(spec: &str, size: u64) -> Result<Card> {
     } else if Path::new(spec).is_dir() {
         Card::from_dir(Path::new(spec), size)
     } else {
-        return Ok(Card::from_image(&read(spec)?));
+        let mut f = std::fs::File::open(spec).map_err(|e| format!("{spec}: {e}"))?;
+        return Ok(Card::read_image(&mut f).map_err(|e| format!("{spec}: {e}"))?);
     };
     card.map_err(|e| format!("{spec}: {e}").into())
 }
@@ -348,10 +361,9 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
         );
     }
     if let (Some(out), Some(c)) = (&args.card_out, &m.bus.sdhi.card) {
-        let mut f =
-            std::io::BufWriter::new(std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?);
+        let f = std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?;
         c.contents
-            .write_image(&mut f)
+            .write_image_file(f)
             .map_err(|e| format!("{out}: {e}"))?;
     }
     eprintln!(
@@ -436,6 +448,47 @@ fn script(path: &str, files: &[&str]) -> Result<()> {
         0 => Ok(()),
         n => Err(format!("{n} of {} scripts failed", scripts.len()).into()),
     }
+}
+
+fn play(path: &str, opts: &[&str]) -> Result<()> {
+    let args = run_args(opts)?;
+    let file = read(path)?;
+    let card = match args.card.as_deref() {
+        Some(spec) => make_card(spec, args.card_size)?,
+        // A card the build formats itself, as the gate's sessions use: 1.07 keeps its pad
+        // settings on the card, and a card it did not format has none.
+        None => {
+            eprintln!("formatting a card with the build…");
+            let blank = Card::formatted_on_pc(args.card_size)?;
+            sp404_machine::operate::format_card(&file, blank)
+                .map_err(|e| format!("{path}: formatting a card: {e}"))?
+        }
+    };
+    let inputs = debugger::Inputs {
+        card: Some(card),
+        midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
+        line_in: line_in(&args)?.map(|f| (f, args.line_in_at)),
+    };
+    let capture = args.audio_out.clone().map(|path| debugger::Capture {
+        path,
+        frames: Vec::new(),
+    });
+    let app = play::Player::new(
+        file,
+        inputs,
+        play::line_in_name(args.line_in.as_deref()),
+        args.card_out.clone(),
+        capture,
+    )
+    .map_err(|e| format!("{path}: {e}"))?;
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("SP-404A")
+            .with_inner_size([540.0, 1000.0]),
+        ..Default::default()
+    };
+    eframe::run_native("SP-404A", options, Box::new(|_| Ok(Box::new(app))))
+        .map_err(|e| format!("play window: {e}").into())
 }
 
 fn debug(path: &str, opts: &[&str]) -> Result<()> {

@@ -152,6 +152,55 @@ impl Card {
         card
     }
 
+    /// A card holding the raw image read from `input`, a block at a time: a large image costs
+    /// only what is on it, not its size.
+    pub fn read_image(input: &mut impl Read) -> io::Result<Card> {
+        let mut data = BTreeMap::new();
+        let mut block = vec![0u8; 1 << 20];
+        let mut s = 0u64;
+        loop {
+            let mut n = 0;
+            while n < block.len() {
+                match input.read(&mut block[n..]) {
+                    Ok(0) => break,
+                    Ok(k) => n += k,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            for chunk in block[..n].as_chunks::<SECTOR>().0 {
+                if chunk.iter().any(|&b| b != 0) {
+                    data.insert(s, Box::new(*chunk));
+                }
+                s += 1;
+            }
+            if n < block.len() {
+                break;
+            }
+        }
+        let mut card = Card::blank(s * SECTOR as u64);
+        data.retain(|&k, _| k < card.sectors);
+        card.data = data;
+        Ok(card)
+    }
+
+    /// Writes the whole card as a raw image file of the card's size, sparse: only the sectors
+    /// that hold data are written, so on most file systems the rest takes no disk space.
+    pub fn write_image_file(&self, file: std::fs::File) -> io::Result<()> {
+        file.set_len(0)?;
+        file.set_len(self.bytes())?;
+        let mut out = io::BufWriter::new(file);
+        let mut at = None;
+        for (&s, bytes) in &self.data {
+            if at != Some(s) {
+                out.seek(SeekFrom::Start(s * SECTOR as u64))?;
+            }
+            out.write_all(&bytes[..])?;
+            at = Some(s + 1);
+        }
+        out.flush()
+    }
+
     /// Writes the whole card as a raw image.
     pub fn write_image(&self, out: &mut impl Write) -> io::Result<()> {
         let zero = [0u8; SECTOR];
@@ -368,6 +417,30 @@ impl Seek for Volume<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_file_is_sparse_and_reads_back() {
+        let mut card = Card::formatted(DEFAULT_SIZE).unwrap();
+        card.write_file("/ROLAND/IMPORT/A.WAV", &[7; 3000]).unwrap();
+        let path = std::env::temp_dir().join(format!("sp404-card-{}.img", std::process::id()));
+        card.write_image_file(std::fs::File::create(&path).unwrap())
+            .unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        let back = Card::read_image(&mut std::fs::File::open(&path).unwrap()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(len, DEFAULT_SIZE);
+        assert_eq!(back, card);
+        // The same bytes as the plain writer.
+        let mut plain = Vec::new();
+        Card::formatted(16 << 20)
+            .unwrap()
+            .write_image(&mut plain)
+            .unwrap();
+        assert_eq!(
+            Card::read_image(&mut &plain[..]).unwrap(),
+            Card::from_image(&plain)
+        );
+    }
 
     #[test]
     fn sdhc_card_has_an_mbr_and_fat32() {
