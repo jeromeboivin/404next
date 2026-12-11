@@ -1,0 +1,227 @@
+name = "the sample browser asks once more before replacing a pad's sample, and the replaced pad loses its pan and speed"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+# Another length: EXTRAfirmware tells a pad's sample changed by its length and format.
+[sounds.noise]
+noise = true
+seconds = 0.6
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+[files]
+"/LIBRARY/BASS/B1.WAV" = "tone"
+"/LIBRARY/BASS/B2.WAV" = "noise"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# B1 onto the empty pad A1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 1"
+within = "5s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "120"
+within = "1s"
+
+# A1's speed (TIME/BPM, CTRL 3) and pan (FUNC + START/END/LEVEL, CTRL 3), away from their defaults.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+turn = "CTRL 3"
+to = 300
+
+[[step]]
+expect_display = " 90"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 3"
+to = 0
+
+[[step]]
+expect_display = "L50"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+# Both are saved about a second after the change.
+[[step]]
+wait = "1.5s"
+
+# B2 onto A1: REC on a pad with a sample asks once more (rEP); CANCEL steps back to the destination.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "A--"
+
+[[step]]
+expect_lit = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEP"
+
+[[step]]
+expect_lit = "REC"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+expect_display = "A 1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEP"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 1"
+within = "5s"
+
+[[step]]
+expect_sample = "A1"
+holds = "noise"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "100"
+within = "1s"
+
+# A1 plays the noise exactly: normal speed, centre pan.
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "noise"
+
+# Its pan menu shows the centre.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "C 0"

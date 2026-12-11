@@ -85,10 +85,26 @@ For the browser, steps 1 and 5 are the only ones that need changing: the source 
 and the source must not be deleted. Everything else is Roland's own conversion and bookkeeping. That's why
 the browser loads any WAV or AIFF the import accepts, not only pad-format files.
 
+## How the browser queues the job
+
+The import page queues one job per file (0x0C095FF4), in the UI task:
+
+1. sets a posting flag (0x0C08FCBC, 1), posts message 0 to task 1, as it does before each file;
+2. sets parameter 46 to a pointer to the name and parameter 61 to the pad (0..119);
+3. posts message 34 (`import_file`, a WAV) or 35 (the AIFF job, 0x0C08838C) to task 6, the file task, with
+   `post` (0x0C08F244: a 16-byte message, type 0xA4 in byte 0, the task in byte 1, the command in byte 3);
+4. clears the posting flag.
+
+Around the jobs it stops two periodic inputs (0x0C0EF4AC, back on with 0x0C0EF4BC) and blinks the display's dots
+(0x0C0F15B4, off with 0x0C0F15E0). The file task replies to the page shown with the same message: byte 2 is 1 when
+the job worked, 2 or 4 when it failed, with the reason in byte 4: 4 an unsupported file (`UnS`), 19 no card
+(`EJC`), 20 a protected bank (`Prt`), anything else a full card (`FUL`).
+
+Each job builds its source path from a 16-byte prefix (WAV 0x0C0F5780, AIFF 0x0C0F5794) and the name, in a
+128-byte buffer, and keeps its delete call in a literal word (WAV 0x0C088424, AIFF 0x0C0886B8) that it reads once
+at its start. The browser blanks the prefix's first byte and points the literal at its own function, which skips
+the source; both go back on the reply. `..` doesn't help: 1.07 follows it inside a folder but not up to the root.
+
 ## Still open
 
 - Names with characters outside ASCII (such as `é`): not tried.
-- What `import_convert` needs in its context (`0x0C176060`) besides the two handles, and whether the job's
-  own error displays (`UnS`) can be reused.
-- Lock 14 around the import's steps: the job runs in the file task. Whether the browser can queue the same
-  job, or must call the steps itself.

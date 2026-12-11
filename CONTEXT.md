@@ -108,7 +108,7 @@ The on-device feature for choosing a file in the library and loading it onto a p
 _Avoid_: file browser, importer
 
 **Load**:
-Copying one library file onto one pad; the library file stays where it is. On a pad that has a sample, the load replaces it, after a confirmation.
+Putting one library file onto one pad, converted as the stock import converts; the library file stays where it is. On a pad that has a sample, the load replaces it, after a confirmation.
 _Avoid_: import, assign
 
 **Page**:

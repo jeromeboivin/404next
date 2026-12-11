@@ -91,8 +91,8 @@ calls, and the doc says how a load must write a pad.
   the final deletion of the source tie it to `/ROLAND/IMPORT`. That's why the browser now loads any WAV or
   AIFF (decision above).
 - **Order.** The import sorts with its own table, not ASCII.
-- **Still open** (B3): what the conversion needs besides the two file handles, and whether the browser can
-  queue Roland's job or must run its steps itself.
+- ~~**Still open** (B3): what the conversion needs besides the two file handles, and whether the browser can
+  queue Roland's job or must run its steps itself.~~ It queues the job (B3 below).
 
 **B2 design (2026-12-11).** [ADR 0004](../adr/0004-load-the-sample-browser-from-the-card.md): the code lives in a
 file on the card, `/SP404PLUS/BROWSER.BIN`, loaded on first use. `firmware/src/firmware/ext.h` is the interface.
@@ -158,6 +158,31 @@ the SP-404A.
 *Done when* scripted sessions show: a load onto an empty pad that then plays the file's audio; a replacement after
 the extra confirmation; `Prt` on a protected bank; the extension settings reset on a replaced pad; and pattern
 mode refusing to open the browser. A power cycle keeps every loaded pad.
+*Status: done.* In `browser.c` (4.4 KB of the 16 KB). Sessions in `firmware/tests/scripts/`:
+`browser-loads-onto-an-empty-pad` (the pad plays the file, also after a power cycle; the library keeps the file),
+`browser-replaces-a-pad` (`rEP`, CANCEL back, then the replacement; pan and speed back to their defaults),
+`browser-protected-bank`, `browser-not-in-pattern-mode` and `browser-unsupported-file` (`UnS`, the pad stays
+empty). The gate passes on builds A and B with them, and on Roland's 1.07. Not yet tried on the SP-404A.
+- **The load is Roland's own import job.** The browser queues it to the file task as the import page does
+  (parameter 46: the name, 61: the pad 0..119; message 34 for a WAV, 35 for an AIFF), so the conversion, the pad's
+  settings, the rollback and EXTRAfirmware's own resets are the stock import's. For the length of one load it
+  changes two things in the job: its source folder prefix is blanked, so the name given is the whole path
+  (`/LIBRARY/<folder>/<file>`, 127 characters at most, else `UnS`), and its delete call skips the source file.
+  Both go back when the job's reply arrives. The reply comes to the Play page's message slot (vtable word
+  0x0C12E068), which the browser takes while it is open. Details in
+  [`docs/firmware/card.md`](../firmware/card.md).
+- **The display while loading.** The destination (`A 1`), as the stock import shows `IMP`. The browser turns on
+  the import's blinking dot with Roland's own call; the emulator shows no dot for the stock import either.
+- **Choosing the destination.** REC with a file selected starts on the Play page's bank: `A--` until a pad is
+  chosen, then `A 1`. Its pads with a sample are lit, the chosen one blinks; bank buttons change the bank (pressed
+  again: F to J). A pad of a protected bank shows `Prt` for a second, as the import refuses it. REC on a pad with
+  a sample shows `rEP` with REC blinking; REC again replaces it. Errors show the import's texts for a second
+  (`UnS`, `FUL`, `EJC`, `Prt`), then the folder's page. Nothing plays while a pad is written, MIDI included.
+- **Sample mode only** comes free: with SELECT lit, the pattern page is shown, and the browser hooks only the Play
+  page.
+- **Extension settings.** EXTRAfirmware tells a pad's sample changed by its length and format; a replacement of
+  the same length and format keeps the pad's speed, mute group and pan, with the stock import as with the
+  browser. The script replaces with a sound of another length.
 
 **B4: First release.** The flash gate on the build; the owner's guide in `firmware/docs/`; the changelog.
 *Done when* the gate passes and the owner has loaded a file on the SP-404A.

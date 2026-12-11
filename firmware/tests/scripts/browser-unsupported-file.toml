@@ -1,0 +1,109 @@
+name = "the sample browser shows UnS for a file the import can't read, leaves the pad empty and keeps the file"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+# A WAV file under an AIFF name: the AIFF conversion refuses it.
+[files]
+"/LIBRARY/BASS/BAD.AIF" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "UnS"
+within = "3s"
+
+# For about a second, then the folder's page again, with the file still there.
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+expect_lit = "1"
+
+# Pad A1 is still empty: the Play page shows no tempo, and the pad plays nothing.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_silence = true

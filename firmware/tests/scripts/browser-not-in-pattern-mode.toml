@@ -1,0 +1,55 @@
+name = "the sample browser opens in sample mode only: FUNC + SUB PAD does nothing with SELECT lit"
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+expect_dark = ["1", "2", "3"]
+
+# Back in sample mode it opens (an empty library).
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "---"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"

@@ -8,6 +8,15 @@
    folders, and from the folders closes the browser. The display shows the page (F 1 .. F10 for folders, P 1 ..
    P10 for files), or ENP for an empty list; a card without /LIBRARY gets an empty one.
 
+   B3, loading, as the stock import does it: a file's pad selects it and REC blinks; REC, then the destination
+   bank and pad (the display shows it, A-- .. J12; pads with a sample are lit); REC loads it. A pad that has a
+   sample asks once more (rEP, REC blinking) before it is replaced. CANCEL steps back. A protected bank shows Prt.
+   The load is Roland's own import job, queued to Roland's file task as the import page queues it: it converts
+   the file, writes the pad and its settings (EXTRAfirmware resets its own settings as after any import).
+   Two things in it are aimed at the library for the length of the load: its source folder prefix (blanked, so
+   the name we give it is the whole path) and its delete call, which skips the source file. The job's reply comes
+   to the Play page's message slot, which the browser takes while open.
+
    Tasks: event and refresh run in the UI task, open and tick in the background task that may use the card.
    Listing happens in the tick, with `busy` set so the UI task leaves the list alone meanwhile; LEDs are set from
    the refresh only. Names live in one block from Roland's malloc, taken on open and given back on close. */
@@ -27,6 +36,37 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_MKDIR   ((int (*)(const char *path))0x0C0D28A8)
 #define R_MALLOC  ((void *(*)(unsigned n))0x0C0EFF70)
 #define R_FREE    ((void (*)(void *p))0x0C0F0010)
+#define R_DELETE  ((int (*)(const char *path))0x0C0D2C50)
+#define R_PGET    ((int (*)(int id, int i))0x0C082B34)                /* parameters                       */
+#define R_PSET    ((void (*)(int id, int v, int i))0x0C08F274)
+#define R_POST    ((void (*)(int cmd, int to, int b2, int w6, int w8))0x0C08F244)  /* a 0xA4 message to a task */
+#define R_POSTING ((void (*)(int on))0x0C08FCBC)                      /* set around posting, as the import does */
+#define R_HAS     ((int (*)(int pad))0x0C0903D4)                       /* the pad (0..119) has a sample    */
+#define R_INPUTS_OFF ((void (*)(void))0x0C0EF4AC)                      /* the import's calls around a load */
+#define R_INPUTS_ON  ((void (*)(void))0x0C0EF4BC)
+#define R_DOTS_ON    ((void (*)(void))0x0C0F15B4)                      /* the display's dots blink         */
+#define R_DOTS_OFF   ((void (*)(void))0x0C0F15E0)
+
+/* The import jobs, WAV (34) and AIFF (35): the source folder prefix each puts before the name in parameter 46,
+   and the literal word holding the delete call each uses (for its temporary file and, last, the source). The job
+   builds the source path in a 128-byte buffer. */
+#define CMD_WAV   34
+#define CMD_AIFF  35
+#define PREFIX_WAV  ((char *)0x0C0F5780)
+#define PREFIX_AIFF ((char *)0x0C0F5794)
+#define DEL_WAV   ((void * volatile *)0x0C088424)
+#define DEL_AIFF  ((void * volatile *)0x0C0886B8)
+#define SRC_MAX   128
+#define T_FILE    6              /* the file task, in a message */
+#define T_AUDIO   1              /* told first, as the import does */
+#define P_PROTECT 5              /* parameters 5..14: bank A..J protected */
+#define P_NAME    46
+#define P_PAD     61
+#define P_BANK    53             /* the Play page's bank, 0..9 */
+
+/* The Play page's message slot (its vtable word), where the file task's reply arrives. */
+typedef void (*msgfn)(void *page, unsigned char *m);
+#define MSG_SLOT  ((msgfn volatile *)0x0C12E068)
 
 /* Roland's note handler calls the play request through this word (the fork points it at its req_stub). While
    the browser is open it points at b_request, so the pads choose items instead of playing. */
@@ -35,6 +75,8 @@ typedef int (*reqfn)(void *q, int kind, int pad, int vel);
 #define K_PANEL    6             /* a play request from a pad on the panel */
 
 #define BTN_CANCEL 34
+#define BTN_REC    32
+#define LED_REC    64
 #define BTN_BANK   15            /* BANK A/F .. BANK E/J: 15..19, their LEDs 0..4 */
 #define LED_BANK   0
 #define LED_PAD    49            /* pads 1..12: LEDs 49..60 */
@@ -48,6 +90,11 @@ typedef int (*reqfn)(void *q, int kind, int pad, int vel);
 
 static const char t_library[] = "/LIBRARY";
 static const char t_enp[] = "ENP";
+static const char t_rep[] = "REP";
+static const char t_prt[] = "PRT";
+static const char t_uns[] = "UNS";
+static const char t_ful[] = "FUL";
+static const char t_ejc[] = "EJC";
 
 static struct {
     reqfn req;                   /* the play request in REQ_PTR before opening */
@@ -61,6 +108,12 @@ static struct {
     int back;                    /* the folder last opened, -1 none */
     int show;                    /* refreshes left showing the group */
     int leds;                    /* the LEDs need setting */
+    int step;                    /* 0 browsing, 1 choosing the destination, 2 confirming a replacement, 3 loading */
+    int dbank, dpad;             /* the destination: bank 0..9, pad 0..11 or -1 */
+    msgfn msg;                   /* the Play page's message handler */
+    const char *note; int nticks;   /* a message shown for a while (Prt, UnS..) */
+    char *prefix; void * volatile *del; char saved; void *del0;   /* the job's changed prefix and delete */
+    char src[SRC_MAX];           /* the file being loaded */
     const char *name; int nlen, npos, ntick;   /* the name scrolling, 0 none */
     char txt[4];
     char path[ENTRY];
@@ -97,14 +150,14 @@ static void sort(char **v, int n) {          /* Shell sort: small code, fast eno
 }
 
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
-/* A WAV or AIFF file by its extension, as the stock import takes them. */
+/* A WAV (1) or AIFF (2) file by its extension, as the stock import takes them; 0 neither. */
 static int audio(const char *s) {
     const char *dot = 0;
     for (; *s; s++) if (*s == '.') dot = s;
     if (!dot) return 0;
     if (lower(dot[1]) == 'w' && lower(dot[2]) == 'a' && lower(dot[3]) == 'v' && !dot[4]) return 1;
     return lower(dot[1]) == 'a' && lower(dot[2]) == 'i' && lower(dot[3]) == 'f' &&
-           (!dot[4] || (lower(dot[4]) == 'f' && !dot[5]));
+           (!dot[4] || (lower(dot[4]) == 'f' && !dot[5])) ? 2 : 0;
 }
 
 /* Lists folder `dir`: its folders, or its WAV and AIFF files, without hidden names (".", "..", "._x"). Up to
@@ -161,17 +214,90 @@ static void select(int idx) {
 
 static void unselect(void) { b.sel = -1; b.name = 0; b.leds = 1; }
 
+/* Browsing: the page's items lit, the selected one blinking, the page's bank; REC blinks with a file selected.
+   Choosing the destination: its bank, its pads with a sample lit, the destination blinking, REC lit, blinking
+   once there is a destination. Loading: the destination blinks. */
 static void set_leds(void) {
-    int i, idx = b.group * GROUP + b.page * 12;
+    int i, idx = b.group * GROUP + b.page * 12, k = b.step ? b.dbank : b.page, v;
     b.leds = 0;
-    for (i = 0; i < 12; i++, idx++) R_LED(LED_PAD + i, b.busy || idx >= b.n ? 0 : idx == b.sel ? 2 : 1);
-    for (i = 0; i < 5; i++) R_LED(LED_BANK + i, b.page == i ? 1 : b.page == i + 5 ? 2 : 0);
+    for (i = 0; i < 12; i++, idx++) {
+        if (b.step == 3) v = i == b.dpad ? 2 : 0;
+        else if (b.step) v = i == b.dpad ? 2 : R_HAS(b.dbank * 12 + i);
+        else v = b.busy || idx >= b.n ? 0 : idx == b.sel ? 2 : 1;
+        R_LED(LED_PAD + i, v);
+    }
+    for (i = 0; i < 5; i++) R_LED(LED_BANK + i, k == i ? 1 : k == i + 5 ? 2 : 0);
+    R_LED(LED_REC, b.step == 3 ? 0 : b.step == 2 || (b.step == 1 && b.dpad >= 0) ? 2 : b.step ? 1 :
+                   b.level && b.sel >= 0 ? 2 : 0);
+}
+
+static void say(const char *t) { b.note = t; b.nticks = 12; b.name = 0; }
+
+/* The job's delete call while the browser loads: everything but the source. Runs in the file task. */
+static int b_delete(const char *path) {
+    const char *a = path, *c = b.src;
+    while (*a && *a == *c) a++, c++;
+    if (*a == *c) return 0;
+    return R_DELETE(path);
+}
+
+/* Puts the import job back as it was. */
+static void restore(void) {
+    if (!b.prefix) return;
+    *b.prefix = b.saved;
+    *b.del = b.del0;
+    b.prefix = 0;
+}
+
+/* Queues Roland's import job for the selected file onto the destination, as the import page does. UI task. */
+static void load(void) {
+    const char *s = b.item[b.sel];
+    char *d = b.src;
+    int i = 0, kind = audio(s);
+    for (s = b.path; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
+    if (i < SRC_MAX - 1) { *d++ = '/'; i++; }
+    for (s = b.item[b.sel]; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
+    *d = 0;
+    if (*s) { say(t_uns); return; }                      /* longer than the job's path */
+    b.prefix = kind == 1 ? PREFIX_WAV : PREFIX_AIFF;
+    b.del = kind == 1 ? DEL_WAV : DEL_AIFF;
+    b.saved = *b.prefix; b.del0 = *b.del;
+    *b.prefix = 0;
+    *b.del = (void *)b_delete;
+    b.step = 3; b.leds = 1; b.name = 0;
+    R_INPUTS_OFF();
+    R_DOTS_ON();
+    R_POSTING(1);
+    R_POST(0, T_AUDIO, 0, 0, 0);
+    R_PSET(P_NAME, (int)b.src, -1);
+    R_PSET(P_PAD, b.dbank * 12 + b.dpad, -1);
+    R_POST(kind == 1 ? CMD_WAV : CMD_AIFF, T_FILE, 0, 0, 0);
+    R_POSTING(0);
+}
+
+/* Messages to the Play page while open. The job's reply: byte 2 is 1 when it worked, 2 or 4 when not, with the
+   reason in byte 4 (4 unsupported file, 19 no card, 20 protected, else card full), shown as the import shows it.
+   UI task. */
+static void b_msg(void *page, unsigned char *m) {
+    int r;
+    if (b.step != 3 || m[0] != 0xA4 || (m[3] != CMD_WAV && m[3] != CMD_AIFF) || (m[2] != 1 && m[2] != 2 && m[2] != 4)) {
+        b.msg(page, m);
+        return;
+    }
+    restore();
+    R_DOTS_OFF();
+    R_INPUTS_ON();
+    b.step = 0; b.leds = 1;
+    unselect();
+    if (m[2] == 1) return;
+    r = m[4];
+    say(r == 4 ? t_uns : r == 19 ? t_ejc : r == 20 ? t_prt : t_ful);
 }
 
 /* Play requests while open: panel pads only choose items; MIDI notes still play. Called by Roland's note handler,
    in place of the fork's req_stub, which it hands everything else to. */
 static int b_request(void *q, int kind, int pad, int vel) {
-    if (kind == K_PANEL) return 0;
+    if (kind == K_PANEL || b.step == 3) return 0;          /* and nothing plays while a pad is written */
     return b.req(q, kind, pad, vel);
 }
 
@@ -179,6 +305,9 @@ static void b_open(void) {
     unsigned size = POOL_MAX;
     b.req = *REQ_PTR;
     *REQ_PTR = b_request;
+    b.msg = *MSG_SLOT;
+    *MSG_SLOT = b_msg;
+    b.step = 0; b.note = 0; b.nticks = 0;
     b.busy = 1;
     b.n = 0; b.level = 0; b.group = 0; b.page = 0; b.back = -1; b.show = 0; b.want = 0;
     unselect();
@@ -191,17 +320,42 @@ static void b_open(void) {
 static void b_close(void) {
     int i;
     for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
+    R_LED(LED_REC, 0);
     *REQ_PTR = b.req;
+    *MSG_SLOT = b.msg;
     if (b.pool) R_FREE(b.pool);
     b.pool = 0; b.n = 0;
     R_SETPAGE(0, 1);
 }
 
+/* Buttons while choosing the destination (step 1) or confirming a replacement (step 2). */
+static int destination(int id) {
+    int pad;
+    if (id == BTN_CANCEL) {
+        b.step--;
+        if (!b.step) select(b.sel);
+        b.leds = 1;
+    } else if (id >= BTN_BANK && id < BTN_BANK + 5) {
+        id -= BTN_BANK;
+        b.dbank = b.dbank == id ? id + 5 : id;
+        b.dpad = -1; b.step = 1; b.leds = 1;
+    } else if (id >= 1 && id <= 12) {
+        if (R_PGET(P_PROTECT + b.dbank, -1)) { say(t_prt); return 0; }
+        b.dpad = id - 1; b.step = 1; b.leds = 1;
+    } else if (id == BTN_REC && b.dpad >= 0) {
+        pad = b.dbank * 12 + b.dpad;
+        if (b.step == 1 && R_HAS(pad)) { b.step = 2; b.leds = 1; }
+        else load();
+    }
+    return 0;
+}
+
 static int b_event(void *page, struct event *e) {
     int id = e->id, idx, g;
     (void)page;
-    if (b.busy || b.want) return 0;                      /* listing: everything waits */
+    if (b.busy || b.want || b.step == 3) return 0;      /* listing or loading: everything waits */
     if (e->type == 1) {
+        if (b.step) return 0;
         if (id == KNOB_CTRL1) {
             g = (e->val * b.groups) >> 7;
             if (g >= b.groups) g = b.groups - 1;
@@ -210,6 +364,15 @@ static int b_event(void *page, struct event *e) {
         return 0;
     }
     if (!e->val) return 0;
+    b.nticks = 0;
+    if (b.step) return destination(id);
+    if (id == BTN_REC) {
+        if (b.level && b.sel >= 0) {
+            b.step = 1; b.dpad = -1; b.name = 0; b.leds = 1;
+            b.dbank = R_PGET(P_BANK, 0);
+        }
+        return 0;
+    }
     if (id == BTN_CANCEL) {
         if (b.level) { b.want = 1; return 0; }
         b_close();
@@ -238,7 +401,16 @@ static int b_refresh(void *page) {
     (void)page;
     if (b.busy || b.want) return 0;
     if (b.leds) set_leds();
-    if (b.name) {
+    if (b.nticks) {
+        b.nticks--;
+        R_SHOWS(b.note, 1);
+    } else if (b.step == 2) R_SHOWS(t_rep, 1);
+    else if (b.step) {
+        b.txt[0] = (char)('A' + b.dbank);
+        if (b.dpad < 0) { b.txt[1] = b.txt[2] = '-'; b.txt[3] = 0; }
+        else num(b.txt[0], b.dpad + 1);
+        R_SHOWS(b.txt, 1);
+    } else if (b.name) {
         for (i = 0; i < 3; i++) w[i] = b.npos + i < b.nlen ? shown(b.name[b.npos + i]) : ' ';
         w[3] = 0;
         R_SHOWS(w, 1);

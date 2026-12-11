@@ -1,0 +1,149 @@
+name = "the sample browser loads a library file onto an empty pad, which plays it, also after a power cycle; the library keeps the file"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[build_files]
+"/SP404PLUS/BROWSER.BIN" = "BROWSER.BIN"
+
+[files]
+"/LIBRARY/BASS/B1.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+# BASS: its pad twice opens it.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+# The file: REC blinks.
+[[step]]
+tap = "1"
+
+[[step]]
+expect_lit = "REC"
+
+# REC: the destination, on the Play page's bank A, no pad yet.
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "A--"
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_display = "A 1"
+
+[[step]]
+tap = "REC"
+
+# Loaded: back on the folder's page.
+[[step]]
+until_display = "P 1"
+within = "5s"
+
+[[step]]
+expect_sample = "A1"
+holds = "tone"
+
+# The library still has the file: the folder, opened again, lists it.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+expect_lit = "1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "120"
+within = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "tone"
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "tone"
