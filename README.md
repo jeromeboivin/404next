@@ -68,7 +68,9 @@ banks on 6–0. The MIDI IN list under the panel connects a host MIDI port (a ke
 channel 1 play banks A–E from note 47, and channel 2 plays banks F–J. Card actions such as FUNC + pad 3 need a
 card the SP-404 formatted. The sound goes to the host's default output (needs the ALSA development
 package on Linux to build). With audio running, the emulator needs about 80% of a 2015 desktop CPU core to
-keep real time; on a slower host the sound has gaps, and `--audio-out` still captures it whole. Press a bank
+keep real time. The window keeps 0.1 s of sound in hand, so a pad sounds 0.1 s after it is pressed; on a
+slower host, or while the sample browser previews a file, the sound pauses now and then, and `--audio-out`
+still captures it whole. Press a bank
 button, then
 the same bank button again, then DEL, to have the emulated firmware format the card in the slot.
 

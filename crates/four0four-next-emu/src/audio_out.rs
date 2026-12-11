@@ -3,9 +3,13 @@
 //!
 //! The window hands over the WSP's frames once per frame of its own; they are brought to the
 //! device's rate (linear interpolation) and wait in a queue that the device's thread drains.
-//! When the emulator falls behind real time, the queue runs dry and the device plays silence. A
-//! queue longer than [`MAX_LATENCY`] loses its oldest frames, so the sound never lags far
-//! behind the panel.
+//!
+//! The emulator runs close to real time, in bursts of one window frame, so the queue keeps a
+//! cushion: the device starts playing once [`CUSHION`] of sound waits, and when the emulator
+//! falls behind and the queue runs dry, it plays silence until the cushion is back. Without
+//! it, every short hold-up would cut a few milliseconds out of the sound, and many small cuts
+//! sound like distortion; with it, falling behind gives a few clean pauses. A queue longer than
+//! [`MAX_LATENCY`] loses its oldest frames, so the sound never lags far behind the panel.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -15,12 +19,52 @@ use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 
 /// The most audio kept waiting for the device, in seconds.
 const MAX_LATENCY: f64 = 0.25;
+/// The audio that must wait before the device plays it, at the start and after the queue ran
+/// dry, in seconds.
+const CUSHION: f64 = 0.1;
+
+/// The frames waiting for the device.
+#[derive(Default)]
+struct Queue {
+    frames: VecDeque<[f32; 2]>,
+    /// Whether the device is playing from the queue (false: waiting for the cushion).
+    playing: bool,
+    /// Frames needed before playing (the cushion, in device frames).
+    cushion: usize,
+}
+
+impl Queue {
+    /// The device's next frame.
+    fn next(&mut self) -> [f32; 2] {
+        if !self.playing && self.frames.len() >= self.cushion.max(1) {
+            self.playing = true;
+        }
+        if !self.playing {
+            return [0.0; 2];
+        }
+        self.frames.pop_front().unwrap_or_else(|| {
+            self.playing = false;
+            [0.0; 2]
+        })
+    }
+}
 
 pub struct AudioOut {
+    pub device: Device,
+    pub feed: AudioFeed,
+}
+
+/// The output device playing from the queue: it stops when this is dropped.
+pub struct Device {
     stream: Option<Stream>,
-    queue: Arc<Mutex<VecDeque<[f32; 2]>>>,
     pub description: String,
-    /// The device's frames per second.
+}
+
+/// Where the emulator's frames go into the queue: it can move to the thread that runs the
+/// machine, while the [`Device`] stays where it was opened.
+pub struct AudioFeed {
+    queue: Arc<Mutex<Queue>>,
+    /// The device's frames per second (0: no device).
     rate: u32,
     /// Linear interpolation: where the next device frame falls between `last` and the next
     /// source frame (0–1, in source frames).
@@ -35,20 +79,32 @@ impl AudioOut {
     /// Opens the default output device; without one, the audio is only counted.
     pub fn open() -> AudioOut {
         let mut out = AudioOut {
-            stream: None,
-            queue: Arc::default(),
-            description: String::new(),
-            rate: 0,
-            phase: 0.0,
-            last: [0.0; 2],
-            muted: false,
-            volume: 1.0,
+            device: Device {
+                stream: None,
+                description: String::new(),
+            },
+            feed: AudioFeed {
+                queue: Arc::default(),
+                rate: 0,
+                phase: 0.0,
+                last: [0.0; 2],
+                muted: false,
+                volume: 1.0,
+            },
         };
         match out.start() {
-            Ok(d) => out.description = d,
-            Err(e) => out.description = format!("no audio output: {e}"),
+            Ok(d) => out.device.description = d,
+            Err(e) => {
+                out.feed.rate = 0;
+                out.device.description = format!("no audio output: {e}");
+            }
         }
         out
+    }
+
+    /// Queues `frames`, played at `rate` frames per second.
+    pub fn push(&mut self, frames: &[[i16; 2]], rate: u32) {
+        self.feed.push(frames, rate);
     }
 
     fn start(&mut self) -> Result<String, String> {
@@ -59,7 +115,8 @@ impl AudioOut {
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let format = config.sample_format();
         let config: StreamConfig = config.into();
-        self.rate = config.sample_rate;
+        self.feed.rate = config.sample_rate;
+        self.feed.queue.lock().unwrap().cushion = (CUSHION * config.sample_rate as f64) as usize;
         let stream = match format {
             SampleFormat::F32 => self.build::<f32>(&device, &config),
             SampleFormat::I16 => self.build::<i16>(&device, &config),
@@ -67,7 +124,7 @@ impl AudioOut {
             other => return Err(format!("sample format {other} not supported")),
         }?;
         stream.play().map_err(|e| e.to_string())?;
-        self.stream = Some(stream);
+        self.device.stream = Some(stream);
         Ok(format!(
             "{device}, {} Hz, {} channels",
             config.sample_rate, config.channels
@@ -79,7 +136,7 @@ impl AudioOut {
         device: &cpal::Device,
         config: &StreamConfig,
     ) -> Result<Stream, String> {
-        let queue = self.queue.clone();
+        let queue = self.feed.queue.clone();
         let channels = config.channels as usize;
         device
             .build_output_stream(
@@ -87,7 +144,7 @@ impl AudioOut {
                 move |data: &mut [T], _| {
                     let mut q = queue.lock().unwrap();
                     for frame in data.chunks_mut(channels) {
-                        let f = q.pop_front().unwrap_or([0.0; 2]);
+                        let f = q.next();
                         for (i, out) in frame.iter_mut().enumerate() {
                             *out = T::from_sample(f[i.min(1)]);
                         }
@@ -98,10 +155,12 @@ impl AudioOut {
             )
             .map_err(|e| e.to_string())
     }
+}
 
+impl AudioFeed {
     /// Queues `frames`, played at `rate` frames per second.
     pub fn push(&mut self, frames: &[[i16; 2]], rate: u32) {
-        if self.stream.is_none() || rate == 0 {
+        if self.rate == 0 || rate == 0 {
             return;
         }
         let step = rate as f64 / self.rate as f64;
@@ -125,11 +184,11 @@ impl AudioOut {
             self.last = next;
         }
         let mut q = self.queue.lock().unwrap();
-        q.extend(out);
+        q.frames.extend(out);
         let max = (MAX_LATENCY * self.rate as f64) as usize;
-        if q.len() > max {
-            let n = q.len() - max;
-            q.drain(..n);
+        if q.frames.len() > max {
+            let n = q.frames.len() - max;
+            q.frames.drain(..n);
         }
     }
 }
@@ -138,12 +197,31 @@ impl AudioOut {
 mod tests {
     use super::*;
 
+    #[test]
+    fn plays_once_the_cushion_waits_and_again_after_running_dry() {
+        let mut q = Queue {
+            cushion: 3,
+            ..Queue::default()
+        };
+        let one = [0.5; 2];
+        q.frames.extend([one; 2]);
+        assert_eq!(q.next(), [0.0; 2], "two frames are not a cushion");
+        q.frames.push_back(one);
+        assert_eq!([q.next(), q.next(), q.next()], [one; 3]);
+        assert_eq!(q.next(), [0.0; 2], "dry");
+        q.frames.extend([one; 2]);
+        assert_eq!(q.next(), [0.0; 2], "waits for the cushion again");
+        assert_eq!(q.frames.len(), 2, "nothing taken while waiting");
+        q.frames.push_back(one);
+        assert_eq!(q.next(), one);
+    }
+
     /// Plays a 440 Hz tone on the host's output for 3 s: run by hand with `--ignored`, listening.
     #[test]
     #[ignore = "plays on the host's speakers"]
     fn plays_a_tone() {
         let mut out = AudioOut::open();
-        eprintln!("{}", out.description);
+        eprintln!("{}", out.device.description);
         let rate = 32000;
         for chunk in 0..150 {
             let frames: Vec<[i16; 2]> = (0..rate / 50)

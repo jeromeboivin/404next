@@ -15,7 +15,7 @@ use four0four_next_machine::midi::{self, Event};
 use four0four_next_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report, wav, wsp};
 
 use crate::audio_out::AudioOut;
-use crate::midi_port::MidiPort;
+use crate::midi_port::{self, MidiPort};
 use crate::panel_view::PanelView;
 
 /// Instructions per run call while running (a breakpoint check costs nothing; this only bounds
@@ -63,6 +63,8 @@ pub struct Debugger {
     message: String,
     panel: PanelView,
     midi_port: MidiPort,
+    /// What the MIDI IN port received.
+    midi_in: std::sync::mpsc::Receiver<Vec<u8>>,
     audio: AudioOut,
     capture: Option<Capture>,
     /// When the last frame ran, for the pacing.
@@ -101,6 +103,7 @@ impl Debugger {
         capture: Option<Capture>,
     ) -> Result<Debugger, String> {
         let machine = boot(&file, latch, &inputs)?;
+        let (midi_port, midi_in) = MidiPort::new();
         Ok(Debugger {
             file,
             inputs,
@@ -117,7 +120,8 @@ impl Debugger {
             tab: Tab::Trace,
             message: String::new(),
             panel: PanelView::default(),
-            midi_port: MidiPort::default(),
+            midi_port,
+            midi_in,
             audio: AudioOut::open(),
             capture,
             last_frame: None,
@@ -197,9 +201,9 @@ impl Debugger {
     fn audio_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Audio out").strong());
-            ui.checkbox(&mut self.audio.muted, "mute");
+            ui.checkbox(&mut self.audio.feed.muted, "mute");
         });
-        ui.label(&self.audio.description);
+        ui.label(&self.audio.device.description);
         let w = &self.machine.bus.wsp;
         ui.label(format!(
             "WSP: {:.2} s at {} Hz, {} dropouts, {} line input frames ({} to come)",
@@ -497,7 +501,7 @@ impl eframe::App for Debugger {
         }
         if self.running {
             self.stop = None;
-            self.midi_port.feed(&mut self.machine);
+            midi_port::feed(&self.midi_in, &mut self.machine);
             self.run_frame();
             ui.ctx().request_repaint();
         } else {

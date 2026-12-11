@@ -9,8 +9,15 @@
 //! - The front edge: the SD slot pulls the card out or puts it back.
 //! - Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5, banks on 6–0.
 //!
-//! The machine is paced by the wall clock, as in the debugger.
+//! The machine runs on a thread of its own, paced by the wall clock, and hands its sound to the
+//! audio output there: drawing the window takes no time from it, and a window the host stops
+//! drawing doesn't stop the sound. Once per frame the window takes the machine for a moment, to
+//! press and release what the pointer and the keys hold and to read the LEDs and the display.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -21,17 +28,131 @@ use four0four_next_machine::clock::{CPU_HZ, ms};
 use four0four_next_machine::panel::{BUTTONS, Button, KNOBS};
 use four0four_next_machine::{Machine, Options, Stop, midi};
 
-use crate::audio_out::AudioOut;
+use crate::audio_out::{AudioFeed, AudioOut, Device};
 use crate::debugger::{Capture, Inputs, boot};
-use crate::midi_port::MidiPort;
+use crate::midi_port::{self, MidiPort};
 use crate::panel_art::{Art, button_id};
 
-/// Instructions per run call.
-const SLICE: u64 = 300_000;
-/// Host time a frame may spend running the machine.
-const FRAME_BUDGET: Duration = Duration::from_millis(25);
-/// Machine time a frame may catch up at most, when the window was held up.
-const MAX_CATCH_UP: u64 = CPU_HZ / 10;
+/// Instructions per run between two chances for the window to take the machine (a few ms of
+/// host time).
+const SLICE: u64 = 100_000;
+/// How far the machine may fall behind the wall clock before the time it lost is given up, so
+/// that after a hold-up it doesn't race to catch up.
+const MAX_LAG: u64 = CPU_HZ / 10;
+/// How long the window waits before drawing again when nothing happens: about 30 frames a second
+/// come of it (egui draws at once for the pointer and the keys). Each frame takes some of the CPU
+/// time the machine runs on, even on its own thread (a graphics chip on the CPU's die shares
+/// its cache and power budget): at 75 frames a second the machine needs about 10 % more.
+const FRAME_INTERVAL: Duration = Duration::from_millis(50);
+/// How often the speed is measured.
+const SPEED_EVERY: Duration = Duration::from_millis(250);
+
+/// The machine and what goes with it, shared by the window and the thread that runs it.
+struct Engine {
+    /// `None` only while switching on.
+    machine: Option<Machine>,
+    powered: bool,
+    /// Why the machine stopped, if it did.
+    stopped: Option<String>,
+    audio: AudioFeed,
+    capture: Option<Capture>,
+    /// Machine seconds per host second, measured by the runner.
+    speed: f64,
+    /// Set when the machine was switched off or replaced: the runner starts its pacing again.
+    restart: bool,
+}
+
+struct Shared {
+    engine: Mutex<Engine>,
+    /// The window is waiting for the engine: the runner lets it go first.
+    waiting: AtomicBool,
+    /// The window is closing: the runner returns.
+    quit: AtomicBool,
+}
+
+impl Shared {
+    /// The engine, for the window: the runner lets go of it after its current slice.
+    fn lock(&self) -> MutexGuard<'_, Engine> {
+        self.waiting.store(true, Ordering::Release);
+        let guard = self.engine.lock().unwrap_or_else(|e| e.into_inner());
+        self.waiting.store(false, Ordering::Release);
+        guard
+    }
+}
+
+/// Runs the machine against the wall clock until the window closes, a slice at a time, handing
+/// what the WSP played to the audio output and what MIDI IN received to the machine between
+/// slices.
+fn runner(shared: Arc<Shared>, midi_in: Receiver<Vec<u8>>) {
+    // The wall clock and machine time the pacing counts from, and the speed's.
+    let mut anchor: Option<(Instant, u64)> = None;
+    let mut measure: Option<(Instant, u64)> = None;
+    while !shared.quit.load(Ordering::Acquire) {
+        while shared.waiting.load(Ordering::Acquire) {
+            thread::yield_now();
+        }
+        let mut guard = shared.engine.lock().unwrap_or_else(|e| e.into_inner());
+        let e = &mut *guard;
+        if std::mem::take(&mut e.restart) {
+            anchor = None;
+            measure = None;
+        }
+        let running = e.powered && e.stopped.is_none();
+        let Some(m) = e.machine.as_mut().filter(|_| running) else {
+            anchor = None;
+            measure = None;
+            drop(guard);
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        };
+        let now = Instant::now();
+        let (t0, c0) = *anchor.get_or_insert((now, m.bus.now));
+        let target = c0 + (now.duration_since(t0).as_secs_f64() * CPU_HZ as f64) as u64;
+        if m.bus.now >= target {
+            drop(guard);
+            thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        if target - m.bus.now > MAX_LAG {
+            anchor = Some((now, m.bus.now.saturating_sub(MAX_LAG / 2)));
+        }
+        let (w0, c0) = *measure.get_or_insert((now, m.bus.now));
+        midi_port::feed(&midi_in, m);
+        match m.run(SLICE, &[]) {
+            Stop::Limit => {}
+            stop => e.stopped = Some(stop.to_string()),
+        }
+        let frames = m.bus.wsp.take_output();
+        let reached = m.bus.now;
+        e.audio.push(&frames, m.bus.wsp.rate);
+        if let Some(c) = &mut e.capture {
+            c.frames.extend_from_slice(&frames);
+        }
+        let wall = w0.elapsed();
+        if wall >= SPEED_EVERY {
+            e.speed = (reached - c0) as f64 / CPU_HZ as f64 / wall.as_secs_f64();
+            measure = Some((Instant::now(), reached));
+        }
+    }
+}
+
+/// What the window shows of the machine, read once per frame.
+#[derive(Default)]
+struct View {
+    powered: bool,
+    stopped: Option<String>,
+    speed: f64,
+    card_in: bool,
+    /// Each control's LED level and whether it is held, in the order of the controls.
+    lights: Vec<(f32, bool)>,
+    segments: [u8; 3],
+    /// CTRL 1–3, by index in [`KNOBS`], 0 to 1.
+    knobs: Vec<f32>,
+    /// The popups' counters.
+    midi: String,
+    line_in: String,
+    dropouts: String,
+}
 
 /// Something on the drawing that does something.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -112,11 +233,14 @@ pub struct Player {
     file: Vec<u8>,
     inputs: Inputs,
     line_in_name: Option<String>,
-    /// `None` only while switching on.
-    machine: Option<Machine>,
-    powered: bool,
-    /// Why the machine stopped, if it did.
-    stopped: Option<String>,
+    shared: Arc<Shared>,
+    runner: Option<JoinHandle<()>>,
+    view: View,
+    /// What the window changed since the last frame, for the machine: knob positions, and
+    /// clicks on POWER and on the card slot.
+    knob_moves: Vec<(usize, u16)>,
+    power_clicked: bool,
+    card_clicked: bool,
     /// The card while it is out of the slot.
     removed: Option<Card>,
     card_out: Option<String>,
@@ -131,10 +255,8 @@ pub struct Player {
     mic_level: f32,
     popup: Option<Popup>,
     midi_port: MidiPort,
-    audio: AudioOut,
-    capture: Option<Capture>,
-    last_frame: Option<Instant>,
-    speed: f64,
+    device: Device,
+    muted: bool,
     /// What the status line shows, so it changes calmly: the speed, refreshed twice a second, and whether the
     /// sound has gaps, on below 95 % and off again only above 98 %.
     shown_speed: f64,
@@ -173,13 +295,38 @@ impl Player {
             controls.push((c, r));
         }
         let machine = boot(&file, false, &inputs)?;
+        let AudioOut { device, feed } = AudioOut::open();
+        let shared = Arc::new(Shared {
+            engine: Mutex::new(Engine {
+                machine: Some(machine),
+                powered: true,
+                stopped: None,
+                audio: feed,
+                capture,
+                speed: 0.0,
+                restart: false,
+            }),
+            waiting: AtomicBool::new(false),
+            quit: AtomicBool::new(false),
+        });
+        let (midi_port, midi_in) = MidiPort::new();
+        let runner = {
+            let shared = shared.clone();
+            thread::Builder::new()
+                .name("machine".into())
+                .spawn(move || runner(shared, midi_in))
+                .map_err(|e| format!("starting the machine's thread: {e}"))?
+        };
         Ok(Player {
             file,
             inputs,
             line_in_name,
-            machine: Some(machine),
-            powered: true,
-            stopped: None,
+            shared,
+            runner: Some(runner),
+            view: View::default(),
+            knob_moves: vec![],
+            power_clicked: false,
+            card_clicked: false,
             removed: None,
             card_out,
             art,
@@ -190,23 +337,17 @@ impl Player {
             volume: 0.8,
             mic_level: 0.5,
             popup: None,
-            midi_port: MidiPort::default(),
-            audio: AudioOut::open(),
-            capture,
-            last_frame: None,
-            speed: 0.0,
+            midi_port,
+            device,
+            muted: false,
             shown_speed: 0.0,
             shown_at: None,
             slow: false,
         })
     }
 
-    fn machine(&mut self) -> &mut Machine {
-        self.machine.as_mut().expect("a machine")
-    }
-
-    /// Presses and releases buttons so the machine's panel matches what is held here.
-    fn apply_buttons(&mut self) {
+    /// Hands the window's input to the machine and reads what the window shows, under one lock.
+    fn sync(&mut self) {
         let want: Vec<(&'static Button, bool)> = BUTTONS
             .iter()
             .map(|b| {
@@ -216,21 +357,81 @@ impl Player {
                 )
             })
             .collect();
-        let m = self.machine();
-        for (b, down) in want {
-            if down != m.bus.ports.panel.is_held(b) {
-                m.bus.button(b, down);
+        let shared = self.shared.clone();
+        let mut guard = shared.lock();
+        let e = &mut *guard;
+        if std::mem::take(&mut self.power_clicked) {
+            self.switch_power(e);
+        }
+        if std::mem::take(&mut self.card_clicked) {
+            self.toggle_card(e);
+        }
+        if self.runner.as_ref().is_some_and(|t| t.is_finished()) {
+            e.stopped
+                .get_or_insert_with(|| "the machine's thread ended".into());
+        }
+        e.audio.volume = self.volume;
+        e.audio.muted = self.muted;
+        let powered = e.powered;
+        let m = e.machine.as_mut().expect("a machine");
+        for (k, v) in self.knob_moves.drain(..) {
+            m.bus.knob(k, v);
+        }
+        if powered {
+            for (b, down) in want {
+                if down != m.bus.ports.panel.is_held(b) {
+                    m.bus.button(b, down);
+                }
             }
         }
+
+        // What the firmware drives: each button's LED and whether it is down, and the display.
+        let now = m.bus.now;
+        let panel = &mut m.bus.ports.panel;
+        let v = &mut self.view;
+        v.lights = self
+            .controls
+            .iter()
+            .map(|(c, _)| match c {
+                Control::Button(b) => (
+                    match b.light {
+                        Some(l) if powered => panel.light(now, l).clamp(0.0, 1.0),
+                        _ => 0.0,
+                    },
+                    panel.is_held(b),
+                ),
+                _ => (0.0, false),
+            })
+            .collect();
+        v.segments = if powered { panel.segments(now) } else { [0; 3] };
+        v.knobs = KNOBS
+            .iter()
+            .map(|(_, i)| m.bus.adc.inputs[*i] as f32 / 1023.0)
+            .collect();
+        v.card_in = m.bus.sdhi.card.is_some();
+        let s = &m.bus.scif;
+        v.midi = format!(
+            "{} bytes received, {} lost (receiver off), {} overruns",
+            s.received, s.dropped, s.overruns
+        );
+        v.line_in = format!(
+            "{} frames played in, {} to come",
+            m.bus.wsp.stats.line_in,
+            m.bus.wsp.line_in_pending()
+        );
+        v.dropouts = format!("{} dropouts", m.bus.wsp.stats.underruns);
+        v.powered = powered;
+        v.stopped = e.stopped.clone();
+        v.speed = e.speed;
     }
 
-    fn switch_power(&mut self) {
-        if self.powered {
-            self.powered = false;
-            self.last_frame = None;
+    fn switch_power(&mut self, e: &mut Engine) {
+        e.restart = true;
+        if e.powered {
+            e.powered = false;
             return;
         }
-        let old = self.machine.take().expect("a machine");
+        let old = e.machine.take().expect("a machine");
         let knobs = old.bus.adc.inputs;
         match old.power_cycle(&Options::default()) {
             Ok(mut m) => {
@@ -241,87 +442,40 @@ impl Player {
                 if let Some((frames, at)) = &self.inputs.line_in {
                     m.bus.wsp.line_in_at(ms(*at), frames.iter().copied());
                 }
-                self.machine = Some(m);
-                self.powered = true;
-                self.stopped = None;
-                self.apply_buttons();
+                e.machine = Some(m);
+                e.powered = true;
+                e.stopped = None;
             }
-            Err(e) => {
+            Err(err) => {
                 // The flash holds no application to start: start the file again, as at launch.
-                self.stopped = Some(format!("{e}; started from the update file again"));
-                self.machine =
-                    Some(boot(&self.file, false, &self.inputs).expect("it booted before"));
-                self.powered = true;
+                e.stopped = Some(format!("{err}; started from the update file again"));
+                e.machine = Some(boot(&self.file, false, &self.inputs).expect("it booted before"));
+                e.powered = true;
             }
         }
     }
 
-    fn toggle_card(&mut self) {
-        let removed = self.removed.take();
-        let m = self.machine();
-        match removed {
+    fn toggle_card(&mut self, e: &mut Engine) {
+        let m = e.machine.as_mut().expect("a machine");
+        match self.removed.take() {
             Some(card) => m.bus.sdhi.insert(card),
-            None => {
-                let card = m.bus.sdhi.remove();
-                self.removed = card;
-            }
+            None => self.removed = m.bus.sdhi.remove(),
         }
     }
 
-    fn card_in(&self) -> bool {
-        self.machine
-            .as_ref()
-            .is_some_and(|m| m.bus.sdhi.card.is_some())
-    }
-
-    /// Runs the machine time that has passed since the last frame, as far as the host keeps up.
-    fn run_frame(&mut self) {
-        let started = Instant::now();
-        let wall = self
-            .last_frame
-            .map_or(Duration::from_millis(16), |t| started - t);
-        self.last_frame = Some(started);
-        let due = (wall.as_secs_f64() * CPU_HZ as f64) as u64;
-        let m = self.machine.as_mut().expect("a machine");
-        self.midi_port.feed(m);
-        let from = m.bus.now;
-        let target = from + due.min(MAX_CATCH_UP);
-        while m.bus.now < target && started.elapsed() < FRAME_BUDGET {
-            match m.run(SLICE, &[]) {
-                Stop::Limit => {}
-                stop => {
-                    self.stopped = Some(stop.to_string());
-                    break;
-                }
-            }
-        }
-        let ran = (m.bus.now - from) as f64 / CPU_HZ as f64;
-        let frames = m.bus.wsp.take_output();
-        let rate = m.bus.wsp.rate;
-        if wall.as_secs_f64() > 0.0 {
-            let now = ran / wall.as_secs_f64();
-            self.speed = if self.speed == 0.0 {
-                now
-            } else {
-                0.9 * self.speed + 0.1 * now
-            };
-        }
+    /// Updates what the status line shows of the speed: twice a second, so it reads calmly.
+    fn update_status(&mut self) {
         if self
             .shown_at
             .is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
         {
             self.shown_at = Some(Instant::now());
-            self.shown_speed = self.speed;
+            self.shown_speed = self.view.speed;
             self.slow = if self.slow {
-                self.speed < 0.98
+                self.view.speed < 0.98
             } else {
-                self.speed < 0.95
+                self.view.speed < 0.95
             };
-        }
-        self.audio.volume = self.volume;
-        self.audio.push(&frames, rate);
-        if let Some(c) = &mut self.capture {
-            c.frames.extend_from_slice(&frames);
         }
     }
 
@@ -334,10 +488,7 @@ impl Player {
 
     fn knob_value(&self, c: Control) -> f32 {
         match c {
-            Control::Ctrl(k) => self
-                .machine
-                .as_ref()
-                .map_or(0.5, |m| m.bus.adc.inputs[KNOBS[k].1] as f32 / 1023.0),
+            Control::Ctrl(k) => self.view.knobs.get(k).copied().unwrap_or(0.5),
             Control::Volume => self.volume,
             Control::MicLevel => self.mic_level,
             _ => 0.0,
@@ -348,7 +499,10 @@ impl Player {
         let v = v.clamp(0.0, 1.0);
         match c {
             Control::Ctrl(k) => {
-                self.machine().bus.knob(k, (v * 1023.0).round() as u16);
+                if let Some(shown) = self.view.knobs.get_mut(k) {
+                    *shown = v;
+                }
+                self.knob_moves.push((k, (v * 1023.0).round() as u16));
             }
             Control::Volume => self.volume = v,
             Control::MicLevel => self.mic_level = v,
@@ -398,8 +552,8 @@ impl Player {
         }
         if response.clicked() {
             match target {
-                Some(Control::Power) => self.switch_power(),
-                Some(Control::CardSlot) => self.toggle_card(),
+                Some(Control::Power) => self.power_clicked = true,
+                Some(Control::CardSlot) => self.card_clicked = true,
                 Some(Control::MidiIn) => self.popup = Some(Popup::Midi),
                 Some(Control::LineIn) => self.popup = Some(Popup::LineIn),
                 Some(Control::LineOut | Control::Phones) => self.popup = Some(Popup::Output),
@@ -427,9 +581,7 @@ impl Player {
                 }
             });
         }
-        if self.powered {
-            self.apply_buttons();
-        }
+        self.sync();
         if let Some(c) = target.filter(|_| self.dragging.is_none()) {
             response.on_hover_text_at_pointer(c.hint());
         }
@@ -450,29 +602,8 @@ impl Player {
                 (r.max.to_vec2() / self.art.size).to_pos2(),
             )
         };
-        // What the firmware drives: each button's LED and whether it is down, and the display.
-        let powered = self.powered;
-        let m = self.machine.as_mut().expect("a machine");
-        let now = m.bus.now;
-        let panel = &mut m.bus.ports.panel;
-        let states: Vec<(f32, bool)> = self
-            .controls
-            .iter()
-            .map(|(c, _)| match c {
-                Control::Button(b) => (
-                    match b.light {
-                        Some(l) if powered => panel.light(now, l).clamp(0.0, 1.0),
-                        _ => 0.0,
-                    },
-                    panel.is_held(b),
-                ),
-                _ => (0.0, false),
-            })
-            .collect();
-        let segments = if powered { panel.segments(now) } else { [0; 3] };
-
         let corner = CornerRadius::same((6.0 * scale).round() as u8);
-        for ((c, r), (level, held)) in self.controls.iter().zip(states) {
+        for ((c, r), &(level, held)) in self.controls.iter().zip(&self.view.lights) {
             let Control::Button(b) = c else { continue };
             let r = r.expand(1.0);
             if level > 0.02 {
@@ -493,7 +624,7 @@ impl Player {
         }
 
         // The display.
-        for (i, bits) in segments.iter().enumerate() {
+        for (i, bits) in self.view.segments.iter().enumerate() {
             if let Some(r) = self.art.rect(&format!("digit-{i}")) {
                 draw_digit(&p, screen_rect(r), *bits);
             }
@@ -518,14 +649,14 @@ impl Player {
         // The power lever and the card.
         if let Some(r) = self.art.rect("switch-power") {
             let r = screen_rect(r).shrink(3.0 * scale);
-            let lever = if self.powered {
+            let lever = if self.view.powered {
                 Rect::from_min_max(r.min, Pos2::new(r.center().x, r.max.y))
             } else {
                 Rect::from_min_max(Pos2::new(r.center().x, r.min.y), r.max)
             };
             p.rect_filled(lever, 2.0 * scale, Color32::from_gray(200));
         }
-        if self.card_in()
+        if self.view.card_in
             && let Some(r) = self.art.rect("slot-sd")
         {
             let r = screen_rect(r);
@@ -540,7 +671,7 @@ impl Player {
                 Color32::WHITE,
             );
         }
-        if let Some(why) = &self.stopped {
+        if let Some(why) = &self.view.stopped {
             p.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -567,13 +698,7 @@ impl Player {
             .show(ctx, |ui| match which {
                 Popup::Midi => {
                     self.midi_port.ui(ui);
-                    if let Some(m) = &self.machine {
-                        let s = &m.bus.scif;
-                        ui.label(format!(
-                            "{} bytes received, {} lost (receiver off), {} overruns",
-                            s.received, s.dropped, s.overruns
-                        ));
-                    }
+                    ui.label(&self.view.midi);
                 }
                 Popup::LineIn => {
                     match &self.line_in_name {
@@ -584,21 +709,13 @@ impl Player {
                             ui.label("Nothing: start with --line-in <file.wav> to sample a file.")
                         }
                     };
-                    if let Some(m) = &self.machine {
-                        ui.label(format!(
-                            "{} frames played in, {} to come",
-                            m.bus.wsp.stats.line_in,
-                            m.bus.wsp.line_in_pending()
-                        ));
-                    }
+                    ui.label(&self.view.line_in);
                 }
                 Popup::Output => {
-                    ui.label(&self.audio.description);
-                    ui.checkbox(&mut self.audio.muted, "mute");
+                    ui.label(&self.device.description);
+                    ui.checkbox(&mut self.muted, "mute");
                     ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).text("VOLUME"));
-                    if let Some(m) = &self.machine {
-                        ui.label(format!("{} dropouts", m.bus.wsp.stats.underruns));
-                    }
+                    ui.label(&self.view.dropouts);
                 }
             });
         if !open {
@@ -610,7 +727,7 @@ impl Player {
         // One line that doesn't wrap, so the panel above keeps its size whatever the text says.
         ui.horizontal(|ui| {
             let small = |t: String| egui::RichText::new(t).small();
-            if !self.powered {
+            if !self.view.powered {
                 ui.label(small("power off".into()));
             } else if self.slow {
                 ui.colored_label(
@@ -625,9 +742,9 @@ impl Player {
             }
             ui.label(small(format!(
                 "card {}",
-                if self.card_in() { "in" } else { "out" }
+                if self.view.card_in { "in" } else { "out" }
             )));
-            ui.label(small(format!("MIDI {} messages", self.midi_port.count)));
+            ui.label(small(format!("MIDI {} messages", self.midi_port.count())));
             if !self.sticky.is_empty() {
                 ui.label(small(format!("held: {}", self.sticky.join(", "))));
             }
@@ -638,12 +755,8 @@ impl Player {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if self.powered && self.stopped.is_none() {
-            self.run_frame();
-        } else {
-            self.last_frame = None;
-        }
-        ui.ctx().request_repaint();
+        self.update_status();
+        ui.ctx().request_repaint_after(FRAME_INTERVAL);
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::from_gray(12)))
@@ -660,8 +773,13 @@ impl eframe::App for Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
+        self.shared.quit.store(true, Ordering::Release);
+        if let Some(t) = self.runner.take() {
+            drop(t.join());
+        }
         let Some(path) = &self.card_out else { return };
-        let card = self
+        let engine = self.shared.lock();
+        let card = engine
             .machine
             .as_ref()
             .and_then(|m| m.bus.sdhi.card.as_ref().map(|c| &c.contents))
