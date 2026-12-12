@@ -104,6 +104,22 @@ Each step ends with something runnable and a check that proves it. L1 comes firs
 
 **L1: Live resample.** Lift the three rules in the fork: the 8 parked voices, the sequencer stop at the sampler
 start, and the muting while choosing the destination. The final REC starts recording at once.
+The hooks, all keyed on "the page shown is the resample page" (`*0x0CDAF934` → vtable 0x0C12F270):
+1. *Hear while choosing:* the page's "may this event sound?" method (vtable +60, 0x0C0CB170) rewritten in place
+   to answer 3 (all but pads) in states 1 and 2, 0 otherwise. Proven in the emulator.
+2. *No standby drop:* the note handler's first call (literal 0x0C089478, loaded once) goes to a stub that answers
+   "go on" on the resample page, so the mode-1 drop is skipped and answer 1 decides. Line-in standby keeps its
+   drop.
+3. *Keep the pattern:* the arm's sequencer stop (literal 0x0C090160 at 0x0C090038) goes to a stub that skips it on
+   the resample page.
+4. *Start at once:* the page's event method (vtable +28) is wrapped. When REC takes it from state 2 to 3 with a
+   pattern playing, it posts a MARK command with our own argument. In the sample task, the MARK handler (already
+   hooked for chop mode) calls the armed-start check 0x0C08FDDC, which sends Roland's own start. With no pattern,
+   it waits for a pad as in stock.
+5. *Voices:* the reservation (0x0C084EE8, called once, through literal 0x0C0842BC) takes its counts as
+   immediates, so it can't be switched per page in place. Either line-in gets 12 voices too (two immediates, as
+   build A), or a stub redoes the reservation for line-in.
+
 *Done when* scripted sessions show a pattern heard without a gap from RESAMPLE to after REC ends, a recording
 that starts on the final REC with up to 12 voices, a plain resample with no pattern, and the gate passes; and
 the owner has run the hardware checklist (stereo, long and Time Modify pads, a slow card).
