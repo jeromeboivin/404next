@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (3.01)
+
+- **Live resample:** RESAMPLE with a pattern playing. The pattern plays on and is heard while you choose the
+  destination (pads holding a sample stay silent there), through the recording and after it. The final REC records
+  at once, wherever the pattern is (1.07 stopped the pattern, and waited for the next pad or note). All 12 voices play
+  while recording (1.07: 4 mono or 2 stereo); line-in sampling gets the 12 voices too, and still stops the pattern.
+  With nothing playing, a resample also records from its final REC, as sampling does.
+
 ## v3.00
 
 The first release as **404Next** (built on EXTRAfirmware v2.30, whose changes are listed below). The version screen

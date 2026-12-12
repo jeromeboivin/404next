@@ -1,0 +1,121 @@
+name = "sampling the line input stops a playing pattern, and pads stay silent until recording starts"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Import the tone to sample pad A1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+# Pattern A1: pad 1 once at its start, then two measures (about 4.7 s) to the loop.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = " 1.1"
+within = "6s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "3s"
+
+[[step]]
+wait = "300ms"
+
+# Play it, and leave pattern mode: it plays on.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+# REC for sampling: the pattern stops.
+[[step]]
+tap = "REC"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "5s"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "12"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"

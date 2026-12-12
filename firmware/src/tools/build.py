@@ -224,6 +224,32 @@ VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x
 # the page is shown, and test mode is off (TEST_GATE). Everything else that points into the block is a literal of
 # test page code that is already known dead (the areas above).
 VT, VT_END = 0x0C12F6B0, 0x0C1303BC
+# 404Next 3.01, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
+# pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
+# through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.
+LIVE_RESAMPLE = (
+    # Voices: the record start's reservation parks 0 voices (mov #0,r4 / mov #0,r6): all 12 play while recording.
+    # Shared with line-in sampling, which gets 12 voices too.
+    (0x0C084EFE, 0xE400), (0x0C084F16, 0xE600),
+    # The arm no longer stops the sequencer (nop for its jsr/n); line-in sampling still stops it on its own page.
+    (0x0C09003A, 0x0009),
+    # The note handler no longer drops every event while the recorder waits (mode 1): bra to its normal path, where
+    # the page shown decides (line-in's page keeps its pads silent).
+    (0x0C08934C, 0xA000),
+    # The resample page's final REC asks the sample task to start at once, request(2) as line-in's does, instead of
+    # waiting for the next event: mov.l <request>,r3 (its own literal 0x0C0CAB40); nop; jsr @r3; mov #2,r4.
+    (0x0C0CA9E4, 0xD356), (0x0C0CA9E6, 0x0009), (0x0C0CA9E8, 0x430B), (0x0C0CA9EA, 0xE402),
+    # The resample page's "may this event sound?" method (vtable +60): 3 (all but pads) while choosing the destination
+    # (states 1 and 2), 0 (all) otherwise. mov.l @(8,r4),r3; add #-1,r3; mov #2,r2; cmp/hi r3,r2; movt r0;
+    # neg r0,r0; rts; and #3,r0.
+    (0x0C0CB170, 0x5342), (0x0C0CB172, 0x73FF), (0x0C0CB174, 0xE202), (0x0C0CB176, 0x3236),
+    (0x0C0CB178, 0x0029), (0x0C0CB17A, 0x600B), (0x0C0CB17C, 0x000B), (0x0C0CB17E, 0xC903),
+)
+LIVE_OLD_SHA = '35117c48d01ad5d3'                    # first 16 hex digits of SHA-256 over the stock halfwords, in order
+LIVE_REQ_LIT, LIVE_REQ_FN = 0x0C0CAB40, 0x0C0929D4   # the resample page's literal of request(n)
+LIVE_METHOD = (0x0C0CB170, 0x0C0CB180)               # the rewritten method: reached only through its vtable slot
+LIVE_REC = (0x0C0CA9E4, 0x0C0CA9EC)                  # the rewritten call
+
 CHOP_FULL = os.environ.get('CHOP_STAGE', 'B').upper() != 'A'   # A: the menu only (no hooks, pad_fp stays in the helper)
 # Roland's head buffer close 0x0C08A880 resets the PAD_INFO entry of the buffer's pad through its own literal, loaded
 # at its two calls (jsr/n @r3; jsr @r3)
@@ -653,6 +679,15 @@ def build(official):
     assert f'#define EXT_BASE    {EXTRAM:#010X}u'.replace('0X', '0x') in hdr and f'#define EXT_MAX     {EXTRAM_LEN:#x}u' in hdr, 'ext.h'
     put32(new, HEAP_LO, CHOPRAM, EXTRAM + EXTRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
+    old = b''.join(img[a - BASE:a - BASE + 2] for a, _ in LIVE_RESAMPLE)
+    assert hashlib.sha256(old).hexdigest()[:16] == LIVE_OLD_SHA, 'live resample sites'
+    assert u32(img, LIVE_REQ_LIT) == LIVE_REQ_FN and (LIVE_REC[0] & ~3) + 4 + 0x56 * 4 == LIVE_REQ_LIT, 'request literal'
+    assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == LIVE_METHOD[0]] == \
+        [0x0C12F2AC], 'the resample page method is reached only through its vtable slot'
+    for lo, hi in (LIVE_METHOD, LIVE_REC):
+        assert not branches_into(img, lo, hi) and not const_loads_into(img, lo, hi, []), f'into {lo:#x}'
+    for a, op in LIVE_RESAMPLE:
+        new[a - BASE:a - BASE + 2] = struct.pack('>H', op)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
     new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
     for a, old_op, new_op in VERSION_TEXT:
@@ -749,6 +784,7 @@ def build(official):
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
                set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
+               {a - BASE + k for a, _ in LIVE_RESAMPLE for k in range(2)} |
                ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
