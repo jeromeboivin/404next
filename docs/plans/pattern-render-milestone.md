@@ -27,6 +27,7 @@ not hardware ones, and its build A resampled an 11-voice pattern through an effe
 - **No pattern playing:** a plain resample, as stock, but with all 12 voices.
 - **Everything heard is captured:** the pattern, pads played meanwhile, and the effects that are on.
 - **Voices:** all 12, as when not recording.
+- **Line-in sampling stays stock:** the pattern stops and 4 voices remain. Only the resample page changes.
 
 ## Decisions: pattern render (2026-12-11)
 
@@ -94,7 +95,6 @@ As settled with the owner:
 | Where level, velocity and per-pad LO-FI are applied (CPU or WSP) | R3 | The disassembly; comparing the mixer's output with the pad's file |
 | The real output gain (for "as heard") | R3 | On the SP-404A: resample one dry pad at level 127 on stock and compare with the pad's own file |
 | How stock mono sampling makes mono from the two channels | R4 | The disassembly of the sampling copy, and a mono sampling in the emulator |
-| Whether line-in sampling keeps the stock rules (the reservation is shared, the standby check too) | L1 | The owner decides |
 | Whether the card keeps up with 12 stereo voices, long, Time Modify or varispeed pads while recording, on a slow card | L1 | The rest of the prototype's hardware checklist |
 | Room in the loader for the hooks the render page needs (pattern mode, RESAMPLE) | R2 | The loader's map; the existing hook stubs |
 
