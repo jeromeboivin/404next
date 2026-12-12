@@ -10,6 +10,25 @@ Code:
 
 Addresses are in the 1.07 image, and `symbols/1.07.sym` names them.
 
+## The chip
+
+Roland's *SP-404SX Service Notes* (Sep. 2009, last revised Apr. 2017), page 20, the block diagram (the parts list
+gives no main board ICs, and the 2017 revision removed the main board's circuit diagrams):
+
+- **IC18: WSP**, with no part number or maker given. No datasheet, instruction set or register map is public:
+  what this page says of its registers comes from what 1.07 does.
+- **Wired to the CPU** on chip select XCS4 and the 16-bit data bus, with DREQ0/1 and DACK0/1 (DMA channels 0 and
+  1, which carry the blocks), and SYNC, XWSPWAIT (a wait line) and XWSPINT (an interrupt line). The bus clock
+  (BUSCK) goes to it too.
+- **Its own memory**: IC19, an 8 MB SDRAM, on a bus marked 14-bit, probably the effects' delay buffers. The CPU
+  doesn't see it.
+- **Its own clock**: crystal X2 at 16.9344 MHz, 384 × 44.1 kHz. The audio clock is the WSP's, not the CPU's.
+- **Its own core supply**: 1.5 V from IC26, an LDO (UPD120N15).
+- **The converters**: IC13, an AKM AK4556 codec, between the WSP and the analog stages.
+
+The original SP-404 (2005) had another DSP: its service notes list IC10 as "TC220CCA0AF-B01(MR3)". The SX's
+notes give no marking for IC18.
+
 ## What 1.07 does with it
 
 1.07 uses the WSP at 0x30000000, the uncached view of CS4 (0x10000000).

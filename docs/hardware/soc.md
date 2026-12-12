@@ -15,6 +15,12 @@ Sources: Renesas *SH7263 Group User's Manual: Hardware*, R01UH0459EJ0400 Rev. 4.
 *SH7203 Group User's Manual: Hardware*, R01UH0458EJ0400 Rev. 4.00. These are kept locally in
 `reference/renesas/`, which is gitignored. Section numbers below refer to the SH7263 manual.
 
+Roland's *SP-404SX Service Notes* (Sep. 2009, last revised Apr. 2017), page 20, the block diagram, confirms it:
+**IC4: CPU SH7263**, with crystal X1 at 16.665 MHz. The same diagram shows the rest of the main board: IC6 and IC7,
+two 8 MB SDRAMs on CS3 (32-bit); IC5, a 4 MB NOR flash on CS0 (16-bit); the WSP on CS4 (`wsp.md`); the SD card slot
+(CN3); and IC20, a PWM generator wired to the panel board. The firmware scan below came first and found the same
+part.
+
 ## How we know
 
 The evidence comes from a static scan of the 1.07 application image (`scripts/peripheral-fingerprint.py`;
