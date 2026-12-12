@@ -118,6 +118,41 @@ These were found while writing the tests.
 - **Recordings.** 1.07 turns GATE and LOOP on for what it records, so the pad plays only while held. It wrote
   the recording as `C0000001.WAV` on a card the SP-404 formatted.
 
+## The DSP's memory (investigation, not modelled)
+
+What 1.07's writes through the index (+0x0C) and data (+0x0A 16-bit, +0x08 32-bit) registers show, traced in the
+emulator on 1.07 at power-on and while effects are switched and their knobs turned. Each data write advances the
+index by one. The two cores have the same layout. No values from 1.07 are recorded here.
+
+- **Program: indexes 0x1000–0x27FF, 1536 slots of four.** 1.07 fills three halfwords of each slot (slot+0 to
+  slot+2) and writes slot+3 alone. The third halfword is a coefficient: a knob's new value, written at slot+3, is
+  what the upload put in slot+2 for the same knob position. So slot+3 probably updates the coefficient alone,
+  perhaps through a ramp. That leaves a 32-bit instruction and a 16-bit coefficient per step, which is the XP's
+  layout (a 28-bit instruction paired with a 16-bit coefficient; `giulioz/roland-dsps`, as indexed by DeepWiki).
+- **The second instruction halfword ends in a memory address.** Its low byte varies like an operand address, and
+  in a block of code repeated four times it steps by one each time. Filter+Drive's addresses are 0xC0–0xD8. The XP
+  addresses its ramped working RAM (IRAM3) at 0xC0–0xFF.
+- **Working RAM: indexes 0x3000–0x30BF, 192 words of 32 bits** (written at +0x08). That is the XP's three blocks
+  of 64 × 32-bit working RAM.
+- **Indexes 0x4000–0x47FF: 2048 halfwords,** written once at power-on. Not identified (tables?).
+- **Speed.** 1536 steps a sample at 44.1 kHz is 4 × 384 × 44.1 kHz: four times the WSP's 16.9344 MHz crystal,
+  one step a cycle. This is only arithmetic: nothing shows that every slot runs each sample.
+- **Effects.** FX 1's program (Filter+Drive) is in core 1 from power-on, and switching it on writes only a few
+  control registers (+0x004, +0x12C). FX 2 to FX 5 upload their own program into core 1 when switched on, about
+  1,750 slots each.
+- **Knobs write coefficients, not code.** With Filter+Drive: CTRL 1 (cutoff) rewrites one coefficient, rising
+  non-linearly over its travel; CTRL 2 (resonance) two, one going from −1.0 toward 0 in Q15, like a filter's
+  damping term, and one falling like a gain compensation; CTRL 3 (drive) three, two rising (input gains) and one
+  falling (output level). Moving a knob quickly gives two writes a step, as if 1.07 smooths it.
+- **Writes 1.07 repeats.** Core 0's coefficients at 0x1A6B, 0x1A87, 0x1ABB and 0x1ADB are rewritten all the
+  time, alternating between two values. The resample routing word at 0x19DC (above) is one of core 0's slots, and
+  the 0x1007 and 0x19F7 writes are coefficient updates of slots 0x1004 and 0x19F4.
+
+To emulate an effect, the rest of the instruction would have to be decoded: the operation fields (the XP's `st`
+and `col`), the first halfword (perhaps external RAM and output control), and how the program reaches the 8 MB
+SDRAM. The next step would be to compare the slots of the five effects, then check a decoded program against a
+recording of the same effect from an SP-404A.
+
 ## Tests
 
 `tests/audio.rs` uses tones imported with the stock import: 12 mono tones on bank A and 6 stereo tones on bank B,
