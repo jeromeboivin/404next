@@ -148,8 +148,50 @@ index by one. The two cores have the same layout. No values from 1.07 are record
   time, alternating between two values. The resample routing word at 0x19DC (above) is one of core 0's slots, and
   the 0x1007 and 0x19F7 writes are coefficient updates of slots 0x1004 and 0x19F4.
 
-To emulate an effect, the rest of the instruction would have to be decoded: the operation fields (the XP's `st`
-and `col`), the first halfword (perhaps external RAM and output control), and how the program reaches the 8 MB
+- **Program shape.** Each effect is 160–350 non-empty steps. All five share a frame at 0x1000–0x1030 and
+  0x209C–0x20C4; each effect's own code lies between 0x1034 and 0x1964. Filter+Drive runs its left and right
+  channels as two copies of the same code, their per-channel operands four addresses apart.
+- **A multiplier bit?** Over the five effects and core 0's program (1,151 distinct instructions), bit 15 of the
+  second halfword goes with a non-zero coefficient in 81% of the steps that set it, and the coefficient is 0 in
+  88% of those that don't.
+- **No load/store field found.** No single field of one or two bits in the 32-bit instruction splits operands into
+  writes and reads that match up (every program reading what it writes), whether exactly or one address apart:
+  the best splits barely beat random ones. Operand addresses may be relative to a base that moves each sample,
+  or stores implicit in the pipeline (the XP stores the previous step's result), which dataflow alone can't
+  show.
+- **One knob switches.** FX 3's CTRL 1 flips between two states: it writes the same two 32-bit values to one of
+  two pairs of working-RAM words, and changes the sign of two coefficients.
+
+### What 1.07's driver shows
+
+The driver's methods (`CWSPDrv`, vtable 0x0C113950; named in `symbols/1.07.sym` as `wsp_*`) write steps,
+coefficients and working RAM, and some of them change one field of a step: they read the step back, mask and
+write it again. Their masks are the first fields known for certain.
+
+- **Programs are tables.** Each effect's program is a table in the 1.07 image, written eight steps a call. Before
+  the first program, 1.07 clears every step with one constant word. The step reads back through the data
+  register, so the WSP's program memory is readable.
+- **Second halfword**: bits 9–0 are an operand address (`wsp_set_operand`). Bits 14–13 scale the coefficient:
+  `wsp_set_coef_scale` takes a scale of 0, 1, 2 or 4 and stores 0, 1, 2 or 3, the XP's coefficient shift table
+  ×1/×2/×4/×16 moved from the coefficient into the instruction. Bit 15 seems to select the multiply by the
+  coefficient (see above: of the steps with it set, 80% have a non-zero coefficient; of those without, 85% have
+  0). Bits 12–10 would then be an operation, eight values, not identified.
+- **Third halfword**: a coefficient, written alone at step + 3 (`wsp_write_coef`). Some steps use it otherwise:
+  the driver also sets its bits 15–13 alone (`wsp_set_coef_top`) and its bits 9–0 alone (`wsp_set_coef_low`), a
+  second address.
+- **The resample routing word** changes the coefficient and its scale, not the operation: the recording takes the
+  mix through a coefficient of about 1/6 at scale ×1 while resampling, and 0.5 at scale ×2 (1.0) otherwise
+  (reading coefficients as Q15).
+- **Working RAM holds 24-bit data and external RAM addresses.** One method writes a value shifted left by 8 (24-bit
+  data in the top of the word). Another changes only bits 20–0 of a word (`wsp_set_iram_addr`): 2^21 words of 4
+  bytes is the WSP's 8 MB SDRAM, so these are delay-line pointers. FX 3's switch moves between two of them.
+- **More registers.** +0x34 reads back a 10-bit value and a flag in bit 10, perhaps the moving base of the
+  operand addresses. +0x04 takes an index (n − 0x380) and +0x12C a 32-bit value (two 16-bit halves) for it: this
+  is what switching FX 1 on writes.
+- **The first halfword is never changed by the driver**, so nothing in 1.07 shows its fields.
+
+To emulate an effect, the rest of the instruction would have to be decoded: the eight operations in bits 12–10 of the
+second halfword, the first halfword (perhaps external RAM and output control), and how the program reaches the 8 MB
 SDRAM. The next step would be to compare the slots of the five effects, then check a decoded program against a
 recording of the same effect from an SP-404A.
 

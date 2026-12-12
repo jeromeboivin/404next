@@ -43,6 +43,21 @@
 0C0951B0 audio_task
 0C17931C stream_to_wsp           # stream object, channel 1
 0C179330 stream_from_wsp         # stream object, channel 0
+0C0A44CC wsp_write_iram           # (drv, index, &u32): index at +0x0C, 32-bit data at +0x08
+0C0A4504 wsp_read_iram            # (drv, index, &u32)
+0C0A46A8 wsp_write_step           # (drv, n, u16[3]): index 0x1000 + 4n, three halfwords at +0x0A
+0C0A4714 wsp_read_step            # (drv, n, u16[3]): reads a step back through +0x0A
+0C0A4764 wsp_write_coef           # (drv, n, u16): index 0x1003 + 4n, the coefficient alone
+0C0A47BC wsp_set_coef_scale       # (drv, n, coef, scale 0/1/2/4): halfword 1 bits 14-13, and the coefficient
+0C0A4830 wsp_set_coef_top         # (drv, n, v): the coefficient's bits 15-13
+0C0A4884 wsp_set_scale_coef_top   # (drv, n, v, scale): both of the above
+0C0A490C wsp_set_reg_12c          # (drv, n, u32): +0x04 = n - 0x380, then 32-bit +0x12C
+0C0A4948 wsp_set_reg_12c_pair     # (drv, n, lo, hi): the same with hi << 16 | lo
+0C0A498C wsp_set_operand          # (drv, n, a): halfword 1 bits 9-0
+0C0A49E4 wsp_set_coef_low         # (drv, n, a): the coefficient's bits 9-0
+0C0A4A9C wsp_read_reg_34          # returns +0x34 bits 9-0 (bit 10 checked against a flag)
+0C0A4B1C wsp_set_iram_addr        # (drv, n, &a): working-RAM word's bits 20-0 (an external RAM address)
+0C0A4B70 wsp_get_iram_addr        # (drv, n, &a)
 
 # I²C (IIC3 channel 1)
 0C0AEDC4 iic1_write              # start, address 0x40, 16-bit register, data bytes, stop
