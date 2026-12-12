@@ -77,7 +77,9 @@ As settled with the owner:
 | The stock import job writes one file onto one pad with Roland's conversion and rollback; the browser already queues it for a load | `docs/firmware/card.md`, `browser.c` |
 | Resampling's voice limit is a rule: the record start parks 8 of the 12 voices (0x0C084EE8, count at 0x0C084EFE and 0x0C084F16) | Prototype, emulator; build A on the SP-404A |
 | The sampler start (0x0C090028) stops the sequencer through 0x0C0B9AA4, called at 0x0C09003A | Prototype, emulator |
-| The resample page keeps the sequencer running but plays none of its notes while it waits for the destination (first REC to final REC) | Prototype, emulator; heard on the SP-404A |
+| The resample page keeps the sequencer running but plays none of its notes while it waits for the destination (first REC to final REC): in state 1 its answer to "may this event sound?" (0x0C0CB170) is "none"; in state 2 the note handler (0x0C089330) drops every event while the recorder mode byte 0x0C17530E is 1 (standby). Pattern notes are event kind 2, pads kind 6 | Prototype, emulator; heard on the SP-404A |
+| After the final REC the recorder starts on the next event, a pad or a pattern note even on an empty pad (0x0C08FDDC, armed block 0x0CC1CB88); sound alone doesn't start it | Prototype, emulator; the A12 recording |
+| Line-in sampling has its own page, stops the pattern at its first REC and starts at the final REC; it shares only the voice reservation | Prototype, emulator |
 | With the first two rules lifted, the SP-404A resampled 11 voices at once through Vinyl Sim and a distortion, without dropouts | Owner's test, 2026-12-12 |
 | The extension RAM is 16 KB; `BROWSER.BIN` is 7,456 B; about 1.4 MB of Roland's heap is free after boot | `ext.h`, `browser.map`, sample-browser milestone |
 
@@ -92,8 +94,7 @@ As settled with the owner:
 | Where level, velocity and per-pad LO-FI are applied (CPU or WSP) | R3 | The disassembly; comparing the mixer's output with the pad's file |
 | The real output gain (for "as heard") | R3 | On the SP-404A: resample one dry pad at level 127 on stock and compare with the pad's own file |
 | How stock mono sampling makes mono from the two channels | R4 | The disassembly of the sampling copy, and a mono sampling in the emulator |
-| Where the resample page drops the pattern's notes while choosing, and what else that check guards | L1 | The disassembly, traces in the emulator |
-| Whether line-in sampling shares the voice and sequencer rules, and whether lifting them there is wanted | L1 | The disassembly; the owner decides |
+| Whether line-in sampling keeps the stock rules (the reservation is shared, the standby check too) | L1 | The owner decides |
 | Whether the card keeps up with 12 stereo voices, long, Time Modify or varispeed pads while recording, on a slow card | L1 | The rest of the prototype's hardware checklist |
 | Room in the loader for the hooks the render page needs (pattern mode, RESAMPLE) | R2 | The loader's map; the existing hook stubs |
 
