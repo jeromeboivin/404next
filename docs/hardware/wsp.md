@@ -61,11 +61,19 @@ It has two cores, with their registers at +0x000 and +0x200.
   - When the queue is empty after audio has started, the frame is silent and counts as a dropout.
 - **Line input.** Frames from the host wait in a queue, which can start at a given machine time. They come back
   in the next block read from 0x3000, on channels 0/1. The other channels read 0.
+- **Resample routing.** 1.07 chooses what it records by rewriting words of the WSP's program: an index write at
+  +0x0C, then three 16-bit data writes at +0x0A. Entering the resample page, and REC for line-in sampling, rewrite
+  the same nine words; only the one at index 0x19DC differs. Its second halfword is 0x9F00 for resampling, the input
+  level for line-in sampling (0x20 by default, with +0x1007 set to it first), and 0xBF00 or 0xBFE0 when recording
+  ends. While it is 0x9F00, the stand-in returns the frames it plays, at the output gain, in place of the line
+  input. The bus still treats these registers as stand-ins and shows the writes to the model
+  (`Wsp::program_write`). Evidence: the trace of both flows on 1.07, and the owner's resample on the SP-404A,
+  whose clean tones came out at 1999 of 2000 (the stand-in's gain gives about 1985).
 - **Busy flags** read 0 at once. The rate register reads back what was written.
 - **Determinism.** The WSP's events are on the machine clock like any other device's. Headless runs with audio
   are as reproducible as before, and the trace hash covers them.
-- **The rest stays a stand-in**: the uploads, the other registers, the effects, and the input gain that CTRL 3
-  sets. The report lists the stand-in accesses as before.
+- **The rest stays a stand-in**: the uploads, the other registers, the effects (a resample records the mix
+  dry), and the input gain that CTRL 3 sets. The report lists the stand-in accesses as before.
 
 ## Host side
 

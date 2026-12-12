@@ -11,13 +11,18 @@
 //! - **Blocks.** 1.07 moves 512-byte blocks: eight channels of 32 16-bit samples, one channel
 //!   after another. Into the WSP (0x2400): four stereo buses (channels 0/1, 4/5, 2/3, 6/7), each
 //!   voice on one of them. Out of the WSP (0x3000): channels 0/1 are what 1.07 records when
-//!   sampling, which here is the line input.
+//!   sampling: the line input, or the mix while resampling.
+//! - **Resample routing.** 1.07 selects what is recorded by rewriting words of the WSP's program
+//!   (index at 0x0C, then three 16-bit data writes at 0x0A). While the word at program index
+//!   0x19DC has 0x9F00 as its second halfword, the WSP records its own output: each frame played
+//!   is also captured. Otherwise it records the line input.
 //! - **Mix.** The four buses are summed and multiplied by [`OUTPUT_GAIN`], saturating at 16
 //!   bits, so a voice at level 127 comes out at about its sample's own level.
 //! - **Busy flags.** A write to register 0x1E of either core starts an operation that 1.07
 //!   waits for (until the register reads 0); it completes at once.
 //!
-//! The other registers, and the program and table uploads, stay stand-ins on the bus.
+//! The other registers, and the program and table uploads, stay stand-ins on the bus; the bus
+//! shows the program writes to [`Wsp::program_write`] for the routing.
 
 use std::collections::VecDeque;
 
@@ -52,6 +57,14 @@ const REQUEST_TO: u32 = 1 << 30;
 
 /// Channel pairs of the four buses in a block sent to the WSP.
 const BUSES: [usize; 4] = [0, 4, 2, 6];
+/// The program index (16-bit) and data (16-bit, three writes per word) registers.
+pub const PROG_INDEX: u32 = 0x000C;
+pub const PROG_DATA: u32 = 0x000A;
+/// The program word that selects what is recorded, and the second halfword 1.07 writes there
+/// to record the mix (resampling). Line-in sampling writes the input level there, and the end of
+/// recording 0xBFxx.
+const ROUTE_INDEX: u32 = 0x19DC;
+const ROUTE_MIX: u16 = 0x9F00;
 
 /// The CS4 offset of `a`, if `a` is in CS4 (cached or uncached).
 pub fn offset(a: u32) -> Option<u32> {
@@ -110,6 +123,11 @@ pub struct Wsp {
     line_in_from: u64,
     /// Line input frames captured, for the next block 1.07 reads.
     captured: VecDeque<[i16; 2]>,
+    /// The program index last written, and the data writes since.
+    prog_index: u32,
+    prog_writes: u8,
+    /// Whether the program routes the mix, not the line input, to the recording.
+    pub resampling: bool,
     pub stats: Stats,
 }
 
@@ -135,6 +153,9 @@ impl Wsp {
             line_in: VecDeque::new(),
             line_in_from: 0,
             captured: VecDeque::new(),
+            prog_index: 0,
+            prog_writes: 0,
+            resampling: false,
             stats: Stats::default(),
         }
     }
@@ -253,7 +274,8 @@ impl Wsp {
             None
         };
         self.stats.line_in += input.is_some() as u64;
-        self.captured.push_back(input.unwrap_or([0, 0]));
+        self.captured
+            .push_back(if self.resampling { out } else { input.unwrap_or([0, 0]) });
         if self.captured.len() > 2 * FRAMES {
             self.captured.pop_front();
         }
@@ -288,6 +310,23 @@ impl Wsp {
             self.from_wsp[2 * f..2 * f + 2].copy_from_slice(&l.to_be_bytes());
             let ri = 2 * (FRAMES + f);
             self.from_wsp[ri..ri + 2].copy_from_slice(&r.to_be_bytes());
+        }
+    }
+
+    /// A write to the program registers (a stand-in on the bus), seen for the routing.
+    pub fn program_write(&mut self, o: u32, size: u8, v: u32) {
+        match (o, size) {
+            (PROG_INDEX, 2) => {
+                self.prog_index = v & 0xFFFF;
+                self.prog_writes = 0;
+            }
+            (PROG_DATA, 2) => {
+                self.prog_writes = self.prog_writes.saturating_add(1);
+                if self.prog_index == ROUTE_INDEX && self.prog_writes == 2 {
+                    self.resampling = v as u16 == ROUTE_MIX;
+                }
+            }
+            _ => {}
         }
     }
 
@@ -391,6 +430,37 @@ mod tests {
             w.tick(w.next_event());
         }
         assert_eq!(w.stats.underruns, 1);
+    }
+
+    #[test]
+    fn resampling_records_what_is_played() {
+        let mut w = running();
+        let route = |w: &mut Wsp, second: u32| {
+            w.program_write(PROG_INDEX, 2, ROUTE_INDEX);
+            for v in [0xFF00, second, 0x1550] {
+                w.program_write(PROG_DATA, 2, v);
+            }
+        };
+        route(&mut w, ROUTE_MIX as u32);
+        assert!(w.resampling);
+        w.line_in((0..40).map(|i| [i, -i]));
+        for i in 0..32 {
+            w.mixed.push_back([100 + i, 7]);
+        }
+        for f in 1..=32 {
+            w.tick(w.frame_time(f));
+        }
+        let _ = w.read(FROM_WSP, 2);
+        let left = |w: &Wsp, f: usize| i16::from_be_bytes([w.from_wsp[2 * f], w.from_wsp[2 * f + 1]]);
+        assert_eq!((left(&w, 0), left(&w, 31)), (100, 131));
+        route(&mut w, 0xBF00);
+        assert!(!w.resampling);
+        // Another word's writes leave the routing alone.
+        w.program_write(PROG_INDEX, 2, 0x19E0);
+        for v in [0xFF00, ROUTE_MIX as u32, 0x1550] {
+            w.program_write(PROG_DATA, 2, v);
+        }
+        assert!(!w.resampling);
     }
 
     #[test]

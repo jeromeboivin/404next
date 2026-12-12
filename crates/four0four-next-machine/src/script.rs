@@ -120,7 +120,7 @@ enum Action {
     ExpectPlays(String),
     ExpectSilence,
     ExpectSound(u64),
-    ExpectSample { pad: String, sound: String },
+    ExpectSample { pad: String, sound: String, played: bool },
 }
 
 fn names(bs: &[&Button]) -> String {
@@ -193,8 +193,12 @@ impl fmt::Display for Action {
             Action::ExpectPlays(sound) => write!(f, "expect_plays = {sound:?}"),
             Action::ExpectSilence => write!(f, "expect_silence = true"),
             Action::ExpectSound(t) => write!(f, "expect_sound = {:?}", duration(*t)),
-            Action::ExpectSample { pad, sound } => {
-                write!(f, "expect_sample = {pad:?}, holds = {sound:?}")
+            Action::ExpectSample { pad, sound, played } => {
+                write!(f, "expect_sample = {pad:?}, holds = {sound:?}")?;
+                if *played {
+                    write!(f, ", as_played = true")?;
+                }
+                Ok(())
             }
         }
     }
@@ -271,6 +275,7 @@ struct RawStep {
     expect_sound: Option<String>,
     expect_sample: Option<String>,
     holds: Option<String>,
+    as_played: Option<bool>,
 }
 
 fn buttons(names: Names) -> Result<Vec<&'static Button>, String> {
@@ -391,6 +396,7 @@ impl RawStep {
             ),
             ("after", self.after.is_some(), &["line_in"]),
             ("holds", self.holds.is_some(), &["expect_sample"]),
+            ("as_played", self.as_played.is_some(), &["expect_sample"]),
         ];
         for (key, set, owners) in modifiers {
             if set && !owners.contains(&action) {
@@ -491,6 +497,7 @@ impl RawStep {
             Action::ExpectSample {
                 pad: pad(&p)?,
                 sound: plain(name, "holds")?,
+                played: self.as_played.unwrap_or(false),
             }
         } else {
             unreachable!("one action was given")
@@ -970,7 +977,7 @@ impl<'a> Runner<'a> {
                     }
                 }
             }
-            Action::ExpectSample { pad, sound } => {
+            Action::ExpectSample { pad, sound, played } => {
                 let card = &mut m
                     .bus
                     .sdhi
@@ -987,7 +994,16 @@ impl<'a> Runner<'a> {
                         Err(_) => return Err(format!("no {stem}.WAV or .AIF on the card")),
                     },
                 }?;
-                match find(&frames, &script.sounds[sound].frames) {
+                let sound_frames = &script.sounds[sound].frames;
+                let want: Vec<[i16; 2]> = match played {
+                    // A resample records the sound as a pad at level 127 plays it, without the fades.
+                    true => sound_frames[FADE..sound_frames.len() - FADE]
+                        .iter()
+                        .map(|f| [at_level_127(f[0]), at_level_127(f[1])])
+                        .collect(),
+                    false => sound_frames.clone(),
+                };
+                match find(&frames, &want) {
                     Some(_) => Ok(()),
                     None => Err(format!("the pad's sample does not hold {sound:?}")),
                 }

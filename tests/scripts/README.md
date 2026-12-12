@@ -91,6 +91,7 @@ step cannot pass unnoticed.
 | `expect_silence = true` | Since `capture`, the SP-404 played nothing: every frame is zero. |
 | `expect_sound = "500ms"` | Since `capture`, the SP-404 played sound for this long, from its first frame that isn't zero to its last, within 20 ms. Any dropout fails. For sounds `expect_plays` can't compare: other rates and 8 bits. |
 | `expect_sample = "C1"`, `holds = "noise"` | Pad C1's sample file on the card (WAV or AIFF) holds the sound exactly, as sampling records it. A 44.1 kHz, 16-bit sound. |
+| `expect_sample = "A2"`, `holds = "tone"`, `as_played = true` | The same, but the sound as a pad at level 127 plays it, without its first and last 128 frames: what a resample records of it. |
 
 The display text is one character per digit, with a `.` after a character for its dot. Letters that 1.07
 draws alike match either way: M and N, S and 5, O and 0. Text the three digits cannot show is an error.
