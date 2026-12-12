@@ -1,19 +1,38 @@
-# Milestone 3: pattern render
+# Milestone 3: live resample and pattern render
 
-**Goal:** on the SP-404SX/A itself, write 1, 2, 4 or 8 passes of a pattern onto an empty pad, dry, exactly as the
-pattern's pads sound when it plays. Stock 1.07 can't resample a pattern at all, and its resampling plays at most
-4 mono or 2 stereo voices. The terms are defined in `CONTEXT.md` (pattern, pass, resampling, pattern render,
+**Goal:** on the SP-404SX/A itself, two ways to put a pattern onto a pad:
+
+- **Live resample:** the stock resample, with the pattern playing on through it and all 12 voices, effects and
+  pads played meanwhile captured.
+- **Pattern render:** 1, 2, 4 or 8 passes written onto an empty pad, dry, exactly as the pattern's pads sound.
+
+Stock 1.07 stops the pattern when resampling starts and plays at most 4 mono or 2 stereo voices while it
+records. The terms are defined in `CONTEXT.md` (pattern, pass, resampling, live resample, pattern render,
 extension file). Release: **404Next 3.01**.
 
 **Inputs:** milestone 2's extension loader and browser; the emulator and flash gate; the fork's C code
 (`firmware/`); Roland's 1.07 update file and the SP-404A manuals (local only).
 
-## Decisions (2026-12-11)
+## Decisions: live resample (2026-12-12)
+
+The prototype on branch `proto/resample-voices` showed that the limits of stock resampling are firmware rules,
+not hardware ones, and its build A resampled an 11-voice pattern through an effect on the SP-404A.
+[ADR 0008](../adr/0008-live-resample-by-lifting-rolands-rules.md). As settled with the owner:
+
+- **The stock gesture.** RESAMPLE (SELECT off) → REC → destination → REC, as in 1.07. The SELECT-lit gesture
+  below stays the pattern render.
+- **The pattern never stops.** It plays on, and is heard, from RESAMPLE through the destination choice, the
+  recording and after REC ends it.
+- **The final REC starts recording at once,** wherever the pattern is in its loop.
+- **No pattern playing:** a plain resample, as stock, but with all 12 voices.
+- **Everything heard is captured:** the pattern, pads played meanwhile, and the effects that are on.
+- **Voices:** all 12, as when not recording.
+
+## Decisions: pattern render (2026-12-11)
 
 As settled with the owner:
 
-- **Render, not resample.** The result is dry, without effects. A real-time pattern resample through the
-  effects is not part of this milestone.
+- **Render, dry.** The result is without effects; the live resample is the way to capture them.
 - **Exact, through Roland's engine.** The audio comes from 1.07's own sequencer, voices and mixer, so every pad
   setting is reproduced: start and end, reverse, loop and gate, Time Modify, varispeed, pan, mute groups.
   [ADR 0006](../adr/0006-render-patterns-through-rolands-own-engine.md).
@@ -56,6 +75,10 @@ As settled with the owner:
 | The mixer (0x0C093000) adds 12 voices into four stereo buses, each as sample × level × gain >> 17, 32 frames a block, called from the audio interrupt | `docs/hardware/wsp.md`, `docs/firmware/preview.md` |
 | Samples stream from the card: a 64 KB head per pad in RAM, then 24 KB refills queued in the sample task | DEV_NOTES |
 | The stock import job writes one file onto one pad with Roland's conversion and rollback; the browser already queues it for a load | `docs/firmware/card.md`, `browser.c` |
+| Resampling's voice limit is a rule: the record start parks 8 of the 12 voices (0x0C084EE8, count at 0x0C084EFE and 0x0C084F16) | Prototype, emulator; build A on the SP-404A |
+| The sampler start (0x0C090028) stops the sequencer through 0x0C0B9AA4, called at 0x0C09003A | Prototype, emulator |
+| The resample page keeps the sequencer running but plays none of its notes while it waits for the destination (first REC to final REC) | Prototype, emulator; heard on the SP-404A |
+| With the first two rules lifted, the SP-404A resampled 11 voices at once through Vinyl Sim and a distortion, without dropouts | Owner's test, 2026-12-12 |
 | The extension RAM is 16 KB; `BROWSER.BIN` is 7,456 B; about 1.4 MB of Roland's heap is free after boot | `ext.h`, `browser.map`, sample-browser milestone |
 
 ## Unknowns, and where each gets resolved
@@ -69,11 +92,20 @@ As settled with the owner:
 | Where level, velocity and per-pad LO-FI are applied (CPU or WSP) | R3 | The disassembly; comparing the mixer's output with the pad's file |
 | The real output gain (for "as heard") | R3 | On the SP-404A: resample one dry pad at level 127 on stock and compare with the pad's own file |
 | How stock mono sampling makes mono from the two channels | R4 | The disassembly of the sampling copy, and a mono sampling in the emulator |
+| Where the resample page drops the pattern's notes while choosing, and what else that check guards | L1 | The disassembly, traces in the emulator |
+| Whether line-in sampling shares the voice and sequencer rules, and whether lifting them there is wanted | L1 | The disassembly; the owner decides |
+| Whether the card keeps up with 12 stereo voices, long, Time Modify or varispeed pads while recording, on a slow card | L1 | The rest of the prototype's hardware checklist |
 | Room in the loader for the hooks the render page needs (pattern mode, RESAMPLE) | R2 | The loader's map; the existing hook stubs |
 
 ## Steps
 
-Each step ends with something runnable and a check that proves it.
+Each step ends with something runnable and a check that proves it. L1 comes first: it's small and proven.
+
+**L1: Live resample.** Lift the three rules in the fork: the 8 parked voices, the sequencer stop at the sampler
+start, and the muting while choosing the destination. The final REC starts recording at once.
+*Done when* scripted sessions show a pattern heard without a gap from RESAMPLE to after REC ends, a recording
+that starts on the final REC with up to 12 voices, a plain resample with no pattern, and the gate passes; and
+the owner has run the hardware checklist (stereo, long and Time Modify pads, a slow card).
 
 **R1: Research patterns and the sequencer.** The pattern file format, the sequencer's clock and state, and what
 RESAMPLE and SELECT do on each other's pages in stock 1.07. Record what we learn in `docs/firmware/patterns.md`,
@@ -110,6 +142,8 @@ changelog; a hardware test checklist like `hardware-test-3.00.md`.
 
 ## Exit criteria
 
+- [ ] A live resample keeps the pattern playing and heard throughout, records from the final REC with up to 12
+  voices and the effects, in the emulator (voices) and on the SP-404A.
 - [ ] A pattern renders onto an empty pad from the panel alone, in the emulator and on the SP-404A, and the pad
   loops it seamlessly at the render tempo.
 - [ ] Every pad setting renders as it is heard, Time Modify included.
@@ -118,6 +152,8 @@ changelog; a hardware test checklist like `hardware-test-3.00.md`.
 
 ## Risks
 
+- **Card bandwidth while recording live.** 12 voices streaming while the recording is written; only short
+  mono and stereo pads were tried. The hardware checklist goes on before L1 ships.
 - **Roland's engine is tied to the audio interrupt and the card task.** Stepping it outside them may need deep
   changes, or turn out not to be possible at all. R3 starts with a probe so we find out early. The real-time mode
   is the fallback the owner chose.

@@ -13,7 +13,9 @@ would otherwise have to rewrite. The owner chose "exact, as heard" over a quicke
   start, independent of how Roland's sequencer is clocked. Rejected: no Time Modify, and every pad setting would
   be a second implementation that can drift from what the owner hears.
 - **Stock resampling with the pattern playing:** real time, through the effects. Rejected for now: limited to
-  4 mono or 2 stereo voices, and not a render.
+  4 mono or 2 stereo voices, and not a render. (2026-12-12: those limits turned out to be firmware rules; 3.01
+  adds the live resample beside the render, see ADR 0008. The render keeps its place: dry, exact passes, a
+  seamless loop and no playing along.)
 
 ## Consequences
 

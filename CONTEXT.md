@@ -146,9 +146,13 @@ One play of a pattern from its start to its length; a looping pattern plays pass
 _Avoid_: cycle, repeat, bar (a pass can be many measures)
 
 **Resampling**:
-Roland's stock RESAMPLE feature: recording what the unit plays, effects included, in real time onto an empty pad, with at most 4 mono or 2 stereo voices.
+Roland's stock RESAMPLE feature: recording what the unit plays, effects included, in real time onto an empty pad. Stock 1.07 stops the pattern and plays at most 4 mono or 2 stereo voices while it records.
 _Avoid_: bounce, render (that is pattern render)
+
+**Live resample**:
+404Next's resampling: the stock gesture, with the pattern playing on and heard throughout, recording from the final REC wherever the pattern is, with all 12 voices, the effects and the pads played meanwhile.
+_Avoid_: pattern resample, bounce, render
 
 **Pattern render**:
 Writing 1, 2, 4 or 8 passes of a pattern onto an empty pad, dry (no effects), exactly as its pads sound when it plays, at the pattern's tempo or one chosen for the render. What rings past the last pass wraps onto the start, so the pad loops seamlessly.
-_Avoid_: bounce, export, pattern resample, resampling (that is the stock feature)
+_Avoid_: bounce, export, pattern resample, resampling, live resample (those record in real time)
