@@ -2,7 +2,7 @@
 """The WSP probe's PC side (docs/plans/wsp-probe-milestone.md): writes experiment files and reads results.
 
     python3 scripts/wsp-probe.py session1 -o session1.txt     the first hardware session's experiments, as text
-    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session30: the next)
+    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session31: the next)
     python3 scripts/wsp-probe.py asm session1.txt -o PROBE.IN  text to the probe's experiment file
     python3 scripts/wsp-probe.py show PROBE.OUT                the probe's results, readable
 
@@ -3718,6 +3718,32 @@ def session30():
     return '\n'.join(lines) + '\n'
 
 
+def session31():
+    """The thirty-first session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 8): session 30's
+    watch again, which ran without DELAY on. Run with DELAY on, TIME fully left at the start. Nothing is written:
+    every 200 ms it reads core 1's working RAM to 0x303F (Delay's table at 0x3014-0x301C), the delay ports 0x308-0x30F and
+    the first 100 program steps (the crossfade's direction at 57 and 63), while TIME is turned (marks 1-6) and
+    after (7, 8)."""
+    lines = ['# WSP probe, session 31 (docs/plans/wsp-probe-session-31.md). Made by scripts/wsp-probe.py session31.',
+             '# Outputs unplugged; DELAY on. Nothing is written but the restore at the end.', '']
+    add = lines.append
+    for m in range(1, 9):
+        add('')
+        turning = 'TIME turned meanwhile' if m <= 6 else 'knobs left alone'
+        add(f'MARK {m}   # watching Delay ({m} of 8, {turning}): working RAM, the ports, steps 0-99')
+        for _ in range(10):
+            add('WAIT 200')
+            add('READMEM 1 0x3000 0x40')
+            add('READMEM 1 0x308 8')
+            add('READSTEP 1 0 100')
+    add('')
+    add('MARK 9   # put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -3816,6 +3842,9 @@ def main():
     g30 = sub.add_parser('session30', help="the thirtieth session's experiments, as text")
     g30.add_argument('-o', help='file to write (default: standard output)')
     g30.add_argument('--asm', help='also write them as an experiment file here')
+    g31 = sub.add_parser('session31', help="the thirty-first session's experiments, as text")
+    g31.add_argument('-o', help='file to write (default: standard output)')
+    g31.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -3834,7 +3863,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

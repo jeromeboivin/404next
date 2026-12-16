@@ -296,6 +296,12 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
    when one is in the ring, which is how Delay pairs its tap loads with ring coefficients; and port 0x309 returns at
    0x30E/0x30F 0x15886 + 4 samples later, as 0x308 does at 0x30C/0x30D. On the model, Delay still echoes at 2.000 s
    and 4.000 s, with one guess left on its path (two ring operands each take their own word, 6 a sample).
+   *Session 31* (run 2026-12-16, all 9 marks, no error), the watch with DELAY on: nothing moved while the probe ran
+   (1.07 ignores knobs then), but TIME, turned before, had put all four read taps 4132 samples behind their writes
+   (93.8 ms with the latency), against the emulator's 2 s that sessions 29 and 30 wrote. The emulator shows how 1.07 changes them: one tap of
+   each pair and the crossfade's direction per TIME change. Its distance is always 2 s there, though, so the TIME to
+   distance mapping (tempo-synced) is still open. `wsp-run --delay-distance <n>` sets the taps by hand; with 4132,
+   Delay echoes every 0.094 s on the model.
 
 ## Exit criteria
 

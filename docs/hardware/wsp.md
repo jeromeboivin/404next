@@ -1687,6 +1687,26 @@ table, so a run with it on will show it.
   to 0x30C in session 29. The count + 0x40000000 stored at 0x30A and the count negated at 0x30B came back at no read
   port in 2.6 s (their table words, 0x24C000 and 0x24E000, are no read port's). The table didn't move.
 
+### On the chip: probe session 31 (2026-12-16)
+
+The thirty-first run ([checklist](../plans/wsp-probe-session-31.md)): all 9 marks, no error; DELAY on, TIME turned
+fully left before the probe opened and turned to fully right while it watched; core 1 read back at the end as at boot.
+
+- **Nothing moved while the probe ran.** Over 80 reads (16 s), Delay's table, the delay ports' table words and steps
+  0–99 stayed the same: 1.07 doesn't act on knobs while the probe holds the CPU.
+- **TIME, turned before, set the read taps.** All four read taps sat 4132 samples behind their writes (0x30C/0x30D
+  behind 0x308, 0x30E/0x30F behind 0x309), where the table sessions 29 and 30 wrote (the emulator's) had 88,198. With
+  the 4-sample latency that is 4136 samples, 93.8 ms. This is the first table 1.07 itself set on the chip. Steps 57
+  and 63 held the positive direction.
+- **How 1.07 changes the taps** (seen in the emulator, which logs the CPU's WSP accesses): on each TIME change it
+  writes one tap of each pair (0x3019 or 0x301A, and 0x301B or 0x301C, taking turns) and flips the direction of steps
+  57 and 63 (positive toward 0x3019/0x301B), so the WSP crossfades from the old tap to the new one in about 10 ms.
+  When DELAY is switched on it writes a 1 s distance, then 2 s. In the emulator the distance stays 2 s whatever TIME
+  shows (`t32` to `t1`), where the chip's was 93.8 ms: the emulator gives 1.07 something else, maybe the tempo.
+
+On the model, `wsp-run --delay-distance 4132` sets the four read taps as the chip had them. An impulse through Delay
+then comes back every 0.094 s, each echo half the one before (FEEDBACK at 12 o'clock).
+
 ### 1.07's Filter+Drive on the core model
 
 With sessions 1–27 in the core model (`wsp_core.rs`), core 1's Filter+Drive program, as the emulated firmware

@@ -94,6 +94,8 @@ const USAGE: &str = "usage:
       --trace <from>-<to> print the registers after each of these steps in the first sample
       --raw <file>       write the recorded words as 32-bit little-endian integers, one per word
                          and sample, interleaved
+      --delay-distance <n> set the delay memory's read taps <n> samples behind the writes, as the
+                         firmware does when TIME changes (FX 3; the echo comes n + 4 samples later)
   four0four-next-emu image info <update-file>
   four0four-next-emu image unpack <update-file> <image-out>
   four0four-next-emu image repack <original-update-file> <new-image> <update-file-out>

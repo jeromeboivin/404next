@@ -26,6 +26,7 @@ struct Args {
     raw: Option<String>,
     changed: bool,
     trace: Option<(usize, usize)>,
+    delay_distance: Option<u32>,
 }
 
 fn addresses(s: &str) -> Result<Vec<u16>> {
@@ -57,6 +58,7 @@ fn args(opts: &[&str]) -> Result<Args> {
         raw: None,
         changed: false,
         trace: None,
+        delay_distance: None,
     };
     let mut it = opts.iter();
     while let Some(&o) = it.next() {
@@ -109,6 +111,15 @@ fn args(opts: &[&str]) -> Result<Args> {
                     f.parse().map_err(|_| "bad --trace")?,
                     t.parse().map_err(|_| "bad --trace")?,
                 ));
+            }
+            "--delay-distance" => {
+                a.delay_distance = Some(
+                    value()?
+                        .parse()
+                        .ok()
+                        .filter(|&n| n < 1 << 21)
+                        .ok_or("bad --delay-distance")?,
+                )
             }
             other => return Err(format!("unknown option {other}\n\n{USAGE}").into()),
         }
@@ -184,6 +195,19 @@ fn core(file: &[u8], a: &Args) -> Result<Core> {
     Ok(Core::from_memories(&m.bus.wsp.cores[1]))
 }
 
+/// Points the delay memory's read taps `n` samples behind the writes, as 1.07 does when TIME
+/// changes: the table's words for ports 0x30C/0x30D are 0x308's plus `n`, and those for 0x30E/0x30F
+/// 0x309's (sessions 29-31; 1.07 writes one of each pair and fades to it, here both at once).
+fn set_delay_distance(c: &mut Core, n: u32) -> Result<()> {
+    if c.ram[0x14] == 0 {
+        return Err("--delay-distance: the effect has no delay table (FX 3 does)".into());
+    }
+    for (read, write) in [(0x19, 0x15), (0x1A, 0x15), (0x1B, 0x16), (0x1C, 0x16)] {
+        c.ram[read] = c.ram[write].wrapping_add(n) & ((1 << 21) - 1);
+    }
+    Ok(())
+}
+
 /// The run: `taps` recorded after each sample; and, given a run with silence to compare with,
 /// for each data word (by its place in memory) that ever differs from it, the first sample it does
 /// and the peak difference.
@@ -245,6 +269,9 @@ pub fn wsp_run(path: &str, opts: &[&str]) -> Result<()> {
     let a = args(opts)?;
     let file = crate::read(path)?;
     let mut start = core(&file, &a)?;
+    if let Some(n) = a.delay_distance {
+        set_delay_distance(&mut start, n)?;
+    }
     // The emulator doesn't run the program, so its state is where the firmware left it; and the
     // program fades its output in once the effect is on (a few thousand samples). Silence first.
     eprintln!("warming up: {} samples of silence…", a.warmup);
