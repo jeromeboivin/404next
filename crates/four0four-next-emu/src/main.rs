@@ -95,7 +95,9 @@ const USAGE: &str = "usage:
       --raw <file>       write the recorded words as 32-bit little-endian integers, one per word
                          and sample, interleaved
       --delay-distance <n> set the delay memory's read taps <n> samples behind the writes, as the
-                         firmware does when TIME changes (FX 3; the echo comes n + 4 samples later)
+                         firmware does when TIME changes (FX 3; the echo comes n + 4 samples later).
+                         The firmware uses TIME's note at the tempo, in samples, capped at 88200, minus
+                         2; booted on a fresh card it has no tempo, so it uses the cap
   four0four-next-emu image info <update-file>
   four0four-next-emu image unpack <update-file> <image-out>
   four0four-next-emu image repack <original-update-file> <new-image> <update-file-out>

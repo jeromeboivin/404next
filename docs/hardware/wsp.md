@@ -1701,8 +1701,14 @@ fully left before the probe opened and turned to fully right while it watched; c
 - **How 1.07 changes the taps** (seen in the emulator, which logs the CPU's WSP accesses): on each TIME change it
   writes one tap of each pair (0x3019 or 0x301A, and 0x301B or 0x301C, taking turns) and flips the direction of steps
   57 and 63 (positive toward 0x3019/0x301B), so the WSP crossfades from the old tap to the new one in about 10 ms.
-  When DELAY is switched on it writes a 1 s distance, then 2 s. In the emulator the distance stays 2 s whatever TIME
-  shows (`t32` to `t1`), where the chip's was 93.8 ms: the emulator gives 1.07 something else, maybe the tempo.
+  When DELAY is switched on it writes a 1 s distance, then the one TIME gives.
+- **The distance is TIME's note at the current tempo**, in whole samples, capped at 2 s, minus 2: the tap word is the
+  write word plus that. With a tempo of 120 (a 2 s tone imported on a pad and played, in the emulator), `t32` gave
+  2754 (a 32nd note, 2756.25 samples), the knob's middle `t8t` 7348 (an eighth-note triplet, 7350) and `t1` 88,198 (a
+  whole note, 88,200, the cap). With no tempo (a freshly formatted card, the Play page showing `---`) every note gives
+  the cap, which is why the emulator, booted on such a card, always gave 2 s. The chip's 4132 is a 32nd note at 80:
+  4134.4 samples. The unit's card has pad A1 at 80.0 (PAD_INFO.BIN, the pad's record: the words at 0x18 and 0x1C both
+  800, BPM × 10; empty pads have 120.0), and the unit takes its tempo from the first pad when it reads the card. The echo comes back 2 samples after the note's length (−2 in the table, +4 latency).
 
 On the model, `wsp-run --delay-distance 4132` sets the four read taps as the chip had them. An impulse through Delay
 then comes back every 0.094 s, each echo half the one before (FEEDBACK at 12 o'clock).

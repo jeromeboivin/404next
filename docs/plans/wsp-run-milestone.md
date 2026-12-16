@@ -299,9 +299,10 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
    *Session 31* (run 2026-12-16, all 9 marks, no error), the watch with DELAY on: nothing moved while the probe ran
    (1.07 ignores knobs then), but TIME, turned before, had put all four read taps 4132 samples behind their writes
    (93.8 ms with the latency), against the emulator's 2 s that sessions 29 and 30 wrote. The emulator shows how 1.07 changes them: one tap of
-   each pair and the crossfade's direction per TIME change. Its distance is always 2 s there, though, so the TIME to
-   distance mapping (tempo-synced) is still open. `wsp-run --delay-distance <n>` sets the taps by hand; with 4132,
-   Delay echoes every 0.094 s on the model.
+   each pair and the crossfade's direction per TIME change. The distance is TIME's note at the current tempo, in whole
+   samples, capped at 2 s, minus 2; the chip's unit was at 80, pad A1's tempo on its card. `wsp-run` boots on a fresh card, which has no tempo,
+   so 1.07 gives it the 2 s cap; `--delay-distance <n>` sets the taps by hand (a 32nd note at 80 is 4132, and Delay
+   then echoes every 0.094 s on the model).
 
 ## Exit criteria
 
