@@ -317,22 +317,44 @@ impl Core {
 
     /// Runs one sample: the program from step 0 to the pass end, then the ring moves.
     pub fn run_sample(&mut self) {
-        self.run_sample_watched(|_, _| {});
+        self.pass(true, |_, _| {});
     }
 
     /// Runs one sample as `run_sample` does, calling `watch` after each step with its number and
     /// the core as it left it.
-    pub fn run_sample_watched(&mut self, mut watch: impl FnMut(usize, &Core)) {
+    pub fn run_sample_watched(&mut self, watch: impl FnMut(usize, &Core)) {
+        self.pass(false, watch);
+    }
+
+    /// One pass. With `skip`, a run of empty steps is taken at once (and not watched): an empty
+    /// step writes, stores and moves nothing but the lagged register, which two steps fill.
+    fn pass(&mut self, skip: bool, mut watch: impl FnMut(usize, &Core)) {
         let mut pc = 0usize;
         let mut jump: Option<usize> = None; // where the pass goes after the step that runs next
         let mut end_after = false;
         while pc < STEPS {
+            let [hw0, hw1, hw2] = self.program[pc];
+            if hw0 | hw1 | hw2 == 0 && jump.is_none() && !end_after {
+                let mut end = pc + 1;
+                if skip {
+                    while end < STEPS && self.program[end] == [0; 3] {
+                        end += 1;
+                    }
+                }
+                for _ in 0..(end - pc).min(2) {
+                    self.lagged = [self.lagged[1], (self.second, self.carry, self.overflow)];
+                }
+                if !skip {
+                    watch(pc, self);
+                }
+                pc = end;
+                continue;
+            }
             let next = match jump.take() {
                 Some(to) => to,
                 None => pc + 1,
             };
             let ends = end_after;
-            let [hw0, hw1, hw2] = self.program[pc];
             let (j, e) = self.step(hw0, hw1, hw2, pc);
             watch(pc, self);
             if ends {

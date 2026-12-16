@@ -47,6 +47,8 @@ const USAGE: &str = "usage:
       --line-in-at <ms>  machine time at which it starts (default 3500)
       --audio-out <file.wav>
                          write what the SP-404 plays as a 16-bit stereo WAV file
+      --no-effects       bypass every effect; by default the effect that is on runs on the WSP
+                         core model (not the chip: the model still guesses at some fields)
   four0four-next-emu gate <update-file> [--stock <file>] [--scripts <dir>]
       The flash gate: boots the build with a card without an update file (to the update check,
       then the Play page), then with Roland's file on the card (the update must flash it), then
@@ -60,7 +62,7 @@ const USAGE: &str = "usage:
       pass or FAIL for each, with the reason. Exit status 0 only if all pass.
   four0four-next-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
                 [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
-                [--line-in-at <ms>] [--audio-out <file.wav>]
+                [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
       The SP-404A to play with: its panel as drawn from the real unit, running at once, with sound.
       Click or drag the controls, right-click a button to keep it held; keys as in debug. POWER
       on the back panel switches off and on, keeping the flash and the card; the SD slot pulls
@@ -69,7 +71,7 @@ const USAGE: &str = "usage:
       --card <image> takes it back next time.
   four0four-next-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
                  [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
-                 [--line-in-at <ms>] [--audio-out <file.wav>]
+                 [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
       Direct boot in the debugger window (registers, disassembly, breakpoints, memory, trace,
       unknown-access log, panel, MIDI IN from a host port, audio out to the host). F5 runs or
       pauses, F10 steps. The MIDI file and the line input start again at each reset;
@@ -196,6 +198,7 @@ struct RunArgs {
     line_in: Option<String>,
     line_in_at: u64,
     audio_out: Option<String>,
+    no_effects: bool,
 }
 
 fn run_args(opts: &[&str]) -> Result<RunArgs> {
@@ -215,6 +218,7 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
         line_in: None,
         line_in_at: 3500,
         audio_out: None,
+        no_effects: false,
     };
     let mut it = opts.iter();
     while let Some(o) = it.next() {
@@ -247,6 +251,7 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
             "--line-in" => a.line_in = Some(value()?),
             "--line-in-at" => a.line_in_at = value()?.parse().map_err(|_| "bad --line-in-at")?,
             "--audio-out" => a.audio_out = Some(value()?),
+            "--no-effects" => a.no_effects = true,
             other => return Err(format!("unknown option {other}\n\n{USAGE}").into()),
         }
     }
@@ -343,6 +348,7 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
         },
     };
     let mut m = Machine::direct_boot(&read(path)?, &options).map_err(|e| format!("{path}: {e}"))?;
+    m.bus.wsp.set_effects(!args.no_effects);
     if let Some(spec) = &args.card {
         m.bus.sdhi.insert(make_card(spec, args.card_size)?);
     }
@@ -518,6 +524,7 @@ fn play(path: &str, opts: &[&str]) -> Result<()> {
         card: Some(card),
         midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
         line_in: line_in(&args)?.map(|f| (f, args.line_in_at)),
+        effects: !args.no_effects,
     };
     let capture = args.audio_out.clone().map(|path| debugger::Capture {
         path,
@@ -555,6 +562,7 @@ fn debug(path: &str, opts: &[&str]) -> Result<()> {
         card,
         midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
         line_in: line_in(&args)?.map(|f| (f, args.line_in_at)),
+        effects: !args.no_effects,
     };
     let capture = args.audio_out.clone().map(|path| debugger::Capture {
         path,

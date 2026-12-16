@@ -78,6 +78,21 @@ It has two cores, with their registers at +0x000 and +0x200.
   the sum by 8 (`OUTPUT_GAIN`), saturating at 16 bits. The result is queued for output.
   - With the gain of 8, one voice at level 127 comes out at about its sample's own level: (s × 127 >> 10) × 8.
   - The real output gain is not known.
+- **Effects** (`wsp_effects.rs`; on in `play`, `debug` and `run`, off with `--no-effects` and in tests unless
+  switched on). With an effect on, 1.07 puts the voices on channels 0/1 instead of 4/5 (seen with all five). The
+  stand-in runs core 1's effect program on the core model, on a thread of its own, over those two channels, and
+  mixes its output in their place.
+  - The input and output words are the ones `wsp-run` found: 0x205/0x207 to 0x214/0x216 for Filter+Drive (the
+    program that loads 0x205), 0x201/0x203 to 0x210/0x212 for the others.
+  - The model starts from core 1's memories, and every later CPU write to core 1 is passed on in order with the
+    blocks.
+  - The mix comes out one block (32 frames) later, so the thread works while the CPU makes the next block.
+  - The return goes through a 5 Hz high-pass, standing in for the outputs' coupling: Filter+Drive, also the
+    program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
+    settings).
+  - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
+  - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
+    emulator itself runs at about 1.2 times.
   - When the queue is empty after audio has started, the frame is silent and counts as a dropout.
 - **Line input.** Frames from the host wait in a queue, which can start at a given machine time. They come back
   in the next block read from 0x3000, on channels 0/1. The other channels read 0.

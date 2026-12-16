@@ -1,0 +1,121 @@
+//! Effects on the mix in the emulator (`wsp_effects`): with effects on, the effect that is on runs
+//! on the WSP core model over the bus 1.07 sends through it. A 6 kHz tone on pad A1 played through
+//! Filter+Drive and Delay. Skipped when `official/` does not hold the stock file.
+
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+
+use four0four_next_machine::Machine;
+use four0four_next_machine::card::{Card, DEFAULT_SIZE};
+use four0four_next_machine::clock::ms;
+use four0four_next_machine::operate::{format_card, power_on, stock_import, tap, wait};
+use four0four_next_machine::panel::{Button, button};
+use four0four_next_machine::wav;
+
+fn stock() -> Option<Vec<u8>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../official/sp404sx_sys_v107/sp404sx_up.bin");
+    let file = std::fs::read(&path);
+    if file.is_err() {
+        eprintln!("skipped: {} not found (see README)", path.display());
+    }
+    file.ok()
+}
+
+fn b(name: &str) -> &'static Button {
+    button(name).unwrap()
+}
+
+/// 1.07 on the Play page with effects on and a 2 s, 6 kHz tone on pad A1 (its tempo: 120).
+/// Made once.
+fn with_tone(stock: &[u8]) -> Machine {
+    static M: OnceLock<Mutex<Machine>> = OnceLock::new();
+    M.get_or_init(|| {
+        let tone: Vec<i16> = (0..88_200)
+            .map(|i| (f64::from(i) * 6000.0 * std::f64::consts::TAU / 44_100.0).sin() * 8000.0)
+            .map(|v| v as i16)
+            .collect();
+        let mut card = format_card(stock, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
+        card.write_file("/ROLAND/IMPORT/TONE.WAV", &wav::write(44_100, 1, &tone))
+            .unwrap();
+        let mut m = power_on(stock, Some(card), &[]).unwrap();
+        assert!(!m.bus.wsp.effects(), "effects are off unless switched on");
+        m.bus.wsp.set_effects(true);
+        wait(&mut m, ms(3200)).unwrap();
+        stock_import(&mut m, b("1")).unwrap();
+        Mutex::new(m)
+    })
+    .lock()
+    .unwrap()
+    .clone()
+}
+
+/// Switches `fx` on, turns CTRL 1 away and back to `ctrl_1` (1.07 keeps an effect's stored
+/// settings until a knob moves), plays pad A1 for 200 ms, and returns 1.5 s of output from the
+/// press.
+fn through(m: &mut Machine, fx: Option<&str>, ctrl_1: u16) -> Vec<[i16; 2]> {
+    if let Some(f) = fx {
+        tap(m, b(f)).unwrap();
+        wait(m, ms(300)).unwrap();
+        m.bus.knob(0, if ctrl_1 < 512 { 1023 } else { 0 });
+        wait(m, ms(150)).unwrap();
+        m.bus.knob(0, ctrl_1);
+        wait(m, ms(400)).unwrap();
+    }
+    m.bus.wsp.take_output();
+    m.bus.button(b("1"), true);
+    wait(m, ms(200)).unwrap();
+    m.bus.button(b("1"), false);
+    wait(m, ms(1300)).unwrap();
+    m.bus.wsp.take_output()
+}
+
+/// The RMS of the left channel over frames `from..to`.
+fn level(o: &[[i16; 2]], from: usize, to: usize) -> f64 {
+    let f = &o[from..to];
+    (f.iter().map(|x| f64::from(x[0]).powi(2)).sum::<f64>() / f.len() as f64).sqrt()
+}
+
+#[test]
+fn filter_and_drive_low_cutoff_takes_out_a_6_khz_tone() {
+    let Some(stock) = stock() else { return };
+    let mut m = with_tone(&stock);
+    let dry = level(&through(&mut m.clone(), None, 512), 441, 8820);
+    let low = level(&through(&mut m.clone(), Some("FX 1"), 200), 441, 8820);
+    let open = level(&through(&mut m, Some("FX 1"), 1023), 441, 8820);
+    assert!(dry > 3000.0, "dry {dry}");
+    assert!(low < dry / 30.0, "cutoff 200: {low}, dry {dry}");
+    assert!(open > dry / 2.0, "cutoff 1023: {open}, dry {dry}");
+}
+
+#[test]
+fn delay_repeats_the_tone_after_it_stops() {
+    let Some(stock) = stock() else { return };
+    let mut m = with_tone(&stock);
+    // 200 ms held and the pad's fade: silent from 0.3 s on without the effect.
+    let dry = through(&mut m.clone(), None, 512);
+    assert_eq!(level(&dry, 17_640, 26_460), 0.0);
+    // TIME at 0 is a 32nd note, 2756 samples at 120: the echoes fall away over a second.
+    let wet = through(&mut m, Some("FX 3"), 0);
+    let (early, late) = (level(&wet, 17_640, 26_460), level(&wet, 52_920, 61_740));
+    assert!(
+        early > 300.0 && late < early / 4.0,
+        "0.4-0.6 s: {early}, 1.2-1.4 s: {late}"
+    );
+}
+
+#[test]
+fn a_copy_of_the_machine_plays_the_effect_as_the_original_does() {
+    let Some(stock) = stock() else { return };
+    let mut m = with_tone(&stock);
+    tap(&mut m, b("FX 3")).unwrap();
+    m.bus.button(b("1"), true);
+    wait(&mut m, ms(300)).unwrap();
+    m.bus.wsp.take_output();
+    let mut copy = m.clone();
+    for x in [&mut m, &mut copy] {
+        x.bus.button(b("1"), false);
+        wait(x, ms(500)).unwrap();
+    }
+    assert_eq!(m.bus.wsp.take_output(), copy.bus.wsp.take_output());
+}

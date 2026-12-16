@@ -46,7 +46,7 @@ a word of the voice's state (0 to 3). Each voice is added as sample × level × 
 ## Not known yet
 
 - **Which bus is dry on the real unit.** The preview goes on bus 0/1, where 1.07 puts a voice whose bus is 0.
-  The emulator mixes the buses without effects, so only the SP-404SX/A can show whether an effect that is on
-  colours the preview.
+  With an effect on, 1.07 moves the voices to bus 0/1, and the emulator (effects on) sends that bus through the
+  effect, preview included; only the SP-404SX/A can show whether the real effect colours the preview.
 - **Card speed.** A 48 kHz 24-bit stereo file needs about 290 KB/s from the card, read once every 100 ms in the
   background task, while pads stream too. The emulator's card is instant.

@@ -44,6 +44,10 @@ pub struct Inputs {
     pub midi_file: Option<(Vec<Event>, u64)>,
     /// Line input played into the WSP, from the given time in ms.
     pub line_in: Option<(Vec<[i16; 2]>, u64)>,
+    /// Whether the effect that is on runs on the WSP core model ([`Wsp::set_effects`]).
+    ///
+    /// [`Wsp::set_effects`]: four0four_next_machine::wsp::Wsp::set_effects
+    pub effects: bool,
 }
 
 pub struct Debugger {
@@ -549,6 +553,7 @@ pub fn boot(file: &[u8], latch: bool, inputs: &Inputs) -> Result<Machine, String
         },
     };
     let mut m = Machine::direct_boot(file, &options).map_err(|e| e.to_string())?;
+    m.bus.wsp.set_effects(inputs.effects);
     if let Some(c) = &inputs.card {
         m.bus.sdhi.insert(c.clone());
     }

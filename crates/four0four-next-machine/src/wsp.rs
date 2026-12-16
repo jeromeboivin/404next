@@ -2,7 +2,9 @@
 //! with its own SDRAM and the audio converters behind it (`docs/hardware/wsp.md`).
 //!
 //! Its programs, which 1.07 uploads at power-on, are not run: this is a stand-in that does what
-//! 1.07 relies on, and mixes what it is sent with every effect bypassed.
+//! 1.07 relies on, and mixes what it is sent with every effect bypassed, unless effects are
+//! switched on ([`Wsp::set_effects`]): then core 1's effect program runs on the core model, on the
+//! bus 1.07 sends through the effect ([`crate::wsp_effects`]).
 //! - **Frame clock.** The rate comes from register 0x7E of the first core: 44.1 kHz with 1.07's
 //!   setting 0x543F (48 and 96 kHz exist too). The clock starts when the rate is written.
 //! - **Data requests.** Each frame, the WSP asks DMA channel 0 to read 16 bytes from it, if
@@ -19,7 +21,9 @@
 //!   played is also captured. Line-in sampling sets that coefficient to the input level first, and
 //!   the WSP records the line input, as it does when not recording.
 //! - **Mix.** The four buses are summed and multiplied by [`OUTPUT_GAIN`], saturating at 16
-//!   bits, so a voice at level 127 comes out at about its sample's own level.
+//!   bits, so a voice at level 127 comes out at about its sample's own level. With effects on,
+//!   the first bus (channels 0/1, where 1.07 puts the voices while an effect is on) goes through
+//!   the effect, and the mix comes out one block later.
 //! - **Busy flags.** A write to register 0x1E of either core starts an operation that 1.07
 //!   waits for (until the register reads 0); it completes at once.
 //! - **Memories.** Each core's index register (0x0C) and data registers (0x08, 32-bit; 0x0A,
@@ -31,6 +35,7 @@
 use std::collections::VecDeque;
 
 use crate::clock::{CPU_HZ, NEVER};
+use crate::wsp_effects::{Effects, Frames};
 
 /// The frame rate 1.07 sets.
 pub const RATE_1_07: u32 = 44_100;
@@ -93,7 +98,9 @@ fn port(o: u32) -> Option<(usize, u32)> {
         _ => return None,
     };
     let r = o & 0x1FF;
-    (WORD_DATA..PROG_INDEX + 2).contains(&r).then_some((core, r))
+    (WORD_DATA..PROG_INDEX + 2)
+        .contains(&r)
+        .then_some((core, r))
 }
 
 /// Whether the model handles the CS4 offset `o` (the rest is a stand-in).
@@ -224,6 +231,10 @@ pub struct Wsp {
     /// The two cores' memories.
     pub cores: [Memories; 2],
     pub stats: Stats,
+    /// Core 1's effect program on the core model, when effects are on.
+    effects: Option<Effects>,
+    /// With effects on, the mix of the other buses for the block the effect is working on.
+    dry: Option<Box<[[i32; 2]; FRAMES]>>,
 }
 
 impl Default for Wsp {
@@ -251,7 +262,23 @@ impl Wsp {
             resampling: false,
             cores: Default::default(),
             stats: Stats::default(),
+            effects: None,
+            dry: None,
         }
+    }
+
+    /// Switches effects on or off: on, core 1's effect program runs on the core model, from its
+    /// memories as they are now. Off (the default), every effect is bypassed.
+    pub fn set_effects(&mut self, on: bool) {
+        if on != self.effects.is_some() {
+            self.effects = on.then(|| Effects::start(&self.cores[1]));
+            self.dry = None;
+        }
+    }
+
+    /// Whether effects are on.
+    pub fn effects(&self) -> bool {
+        self.effects.is_some()
     }
 
     /// A read of `size` bytes at CS4 offset `o`, which [`handles`] accepts.
@@ -374,8 +401,11 @@ impl Wsp {
             None
         };
         self.stats.line_in += input.is_some() as u64;
-        self.captured
-            .push_back(if self.resampling { out } else { input.unwrap_or([0, 0]) });
+        self.captured.push_back(if self.resampling {
+            out
+        } else {
+            input.unwrap_or([0, 0])
+        });
         if self.captured.len() > 2 * FRAMES {
             self.captured.pop_front();
         }
@@ -391,14 +421,29 @@ impl Wsp {
             let i = 2 * (c * FRAMES + f);
             i16::from_be_bytes([self.to_wsp[i], self.to_wsp[i + 1]]) as i32
         };
+        let out = |sum: i32| (sum * OUTPUT_GAIN).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+        let Some(effects) = &mut self.effects else {
+            for f in 0..FRAMES {
+                let side = |s: usize| out(BUSES.iter().map(|&c| sample(c + s, f)).sum());
+                self.mixed.push_back([side(0), side(1)]);
+            }
+            return;
+        };
+        let mut send: Box<Frames> = Box::new([[0; 2]; FRAMES]);
+        let mut dry = Box::new([[0; 2]; FRAMES]);
         for f in 0..FRAMES {
-            let side = |s: usize| {
-                let sum: i32 = BUSES.iter().map(|&c| sample(c + s, f)).sum();
-                (sum * OUTPUT_GAIN).clamp(i16::MIN as i32, i16::MAX as i32) as i16
-            };
-            let frame = [side(0), side(1)];
-            self.mixed.push_back(frame);
+            for s in 0..2 {
+                send[f][s] = sample(BUSES[0] + s, f) as i16;
+                dry[f][s] = BUSES[1..].iter().map(|&c| sample(c + s, f)).sum();
+            }
         }
+        if let (Some(wet), Some(dry)) = (effects.exchange(send), self.dry.take()) {
+            for f in 0..FRAMES {
+                let side = |s: usize| out(dry[f][s] + wet[f][s] as i32);
+                self.mixed.push_back([side(0), side(1)]);
+            }
+        }
+        self.dry = Some(dry);
     }
 
     /// 1.07 starts reading a block: fill it with the oldest captured line input.
@@ -429,9 +474,20 @@ impl Wsp {
     fn port_write(&mut self, core: usize, r: u32, size: u8, v: u32) {
         let m = &mut self.cores[core];
         match (r, size) {
-            (WORD_DATA, 4) => m.words[m.index as usize] = v,
+            (WORD_DATA, 4) => {
+                m.words[m.index as usize] = v;
+                if let (1, Some(e)) = (core, &self.effects) {
+                    e.word(m.index, v);
+                }
+            }
             (PROG_DATA, 2) => {
                 let cell = Memories::half_at(m.cursor);
+                if let (1, Some(e)) = (core, &self.effects)
+                    && (PROGRAM as usize..PROGRAM_END as usize).contains(&cell)
+                {
+                    let i = cell - PROGRAM as usize;
+                    e.program_half(i / 4, i % 4, v as u16);
+                }
                 m.write_half(v as u16);
                 if core == 0 && cell == ROUTE_INDEX as usize + 1 {
                     let line = m.halves[Memories::half_at(LINE_LEVEL_INDEX as u16)];
@@ -566,7 +622,8 @@ mod tests {
             w.tick(w.frame_time(f));
         }
         let _ = w.read(FROM_WSP, 2);
-        let left = |w: &Wsp, f: usize| i16::from_be_bytes([w.from_wsp[2 * f], w.from_wsp[2 * f + 1]]);
+        let left =
+            |w: &Wsp, f: usize| i16::from_be_bytes([w.from_wsp[2 * f], w.from_wsp[2 * f + 1]]);
         assert_eq!((left(&w, 0), left(&w, 31)), (100, 131));
         // Recording off.
         write(&mut w, ROUTE_INDEX, &[0x0008, 0xB065, 0x4000]);
@@ -589,7 +646,10 @@ mod tests {
             w.write(core + PROG_INDEX, 2, 0x0240, 0);
             w.write(core + WORD_DATA, 4, v, 0);
         }
-        assert_eq!((w.cores[0].word(0x240), w.cores[1].word(0x240)), (0x1234_5678, 0x9ABC_DEF0));
+        assert_eq!(
+            (w.cores[0].word(0x240), w.cores[1].word(0x240)),
+            (0x1234_5678, 0x9ABC_DEF0)
+        );
         w.write(PROG_INDEX, 2, 0x0240, 0);
         assert_eq!(w.read(WORD_DATA, 4), 0x1234_5678);
         // A step on core 1: three halfwords from 0x1000 + 4n, read back the same way.

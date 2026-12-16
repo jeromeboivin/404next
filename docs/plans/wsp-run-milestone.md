@@ -5,8 +5,8 @@
 field by field; this works from the other end, as the probe milestone planned
 ([wsp-probe-milestone.md](wsp-probe-milestone.md), "the input to the next milestone").
 
-**Not a release, and playback doesn't change.** The emulator keeps its bypass stand-in (`wsp.rs`); the runner is a
-dev tool beside it.
+**Not a release.** The emulator kept its bypass stand-in (`wsp.rs`) through steps 1–8, with the runner a dev tool
+beside it; step 9 runs the effect that is on inside the emulator.
 
 ## Decisions (2026-12-15)
 
@@ -303,6 +303,16 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
    samples, capped at 2 s, minus 2; the chip's unit was at 80, pad A1's tempo on its card. `wsp-run` boots on a fresh card, which has no tempo,
    so 1.07 gives it the 2 s cap; `--delay-distance <n>` sets the taps by hand (a 32nd note at 80 is 4132, and Delay
    then echoes every 0.094 s on the model).
+
+9. **Effects in the emulator.** *2026-12-17.* The stand-in mixer stays; with effects on (the default in `play`,
+   `debug` and `run`; `--no-effects` bypasses them), core 1's effect program runs on the core model over channels
+   0/1, where 1.07 moves the voices when an effect is on, and its output replaces them in the mix
+   (`wsp_effects.rs`, [wsp.md](../hardware/wsp.md), "The model"). On a thread, one block late, so runs stay
+   deterministic; a copy of the machine gets its own thread from the same state. The model got 3 to 4 times faster
+   by skipping runs of empty steps (its output unchanged, bit for bit, on all five effects). A 6 kHz tone on a pad:
+   Filter+Drive at cutoff 200 takes it out, at 1023 lets it through; Delay at TIME 0 repeats it for about a second
+   (`tests/wsp_effects.rs`). A 5 Hz high-pass on the return removes Filter+Drive's offset with silence in, which
+   comes from the model or the chip, not known which. Not modelled: core 0, so whatever it does to the return.
 
 ## Exit criteria
 
