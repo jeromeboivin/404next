@@ -2,7 +2,7 @@
 """The WSP probe's PC side (docs/plans/wsp-probe-milestone.md): writes experiment files and reads results.
 
     python3 scripts/wsp-probe.py session1 -o session1.txt     the first hardware session's experiments, as text
-    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session29: the next)
+    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session30: the next)
     python3 scripts/wsp-probe.py asm session1.txt -o PROBE.IN  text to the probe's experiment file
     python3 scripts/wsp-probe.py show PROBE.OUT                the probe's results, readable
 
@@ -3578,6 +3578,146 @@ def session29():
     return '\n'.join(lines) + '\n'
 
 
+def session30():
+    """The thirtieth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 8). Run with DELAY on
+    (TIME fully left at the start). Part A writes nothing: while TIME is turned, it reads Delay's working-RAM table,
+    the delay ports 0x308-0x30F and the two crossfade steps 1.07's Delay keeps at 57 and 63, to see how 1.07 moves
+    the taps. Part B: format 01 with a read beside a read (session 29's mark 14 left a latch with another word),
+    with the ring filled with a marker. Part C: with Delay's table, different values stored at 0x309, 0x30A and
+    0x30B, read back at 0x30C-0x30F over 2.5 s. Our own combinations of bits; the table's nine words are 1.07's
+    (approved 2026-12-16)."""
+    lines = ['# WSP probe, session 30 (docs/plans/wsp-probe-session-30.md). Made by scripts/wsp-probe.py session30.',
+             '# Outputs unplugged; DELAY on. Core 1 is written to from MARK 7, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def f01(kind1, addr1, kind2, addr2, hw0=0x4000):
+        return (hw0, kind1 << 10 | addr1, kind2 << 10 | addr2)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    # Part A: watch only. Ten reads a mark, 200 ms apart.
+    for m in range(1, 7):
+        new_mark(f'watching Delay ({m} of 6): the table, the ports, steps 57 and 63; TIME turned meanwhile')
+        for _ in range(10):
+            add('WAIT 200')
+            add('READMEM 1 0x3014 9')
+            add('READMEM 1 0x308 8')
+            add('READSTEP 1 57 1')
+            add('READSTEP 1 63 1')
+
+    new_mark("core 1's program cleared; the words set (8 times); the ring filled with 0x0C003000")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x10001000, 0x2F4: 0x20000800,
+             0x2F5: 0x60000000, 0x2F6: 0x0C000000, 0x2F7: 0x50000000}
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    add('FILL 1 0 0x200 0x0c003000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 8')
+    add('READMEM 1 0 0x200')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    r_read = step(hw0=0x0004, scale=1)                     # R x 0.5 x 2: R, as the result
+    b_read = step(hw0=0x0200, coef=0, bit15=False)         # the second register = 0 + B
+    v_top = step(hw0=0x0001, coef=0, bit15=False)          # X x V (C's top half)
+    v_low = step(hw0=0x0001, coef=0)                       # X x C's low half (bit 15)
+
+    def part(comment, test):
+        # X 0x60000000, the result 0x30000000, the second register 0x10000000, the third 0x08000000, C 0x10001000,
+        # R 0x40000000, B 0x04000000; the step under test; then the registers, each in its own word from 0x260.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        names, program = [], []
+
+        def keep(name, *steps, f=1):
+            program.extend(steps)
+            program.append(store(0x260 + len(names), f))
+            names.append(name)
+
+        program.extend([step(kind=4, addr=0x2F5, bit15=False), step(coef=0x4000),
+                        step(hw0=0x0060, coef=0x1000, bit15=False), step(hw0=0x1060, coef=0x0800, bit15=False),
+                        k(7, 0x2F3), k(6, 0x2F1), k(5, 0x2F2), plain, plain, test, plain])
+        keep('result')
+        keep('second', f=2)
+        keep('third', f=3)
+        keep('X', copy)
+        keep('R', r_read)
+        keep('X x V', v_top)
+        keep('X x C low', v_low)
+        keep('B', b_read, plain, f=2)
+        assert len(program) <= 64
+        add(f'# 0x260-: {", ".join(names)}; then 0x2E0')
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x260 {len(names)}')
+            add('READMEM 1 0x2e0 1')
+            add('SPIN 2000')
+
+    part('format 01: load 0x2F7, then kind 7 at 0x2F4 (session 29, mark 14 again)', f01(4, 0x2F7, 7, 0x2F4))
+    part('format 01: kind 7 at 0x2F4, then load 0x2F7 (swapped)', f01(7, 0x2F4, 4, 0x2F7))
+    part('format 01: load 0x2F7, then kind 5 at 0x2F6 (B)', f01(4, 0x2F7, 5, 0x2F6))
+    part('format 01: load 0x2F7, then kind 6 at 0x2F6 (R)', f01(4, 0x2F7, 6, 0x2F6))
+    part('format 01: load ring 0x010 (the marker), then kind 7 at 0x2F4', f01(4, 0x010, 7, 0x2F4))
+    part('format 01: kind 7 at ring 0x0F4 alone', f01(0, 0x2F0, 7, 0x0F4))
+    part('format 01: load 0x2F7, then kind 7 at ring 0x044', f01(4, 0x2F7, 7, 0x044))
+    part('format 01: store the result at 0x2E0, then kind 7 at 0x2F4', f01(1, 0x2E0, 7, 0x2F4))
+
+    # Part C: the ports. Each sample the third register counts up 0x2000 (2 << 12, + itself); 0x309 takes it,
+    # 0x30A it + 0x40000000 (B), 0x30B minus it; 0x30C-0x30F are loaded and copied to 0x260-0x263, the count to 0x27F.
+    table = [0x001F880C, 0x00220000, 0x00236000, 0x0024C000, 0x0024E000, 0x00035886, 0x00035886, 0x0004B886,
+             0x0004B886]
+    new_mark("Delay's table; the count at 0x309, + 0x40000000 at 0x30A, negated at 0x30B; read over 2.5 s")
+    for i, v in enumerate(table):
+        add(f'MEM 1 {0x3014 + i:#06x} {v:#010x}')
+    add('CLEAR 1 0 64')
+    add('SPIN 2000')
+    put([step(hw0=0x1060, coef=0, bit15=False)], 0)        # the third register = 0
+    add('WAIT 10')
+    program = [step(hw0=0x1550, coef=0x0002, bit15=False), k(5, 0x2F1), plain,
+               step(hw0=0x0220, coef=0, bit15=False), plain, store(0x30A, 2),
+               step(hw0=0x00A0, coef=0, bit15=False), plain, store(0x30B, 2),
+               store(0x309, 3), store(0x27F, 3)]
+    for i, a in enumerate(range(0x30C, 0x310)):
+        program.extend([k(4, a), plain, copy, store(0x260 + i)])
+    assert len(program) <= 63
+    add('# 0x260-: 0x30C, 0x30D, 0x30E, 0x30F loaded; 0x27F: the count (2 x 0x1000 a sample)')
+    put(program, 1)
+    put([(0, 0, 0)], 0)
+    for wait in (10, 90, 900, 1100, 400):
+        add(f'WAIT {wait}')
+        add('READMEM 1 0x260 0x20')
+        add('READMEM 1 0x308 8')
+        add('READMEM 1 0x3014 9')
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -3673,6 +3813,9 @@ def main():
     g29 = sub.add_parser('session29', help="the twenty-ninth session's experiments, as text")
     g29.add_argument('-o', help='file to write (default: standard output)')
     g29.add_argument('--asm', help='also write them as an experiment file here')
+    g30 = sub.add_parser('session30', help="the thirtieth session's experiments, as text")
+    g30.add_argument('-o', help='file to write (default: standard output)')
+    g30.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -3691,7 +3834,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

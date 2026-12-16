@@ -202,6 +202,9 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   Session 29 ([checklist](wsp-probe-session-29.md), `session29`): format 01's second operand, and the delay
   memory's ports at 0x308–0x30F with Delay's working-RAM table. Run 2026-12-16: all 21 marks, no error;
   findings in `wsp.md` (On the chip: probe session 29).
+  Session 30 ([checklist](wsp-probe-session-30.md), `session30`), with DELAY on: how 1.07 moves Delay's taps as
+  TIME turns; a latch beside a load; where 0x309–0x30B come back. Run 2026-12-16: all 17 marks, no error, but
+  DELAY was off, so the watch (marks 1–6) read nothing; findings in `wsp.md` (On the chip: probe session 30).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

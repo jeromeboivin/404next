@@ -284,7 +284,7 @@ fn run_session(name: &str) -> Option<(Vec<(u8, u8, u32, Vec<u32>)>, Vec<[u16; 3]
     let mut m = open_probe_after(Some(&input), |m| {
         before = (0..1536).map(|n| m.bus.wsp.cores[1].step(n)).collect::<Vec<[u16; 3]>>();
     })?;
-    until(&mut m, "End", ms(15_000));
+    until(&mut m, "End", ms(25_000)); // session 30 runs about 17 s
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
         std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
@@ -484,4 +484,10 @@ fn session_28_runs_to_the_end_and_puts_core_1_back() {
 fn session_29_runs_to_the_end_and_puts_core_1_back() {
     let Some((r, _, _)) = run_session("session29") else { return };
     assert_eq!(marks(&r), (1..=21).collect::<Vec<_>>());
+}
+
+#[test]
+fn session_30_runs_to_the_end_and_puts_core_1_back() {
+    let Some((r, _, _)) = run_session("session30") else { return };
+    assert_eq!(marks(&r), (1..=17).collect::<Vec<_>>());
 }

@@ -285,6 +285,18 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
    session 29 test contradicted (`wsp.md`, probe session 29). Next: a session on how the delay time is set
    (stores at 0x30A and 0x30B, the control word, the tempo), and that contradiction.
 
+   Delay's TIME flips the direction of a crossfade (steps 57 and 63 drive it, ±0x95 a sample, about 10 ms end to
+   end) between the taps at 0x30C and 0x30D, whose gains it stores for the two tap reads: so 1.07 must move one tap's
+   table word while the other plays. In the emulator it never does (no word of either core changes but those two
+   coefficients), most likely because it waits for the fade, which only a running WSP makes. *Session 30* watches
+   the real unit with DELAY on while TIME turns.
+
+   *Session 30* (run 2026-12-16, all 17 marks, no error) ran without DELAY on, so the watch read nothing; it needs
+   another run. The rest landed: format 01's two operands share one word when both reach 0x200 up and work apart
+   when one is in the ring, which is how Delay pairs its tap loads with ring coefficients; and port 0x309 returns at
+   0x30E/0x30F 0x15886 + 4 samples later, as 0x308 does at 0x30C/0x30D. On the model, Delay still echoes at 2.000 s
+   and 4.000 s, with one guess left on its path (two ring operands each take their own word, 6 a sample).
+
 ## Exit criteria
 
 - The runner turns a test signal into Filter+Drive's output with no unknown field left unmodelled.

@@ -1,5 +1,5 @@
 //! One WSP core run as a program, from what the probe measured on the chip (`docs/hardware/wsp.md`,
-//! "On the chip", sessions 1–29). The WSP run milestone (`docs/plans/wsp-run-milestone.md`) uses it
+//! "On the chip", sessions 1–30). The WSP run milestone (`docs/plans/wsp-run-milestone.md`) uses it
 //! offline, beside the bypass stand-in in `wsp.rs`; playback doesn't use it.
 //!
 //! A step is three halfwords. The first halfword's bits 15–14 are the format:
@@ -26,8 +26,9 @@
 //!   when the condition holds (sessions 13, 17–20). Kind 3 ends the pass after one more step
 //!   (session 11).
 //! - **01**: two operands, the kind and address in the second halfword and the same in the third,
-//!   which acts first: loads, stores and latches alike (sessions 7, 21, 29). 0x4000 makes no
-//!   product nor write; 0x4001 the product X × V.
+//!   which acts first: loads, stores and latches alike (sessions 7, 21, 29). When both reach
+//!   0x200 up, the second takes the first's word; a ring operand beside one takes its own (30).
+//!   0x4000 makes no product nor write; 0x4001 the product X × V.
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
 //! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
@@ -41,10 +42,9 @@
 //! - the latches take the word at once;
 //! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
 //! - a low-half product's result written to the second register (not only the third) is >> 15;
-//! - format 01 with two reads (a load and a latch): each takes its own word (session 29 saw the
-//!   latch take another);
+//! - format 01 with both operands in the ring: each its own word (1.07's Delay needs it);
 //! - the delay memory: ports 0x308–0x30B write and 0x30C–0x30F read, each at its working-RAM word
-//!   + a pointer that goes down by one a sample (seen for 0x308 to 0x30C only);
+//!   + a pointer that goes down by one a sample (seen for 0x308 and 0x309 only);
 //! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
 //!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
 //!   with X;
@@ -431,18 +431,32 @@ impl Core {
             }
 
             // The kind: a load, or a store of a register as the step began. Format 01's third
-            // halfword is a second operand of the same kinds (session 29); it acts first, so when
-            // both load X the first operand's word stays. A latch beside a load read a word with a
-            // low half of 0 there, not its own; Delay needs its own (a coefficient from the ring),
-            // which the model takes, counted.
+            // halfword is a second operand of the same kinds (session 29), acting first. When both
+            // reach 0x200 up (the banked half), the second takes the first's word: the word it
+            // reads, or the register it stores; a ring operand beside one there takes its own
+            // (session 30).
             if format == 1 {
                 let (kind2, addr2) = (hw2 >> 10 & 7, hw2 & 0x3FF);
-                if kind2 >= 4 && kind >= 4 && kind2 != kind {
-                    self.guess(
-                        "format 01, a read beside a read: its own word (session 29 disagrees)",
-                    );
+                if kind != 0 && kind2 != 0 && addr < 0x200 && addr2 < 0x200 {
+                    self.guess("format 01 with both operands in the ring: each its own word");
                 }
-                self.operand(kind2, addr2, before);
+                if kind != 0 && kind2 != 0 && addr >= 0x200 && addr2 >= 0x200 {
+                    let word = match kind {
+                        1 => before.0 as u32,
+                        2 => before.1 as u32,
+                        3 => before.2 as u32,
+                        _ => self.read(addr),
+                    } as i32;
+                    match kind2 {
+                        4 => self.x = word,
+                        5 => self.b = word,
+                        6 => self.r = word,
+                        7 => self.c = word,
+                        _ => {} // two stores: only the first landed (session 29)
+                    }
+                } else {
+                    self.operand(kind2, addr2, before);
+                }
             }
             if format != 3 || kind != 3 {
                 self.operand(kind, addr, before);
@@ -491,8 +505,9 @@ impl Core {
     /// The delay memory's transfers, once a sample (session 29): with a table in the working RAM
     /// at 0x3014 (a control word, then one word a port), data words 0x308–0x30B are written to and
     /// 0x30C–0x30F read from the 8 MB memory at the port's word + a pointer that goes down by one a
-    /// sample, modulo 2^21. Seen: 0x30C reading what 0x308 held 0x15886 samples before, with 1.07's
-    /// Delay table; nothing moving with the table cleared.
+    /// sample, modulo 2^21. Seen with 1.07's Delay table: 0x30C reading what 0x308 held, and 0x30E
+    /// what 0x309 held, 0x15886 + 4 samples before (sessions 29, 30); nothing moving with the table
+    /// cleared.
     fn delay_transfers(&mut self) {
         if self.ram[0x14] == 0 {
             return;
@@ -507,7 +522,11 @@ impl Core {
             if entry == 0 {
                 continue;
             }
-            let at = (p.wrapping_add(entry) as usize) & (DELAY_WORDS - 1);
+            // The reads land 3 samples later than the table's distance alone gives (session 30).
+            let at = (p
+                .wrapping_add(entry)
+                .wrapping_add(if i < 4 { 0 } else { 3 }) as usize)
+                & (DELAY_WORDS - 1);
             if i < 4 {
                 self.delay[at] = self.data[0x308 + i];
             } else {
@@ -1218,12 +1237,31 @@ mod tests {
         assert_eq!(run(f01(0, 0x2F0, 6, 0x2F6)).r, 0x0C00_0000);
         assert_eq!(run(f01(0, 0x2F0, 7, 0x2F4)).c, 0x2000_0800);
         assert_eq!(run(f01(4, 0x2F5, 4, 0x2F7)).x, 0x6000_0000);
+        // Session 30: both in the absolute half, the second takes the first's word; a ring
+        // operand beside an absolute one takes its own.
+        let c = run(f01(4, 0x2F7, 7, 0x2F4));
+        assert_eq!((c.x, c.c), (0x5000_0000, 0x5000_0000));
+        let c = run(f01(7, 0x2F4, 4, 0x2F7));
+        assert_eq!((c.x, c.c), (0x2000_0800, 0x2000_0800));
+        assert_eq!(run(f01(4, 0x2F7, 5, 0x2F6)).b, 0x5000_0000);
+        assert_eq!(run(f01(4, 0x2F7, 6, 0x2F6)).r, 0x5000_0000);
+        assert_eq!(run(f01(1, 0x2E0, 7, 0x2F4)).c, 0x3000_0000);
+        let mut ring = session_28(0x1000_1000, &[]);
+        ring.data
+            .iter_mut()
+            .take(0x200)
+            .for_each(|w| *w = 0x0C00_3000);
+        ring.program[9] = f01(4, 0x2F7, 7, 0x044);
+        ring.data[0x2F7] = 0x5000_0000;
+        ring.run_sample();
+        assert_eq!((ring.x, ring.c), (0x5000_0000, 0x0C00_3000));
     }
 
     #[test]
     fn the_delay_memory_returns_a_port_word_after_the_tables_distance() {
-        // Session 29, marks 16-18: with 1.07's Delay table, 0x30C read what 0x308 held 0x15886
-        // samples before (0x35886 - 0x220000, modulo 2^21); with the table cleared, nothing moves.
+        // Sessions 29 and 30: with 1.07's Delay table, 0x30C read what 0x308 held 0x15886 + 4
+        // samples before (0x35886 - 0x220000, modulo 2^21, and a latency); with the table cleared,
+        // nothing moves.
         let mut c = Core::new();
         let table = [
             0x001F_880C,
@@ -1237,7 +1275,7 @@ mod tests {
         c.data[0x308] = 0x1234_5600;
         c.run_sample();
         c.data[0x308] = 0;
-        for _ in 1..0x15886 {
+        for _ in 1..0x15886 + 3 {
             c.run_sample();
             assert_eq!(c.data[0x30C], 0);
         }

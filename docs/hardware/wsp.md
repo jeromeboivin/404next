@@ -1667,6 +1667,26 @@ it reads 0x200–0x37F.
 
 
 
+### On the chip: probe session 30 (2026-12-16)
+
+The thirtieth run ([checklist](../plans/wsp-probe-session-30.md)): all 17 marks, no error; core 1 read back at the end
+as at boot. DELAY wasn't on when it ran, so part A (marks 1–6, reads only, meant to watch 1.07 move Delay's taps as
+TIME turned) read core 1 with no effect: all zeros. In the emulator, opening the probe with DELAY on keeps Delay's
+table, so a run with it on will show it.
+
+- **Format 01's two operands share one word when both reach 0x200 up.** With the ring filled with 0x0C003000: a load
+  of 0x2F7 (0x50000000) beside a kind 7 at 0x2F4 (0x20000800) left C = 0x50000000; swapped, X and C both took
+  0x20000800; beside a kind 5 or 6, B or R took 0x50000000; a store of the result (0x30000000) beside a kind 7 left
+  C = 0x30000000. So the second operand takes the first's word, the word it reads or the register it stores, and
+  session 29's second store landed nowhere. With one operand in the ring and one at 0x200 up (a load of ring 0x010
+  beside kind 7 at 0x2F4; a load of 0x2F7 beside kind 7 at ring 0x044) each took its own word, and a kind 7 at ring
+  0x0F4 alone took the ring's marker. Two operands both in the ring weren't tried; 1.07's Delay has six a sample (a
+  load beside a latch) and works only if each takes its own word.
+- **The delay memory, port 0x309:** with Delay's table and a count stored at 0x309 each sample, 0x30E and 0x30F
+  returned it 88,202 samples later (two reads, ±1): 0x4B886 − 0x36000 = 0x15886 = 88,198, and 4 samples more, as 0x308
+  to 0x30C in session 29. The count + 0x40000000 stored at 0x30A and the count negated at 0x30B came back at no read
+  port in 2.6 s (their table words, 0x24C000 and 0x24E000, are no read port's). The table didn't move.
+
 ### 1.07's Filter+Drive on the core model
 
 With sessions 1–27 in the core model (`wsp_core.rs`), core 1's Filter+Drive program, as the emulated firmware
