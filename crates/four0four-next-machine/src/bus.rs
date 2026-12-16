@@ -444,9 +444,6 @@ impl SystemBus {
                 if let Some(t) = &mut self.cs4_writes {
                     t.push((self.now, a, size, value, self.pc));
                 }
-                if a >> 26 & 7 == 4 {
-                    self.wsp.program_write(a & 0x03FF_FFFF, size, value);
-                }
                 self.stand_in(a, size, Some(value), what);
             }
             Target::Unknown(what) => {
@@ -803,7 +800,7 @@ mod tests {
     fn first_unknown_access_faults_and_everything_is_logged() {
         let mut bus = SystemBus::new(UnknownAccess::Stop);
         bus.pc = 0x0C0E_0000;
-        bus.read(0x3000_000A, 2); // WSP: a stand-in
+        bus.read(0x3000_0034, 2); // WSP: a stand-in
         assert!(bus.fault.is_none());
         bus.pc = 0x0C0E_0002;
         bus.write(0xFFFE_7000, 1, 0x30); // SSU SSCRH_0
@@ -817,7 +814,7 @@ mod tests {
         );
         assert!(matches!(f.what, Unknown::Register(r) if r.module == "SSU"));
         assert_eq!(bus.log.len(), 2);
-        assert!(bus.log[&0x3000_000A].stand_in);
+        assert!(bus.log[&0x3000_0034].stand_in);
         assert_eq!(bus.log[&0xFFFE_7000].reads, 1);
     }
 

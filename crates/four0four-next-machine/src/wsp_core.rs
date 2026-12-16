@@ -1,0 +1,1127 @@
+//! One WSP core run as a program, from what the probe measured on the chip (`docs/hardware/wsp.md`,
+//! "On the chip", sessions 1–28). The WSP run milestone (`docs/plans/wsp-run-milestone.md`) uses it
+//! offline, beside the bypass stand-in in `wsp.rs`; playback doesn't use it.
+//!
+//! A step is three halfwords. The first halfword's bits 15–14 are the format:
+//! - **00**: a product and a register write. The multiplier takes the input bits 3–2 pick (X, R,
+//!   the second register, the result) × the coefficient (third halfword, signed Q15) × the scale
+//!   (second halfword bits 14–13: ×1, ×2, ×4, ×16), saturated; with second-halfword bit 15 set it
+//!   becomes the result. R, B and C are latches that kinds 6, 5 and 7 set (sessions 24–26); V is
+//!   C's top half, signed. Bits 1–0 = 1 swap the coefficient for V (with bit 15, for C's low half
+//!   as an unsigned fraction); 2 and 3 take B for the X input and the third register for the
+//!   second register's, times V with its sign bit set (2; V − 1.0 for V ≥ 0), the coefficient (2
+//!   with bit 15) or V (3; with bit 15, C's low half as for 1); all three write the result even
+//!   without bit 15 (sessions 23–28). A register write takes the result of a product with C's low
+//!   half >> 15, as the low part of a 32-bit coefficient, where a store takes it whole (session
+//!   28). Bits 6–4 pick a value A for the register write (1: the second register, even when the
+//!   write goes to the third; session 28), bit 7 negates it, bits 10–8 pick what is added (X, B, R for 1, 2,
+//!   3; with bit 10, the second or the third register by bit 8) and bit 11 subtracts it instead,
+//!   saturated; bit 12 sends the write to the third register (sessions 12–28). The kind
+//!   (second halfword bits 12–10) loads X (4), stores the result, the second or the third register
+//!   (1, 2, 3) at the address (bits 9–0), or sets a latch to the word there (5, 6, 7), touching
+//!   no data word nor the working RAM (sessions 23–25).
+//! - **10**: the second register's write alone, made only when the condition in the address's bits
+//!   3–0 holds; no product (sessions 6, 22).
+//! - **11**: the write, always, and a jump forward by the address's bits 9–4 after one more step,
+//!   when the condition holds (sessions 13, 17–20). Kind 3 ends the pass after one more step
+//!   (session 11).
+//! - **01**: a second operand in the third halfword; not measured beyond loads (session 7).
+//!
+//! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
+//! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
+//! session 4); 0x3C0–0x3DF constants a program reads (session 21); 0x3E0–0x3FF read 0.
+//!
+//! What the probe hasn't measured is modelled by the nearest reading and counted in
+//! [`Core::unmodelled`], so a run says which guesses it leaned on:
+//! - stores write the registers as they stood before the step's own writes;
+//! - the multiplier's second-register and result inputs see the step before (no lag);
+//! - format 10's condition sees the second register two steps back, as format 11's does;
+//! - the latches take the word at once;
+//! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
+//! - a low-half product's result written to the second register (not only the third) is >> 15;
+//! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
+//!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
+//!   with X;
+//! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00;
+//! - the overflow (code 6, session 24) is lagged as the second register is;
+//! - the 16-bit area and the two moving constants do nothing but count.
+//!   (Session 23's one unexplained write, the third register taking X after an R-input step with
+//!   kind 2, isn't modelled.)
+
+use std::collections::BTreeMap;
+
+use crate::wsp::Memories;
+
+/// Program steps a core holds.
+pub const STEPS: usize = 1536;
+/// Data memory words.
+pub const WORDS: usize = 1024;
+/// Working RAM words, from index 0x3000.
+pub const RAM_WORDS: usize = 192;
+
+/// The scale field's factors (second halfword bits 14–13; session 9).
+const SCALE: [i64; 4] = [1, 2, 4, 16];
+
+/// What a program reads at 0x3C0–0x3DF (session 21). 0x3D8 and 0x3D9 change on the chip; their
+/// first reads stand in.
+fn constant(a: u16) -> u32 {
+    match a {
+        0x3C0..=0x3D7 => 0x100 << (a - 0x3C0),
+        0x3D8 => 0x7B94_E400,
+        0x3D9 => 0x2394_EF00,
+        0x3DC => 0x6487_ED00,
+        0x3DD => 0x56FC_2A00,
+        0x3DF => 0xFFFF_FF00,
+        _ => 0,
+    }
+}
+
+/// One core: its program, data memory and registers.
+#[derive(Clone)]
+pub struct Core {
+    pub program: Vec<[u16; 3]>,
+    /// Data memory, by absolute index.
+    pub data: Vec<u32>,
+    pub ram: Vec<u32>,
+    /// The ring's base: ring address a is data word (base + a) mod 0x200.
+    pub base: u16,
+    /// The word held by the last load.
+    pub x: i32,
+    pub result: i32,
+    pub second: i32,
+    pub third: i32,
+    /// The carry out of the second register's last write (set when a subtraction borrows nothing).
+    pub carry: bool,
+    /// Whether the result came from a product with C's low half (bits 1–0 = 1 or 3, bit 15).
+    pub result_low: bool,
+    /// Whether the last register write saturated (code 6; session 24).
+    pub overflow: bool,
+    /// R, the latch the R input reads (kinds 6 and 7 set it; session 24).
+    pub r: i32,
+    /// B, the latch bit 9 adds and V is the top half of (kind 5 sets it; session 24).
+    pub b: i32,
+    /// C, the latch V is the top half of (kind 7 sets it; session 25).
+    pub c: i32,
+    /// The second register, carry and overflow as two steps back left them: what conditions test.
+    lagged: [(i32, bool, bool); 2],
+    unmodelled: BTreeMap<&'static str, u64>,
+}
+
+impl Core {
+    /// An empty core: no program, memory all 0.
+    pub fn new() -> Core {
+        Core {
+            program: vec![[0; 3]; STEPS],
+            data: vec![0; WORDS],
+            ram: vec![0; RAM_WORDS],
+            base: 0,
+            x: 0,
+            result: 0,
+            second: 0,
+            third: 0,
+            carry: false,
+            result_low: false,
+            overflow: false,
+            r: 0,
+            b: 0,
+            c: 0,
+            lagged: [(0, false, false); 2],
+            unmodelled: BTreeMap::new(),
+        }
+    }
+
+    /// A core with the program, data memory and working RAM of `m`, as the emulator holds them.
+    pub fn from_memories(m: &Memories) -> Core {
+        let mut c = Core::new();
+        for n in 0..STEPS {
+            c.program[n] = m.step(n as u16);
+        }
+        for i in 0..WORDS {
+            c.data[i] = m.word(i as u16);
+        }
+        for i in 0..RAM_WORDS {
+            c.ram[i] = m.word(0x3000 + i as u16);
+        }
+        c
+    }
+
+    /// The fields met that the probe hasn't measured, with how many times each was met.
+    pub fn unmodelled(&self) -> &BTreeMap<&'static str, u64> {
+        &self.unmodelled
+    }
+
+    fn guess(&mut self, what: &'static str) {
+        *self.unmodelled.entry(what).or_insert(0) += 1;
+    }
+
+    /// The data word program address `a` reaches.
+    fn index(&self, a: u16) -> usize {
+        if a < 0x200 {
+            ((self.base as usize) + a as usize) & 0x1FF
+        } else {
+            a as usize
+        }
+    }
+
+    /// The word a load from `a` gets.
+    pub fn read(&mut self, a: u16) -> u32 {
+        match a {
+            0x380..=0x3BF => {
+                self.guess("16-bit area 0x380-0x3BF");
+                self.data[a as usize]
+            }
+            0x3D8 | 0x3D9 => {
+                self.guess("moving constant 0x3D8/0x3D9");
+                constant(a)
+            }
+            0x3C0..=0x3FF => constant(a),
+            _ => self.data[self.index(a)],
+        }
+    }
+
+    /// A store of `v` at `a`.
+    pub fn write(&mut self, a: u16, v: u32) {
+        match a {
+            0x380..=0x3BF => {
+                self.guess("16-bit area 0x380-0x3BF");
+                self.data[a as usize] = v;
+            }
+            0x3C0..=0x3FF => self.guess("store to 0x3C0-0x3FF"),
+            _ => {
+                let i = self.index(a);
+                self.data[i] = v;
+            }
+        }
+    }
+
+    /// V, the coefficient bits 1–0 take: C's top half, signed (sessions 23, 25, 27).
+    fn v(&self) -> i64 {
+        (self.c >> 16) as i16 as i64
+    }
+
+    /// Whether condition `code` holds, on the second register and carry two steps back
+    /// (sessions 17–20).
+    fn holds(&mut self, code: u16, format10: bool) -> bool {
+        let (s, carry, overflow) = self.lagged[0];
+        match code {
+            0 if format10 => false,
+            0 | 1 | 7 | 0xF => true,
+            2 | 0xC => s == 0,
+            3 | 0xD => s != 0,
+            4 => carry,
+            5 => !carry,
+            6 => overflow,
+            0xE => !overflow,
+            8 => s >= 0,
+            9 => s < 0,
+            0xA => s > 0,
+            _ => s <= 0,
+        }
+    }
+
+    /// The register write of a step with first halfword `hw0` and coefficient `coef`, if it makes
+    /// one: A (bits 6–4), negated with bit 7, ± X (bit 8) or B (bit 9), minus with bit 11,
+    /// saturated; with the carry, the overflow, and whether it goes to the third register (bit 12).
+    fn register_write(
+        &mut self,
+        hw0: u16,
+        coef: u16,
+        format: u16,
+    ) -> Option<(i32, bool, bool, bool)> {
+        let select = hw0 >> 4 & 7;
+        let bit = |n: u16| hw0 >> n & 1 != 0;
+        let addend = hw0 >> 8 & 7;
+        let (sub, clear, third) = (bit(11), bit(13), bit(12));
+        let writes = match format {
+            2 => select != 1 || addend != 0 || sub || third,
+            _ => select >= 2 || addend != 0 || sub || clear || third,
+        };
+        if !writes {
+            return None;
+        }
+        if format != 0 && (addend >= 2 || third) {
+            self.guess("bits 10-8 above 1, or bit 12, in format 10/11");
+        }
+        let c = coef as i16 as i32;
+        let mut a = match select {
+            // Alone, 1 leaves the register as it is (sessions 13, 17): taken here as the register
+            // itself, so with an addend it accumulates.
+            1 => self.second, // also when bit 12 sends the write to the third (session 28)
+            2 => self.third,
+            3 => self.x,
+            4 => c << 8,
+            5 => c << 12,
+            6 => c << 16,
+            // Session 28: the result of a product with C's low half reaches a register >> 15 (as
+            // the low part of a 32-bit coefficient would), though a store takes it whole.
+            7 if self.result_low => {
+                if !third {
+                    self.guess("a low-half product's result into the second register: >> 15");
+                }
+                self.result >> 15
+            }
+            7 => self.result,
+            _ => 0,
+        };
+        let mut overflow = false;
+        if bit(7) {
+            overflow = a == i32::MIN;
+            a = a.saturating_neg(); // sessions 22–23
+        }
+        // Bits 10–8 pick what is added (sessions 13, 23 and 25).
+        // With bit 10 set, bit 8 picks the second or third register and bit 9 is ignored
+        // (session 26).
+        let y = match addend {
+            0 => 0,
+            1 => self.x,
+            2 => self.b,
+            3 => self.r,
+            4 | 6 => self.second,
+            _ => self.third,
+        };
+        let (v, carry, over) = if sub {
+            (
+                a.checked_sub(y),
+                (a as u32) >= (y as u32),
+                a.checked_sub(y).is_none(),
+            )
+        } else {
+            (a.checked_add(y), false, a.checked_add(y).is_none())
+        };
+        let v = v.unwrap_or(if (y < 0) != sub { i32::MIN } else { i32::MAX });
+        Some((v, carry, overflow || over, third))
+    }
+
+    /// The multiplier's input bits 3–2 pick: X, R, the second register, the result.
+    fn input(&self, hw0: u16) -> i32 {
+        match hw0 >> 2 & 3 {
+            0 => self.x,
+            1 => self.r,
+            2 => self.second,
+            _ => self.result,
+        }
+    }
+
+    /// Runs one sample: the program from step 0 to the pass end, then the ring moves.
+    pub fn run_sample(&mut self) {
+        self.run_sample_watched(|_, _| {});
+    }
+
+    /// Runs one sample as `run_sample` does, calling `watch` after each step with its number and
+    /// the core as it left it.
+    pub fn run_sample_watched(&mut self, mut watch: impl FnMut(usize, &Core)) {
+        let mut pc = 0usize;
+        let mut jump: Option<usize> = None; // where the pass goes after the step that runs next
+        let mut end_after = false;
+        while pc < STEPS {
+            let next = match jump.take() {
+                Some(to) => to,
+                None => pc + 1,
+            };
+            let ends = end_after;
+            let [hw0, hw1, hw2] = self.program[pc];
+            let (j, e) = self.step(hw0, hw1, hw2, pc);
+            watch(pc, self);
+            if ends {
+                break;
+            }
+            jump = j;
+            end_after = e;
+            pc = next;
+        }
+        self.base = self.base.wrapping_sub(1) & 0x1FF;
+    }
+
+    /// One step at `pc`: returns where a format 11 jumps (after one more step) and whether the
+    /// pass ends after one more step.
+    fn step(&mut self, hw0: u16, hw1: u16, hw2: u16, pc: usize) -> (Option<usize>, bool) {
+        let format = hw0 >> 14;
+        let addr = hw1 & 0x3FF;
+        let kind = hw1 >> 10 & 7;
+        let before = (self.result, self.second, self.third);
+        let mut jump = None;
+        let mut ends = false;
+
+        // The second register's write, for every format; format 10's only if its condition holds.
+        let write = match format {
+            2 => {
+                if self.holds(addr & 0xF, true) {
+                    self.register_write(hw0, hw2, 2)
+                } else {
+                    None
+                }
+            }
+            1 => {
+                self.guess("format 01");
+                self.register_write(hw0, hw2, 1)
+            }
+            _ => self.register_write(hw0, hw2, format),
+        };
+
+        if format != 2 {
+            // The product: the input bits 3–2 pick × the coefficient, or what bits 1–0 put in
+            // their place (session 23).
+            let coef = if format == 1 { 0 } else { hw2 as i16 as i64 };
+            let (input, coef, shift) = match hw0 & 3 {
+                0 => (self.input(hw0) as i64, coef, 15),
+                // Session 27: the input × V; with bit 15, × C's low half as an unsigned
+                // fraction, the coefficient unused (seen with X).
+                1 if hw1 & 0x8000 == 0 => (self.input(hw0) as i64, self.v(), 15),
+                1 => {
+                    if hw0 >> 2 & 3 != 0 {
+                        self.guess("bits 1-0 = 1 with bit 15 and an input other than X");
+                    }
+                    (self.input(hw0) as i64, (self.c & 0xFFFF) as i64, 16)
+                }
+                // Session 27: bits 1–0 = 2 and 3 take B for the X input and the third register
+                // for the second register's. 2: × the coefficient with bit 15, else × V with its
+                // sign bit set (V − 1.0 for V ≥ 0); 3: × V.
+                mode => {
+                    let input = match hw0 >> 2 & 3 {
+                        0 => self.b,
+                        2 => self.third,
+                        _ => {
+                            self.guess("bits 1-0 = 2 or 3 with the R or result input: B");
+                            self.b
+                        }
+                    } as i64;
+                    let (coef, shift) = match (mode, hw1 & 0x8000 != 0) {
+                        (2, true) => (coef, 15),
+                        (2, false) => {
+                            if hw0 >> 2 & 3 == 2 {
+                                // Session 27 read 0x01000000 here whatever C held.
+                                self.guess(
+                                    "bits 1-0 = 2 with the second-register input, no bit 15",
+                                );
+                            }
+                            ((self.v() as u16 | 0x8000) as i16 as i64, 15)
+                        }
+                        // Session 28: 3 with bit 15 takes C's low half, as 1 does.
+                        (_, true) => ((self.c & 0xFFFF) as i64, 16),
+                        (_, false) => (self.v(), 15),
+                    };
+                    (input, coef, shift)
+                }
+            };
+            let p = ((input * coef) >> shift) * SCALE[(hw1 >> 13 & 3) as usize];
+            let product = p.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+            if hw1 & 0x8000 != 0 || hw0 & 3 != 0 {
+                self.result = product;
+                self.result_low = hw1 & 0x8000 != 0 && hw0 & 3 & 1 != 0;
+            } else if hw0 & 0xC != 0 {
+                self.result = 0; // sessions 7–8: these write, and write 0 without bit 15
+                self.result_low = false;
+            }
+
+            // The kind: a load, or a store of a register as the step began.
+            match kind {
+                4 => self.x = self.read(addr) as i32,
+                1 => self.write(addr, before.0 as u32),
+                2 => self.write(addr, before.1 as u32),
+                3 if format == 3 => {}
+                3 => self.write(addr, before.2 as u32),
+                5 => self.b = self.read(addr) as i32,
+                6 => self.r = self.read(addr) as i32,
+                7 => self.c = self.read(addr) as i32, // R left alone (session 26)
+                _ => {}
+            }
+            if format == 1 && hw2 >> 10 & 7 == 4 {
+                self.x = self.read(hw2 & 0x3FF) as i32; // session 21: the second operand loads
+            }
+
+            if format == 3 {
+                if kind == 3 {
+                    ends = true;
+                } else if self.holds(addr & 0xF, false) {
+                    // On at step pc + 1 + distance; 0 and 1 skip nothing (session 13).
+                    jump = Some(pc + 1 + (addr as usize >> 4).max(1));
+                }
+            }
+        }
+
+        if let Some((v, carry, overflow, third)) = write {
+            if third {
+                self.third = v;
+            } else {
+                self.second = v;
+            }
+            self.carry = carry;
+            self.overflow = overflow;
+        }
+        self.lagged = [self.lagged[1], (self.second, self.carry, self.overflow)];
+        (jump, ends)
+    }
+}
+
+impl Default for Core {
+    fn default() -> Self {
+        Core::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Steps as the probe wrote them (scripts/wsp-probe.py).
+    fn op(kind: u16, bit15: bool, addr: u16, coef: u16, hw0: u16, scale: u16) -> [u16; 3] {
+        [
+            hw0,
+            (if bit15 { 0x8000 } else { 0 }) | scale << 13 | kind << 10 | addr,
+            coef,
+        ]
+    }
+    fn load(a: u16) -> [u16; 3] {
+        op(4, false, a, 0x4000, 0, 0)
+    }
+    fn product(coef: u16) -> [u16; 3] {
+        op(0, true, 0x2F0, coef, 0, 0)
+    }
+    fn store(a: u16, f: u16) -> [u16; 3] {
+        op(f, false, a, 0x4000, 0, 0)
+    }
+    const PLAIN: [u16; 3] = [0, 0x02F0, 0x4000];
+    fn preset(coef: u16) -> [u16; 3] {
+        op(0, false, 0x2F0, coef, 0x0060, 0)
+    }
+
+    /// A core with the probe's words at 0x2F0–0x2F7 and `program`, run for `samples`.
+    fn run(program: &[[u16; 3]], samples: usize) -> Core {
+        let mut c = Core::new();
+        for (a, v) in [
+            (0x2F0, 0x4000_0000u32),
+            (0x2F3, 0xC000_0000),
+            (0x2F5, 0x6000_0000),
+            (0x2F6, 0x0800_0000),
+            (0x2F7, 0x2000_0000),
+        ] {
+            c.data[a] = v;
+        }
+        c.program[..program.len()].copy_from_slice(program);
+        for _ in 0..samples {
+            c.run_sample();
+        }
+        c
+    }
+
+    #[test]
+    fn the_base_multiplies_the_word_loaded_before_it() {
+        // Session 6–7: a load, a product × 0.5 (0x30000000), stored; × 0.125 is 0x0C000000.
+        let c = run(
+            &[
+                load(0x2F5),
+                product(0x4000),
+                store(0x300, 1),
+                product(0x1000),
+                store(0x301, 1),
+            ],
+            2,
+        );
+        assert_eq!(c.data[0x300], 0x3000_0000);
+        assert_eq!(c.data[0x301], 0x0C00_0000);
+    }
+
+    #[test]
+    fn a_loading_step_multiplies_the_word_held_before_it() {
+        // Session 6: with bit 15 set, a load's product is of the X from before the load.
+        let c = run(
+            &[
+                op(4, true, 0x2F5, 0x4000, 0, 0),
+                store(0x300, 1),
+                op(4, true, 0x2F6, 0x4000, 0, 0),
+                store(0x301, 1),
+            ],
+            3,
+        );
+        assert_eq!(c.data[0x300], 0x0400_0000); // the 0x08000000 loaded at the end of the sample before
+        assert_eq!(c.data[0x301], 0x3000_0000);
+    }
+
+    #[test]
+    fn scale_and_saturation() {
+        // Session 9: × 16; sessions 11: −1 and 0x7FFF.
+        let c = run(
+            &[
+                load(0x2F6),
+                op(0, true, 0x2F0, 0x1000, 0, 3),
+                store(0x300, 1),
+                load(0x2F5),
+                product(0x8000),
+                store(0x301, 1),
+                product(0x7FFF),
+                store(0x302, 1),
+                op(0, true, 0x2F0, 0x4000, 0, 3),
+                store(0x303, 1),
+            ],
+            2,
+        );
+        assert_eq!(c.data[0x300], 0x1000_0000);
+        assert_eq!(c.data[0x301], 0xA000_0000);
+        assert_eq!(c.data[0x302], 0x5FFF_4000);
+        assert_eq!(c.data[0x303], 0x7FFF_FFFF);
+    }
+
+    #[test]
+    fn the_ring_goes_down_one_word_a_sample() {
+        // Sessions 2–4: a store at ring address 0 writes one word lower each sample.
+        let mut c = run(&[load(0x2F5), product(0x4000), store(0x000, 1)], 0);
+        c.base = 0x100;
+        for _ in 0..3 {
+            c.run_sample();
+        }
+        assert_eq!(
+            (c.data[0x100], c.data[0x0FF], c.data[0x0FE]),
+            (0x3000_0000, 0x3000_0000, 0x3000_0000)
+        );
+        assert_eq!(c.data[0x0FD], 0);
+        // A word stored at ring address 0 is read at ring address 1 the sample after: a delay.
+        assert_eq!(c.index(1), 0x0FE);
+    }
+
+    #[test]
+    fn bits_6_4_choose_what_the_second_register_takes() {
+        // Sessions 12, 15, 16, 22: 6 the coefficient << 16, 4 << 8, 5 << 12, 3 X, 7 the result, 2 the third.
+        for (hw0, want) in [
+            (0x0060, 0x1000_0000u32),
+            (0x0040, 0x0010_0000),
+            (0x0050, 0x0100_0000),
+            (0x0030, 0x6000_0000),
+            (0x0070, 0x3000_0000),
+        ] {
+            let c = run(
+                &[
+                    load(0x2F5),
+                    product(0x4000),
+                    op(0, false, 0x2F0, 0x1000, hw0, 0),
+                    store(0x300, 2),
+                ],
+                2,
+            );
+            assert_eq!(c.data[0x300], want, "{hw0:#06x}");
+        }
+        // Bit 13 writes 0; bits 6–4 = 0 leave it alone.
+        let c = run(
+            &[
+                preset(0x1000),
+                op(0, false, 0x2F0, 0, 0x2000, 0),
+                store(0x300, 2),
+                preset(0x1000),
+                PLAIN,
+                store(0x301, 2),
+            ],
+            1,
+        );
+        assert_eq!((c.data[0x300], c.data[0x301]), (0, 0x1000_0000));
+    }
+
+    #[test]
+    fn format_10_writes_the_second_register_when_its_condition_holds() {
+        // Session 22: 0x8060 at 0x008 (≥ 0) writes; at 0x006 (6) and 0x009 (< 0) it doesn't; 0x8100: 0 + X,
+        // 0x8960: the coefficient << 16 − X.
+        let block = |f10: [u16; 3]| {
+            run(
+                &[
+                    load(0x2F5),
+                    product(0x4000),
+                    preset(0x1000),
+                    PLAIN,
+                    f10,
+                    PLAIN,
+                    store(0x300, 2),
+                ],
+                2,
+            )
+            .data[0x300]
+        };
+        assert_eq!(block([0x8060, 0x008, 0x4000]), 0x4000_0000);
+        assert_eq!(block([0x8060, 0x006, 0x4000]), 0x1000_0000);
+        assert_eq!(block([0x8060, 0x009, 0x4000]), 0x1000_0000);
+        assert_eq!(block([0x8060, 0x00A, 0x4000]), 0x4000_0000);
+        assert_eq!(block([0x8060, 0x000, 0x4000]), 0x1000_0000);
+        assert_eq!(block([0x8000, 0x008, 0x4000]), 0);
+        assert_eq!(block([0x8010, 0x008, 0x4000]), 0x1000_0000);
+        assert_eq!(block([0x8100, 0x008, 0x0000]), 0x6000_0000);
+        assert_eq!(block([0x8900, 0x008, 0x0000]), 0xA000_0000);
+        assert_eq!(block([0x8960, 0x008, 0x1000]), 0xB000_0000);
+        assert_eq!(block([0x8070, 0x008, 0x4000]), 0x3000_0000);
+    }
+
+    #[test]
+    fn format_11_jumps_by_bits_9_4_after_one_more_step_on_the_lagged_register() {
+        // Session 13: after format 11 at step n, step n + 1 runs and the pass goes on at n + 1 + (address >> 4).
+        let mut program = vec![preset(0x1000), PLAIN, PLAIN, [0xC000, 0x038, 0]]; // ≥ 0 holds: distance 3
+        for k in 0..6 {
+            program.push(store(0x300 + k, 2));
+        }
+        let mut c = run(&program, 0);
+        c.data[0x300..0x306].fill(0x005A_5A00);
+        c.run_sample();
+        assert_eq!(
+            &c.data[0x300..0x306],
+            &[
+                0x1000_0000,
+                0x005A_5A00,
+                0x005A_5A00,
+                0x1000_0000,
+                0x1000_0000,
+                0x1000_0000
+            ]
+        );
+        // Session 19: the step right before format 11 isn't seen; the one before that is.
+        let lag = |plains: usize| {
+            let mut p = vec![preset(0x8000)]; // negative
+            p.push(preset(0x1000)); // then positive
+            p.extend(std::iter::repeat_n(PLAIN, plains));
+            p.extend([[0xC000, 0x028, 0], store(0x300, 2), store(0x301, 2)]); // ≥ 0: skip one
+            let mut c = run(&p, 0);
+            c.data[0x301] = 0x005A_5A00;
+            c.run_sample();
+            c.data[0x301] == 0x005A_5A00
+        };
+        assert!(!lag(0)); // saw the negative value
+        assert!(lag(1));
+    }
+
+    #[test]
+    fn subtraction_sets_the_carry_code_4_tests() {
+        // Sessions 19–20: 0xE960 with X = 0 (0x10000000 − 0, nothing borrowed) sets it; with X = 0x60000000 not.
+        let jumped = |x_at: u16| {
+            let mut c = run(
+                &[
+                    load(x_at),
+                    PLAIN,
+                    [0xE960, 0x000, 0x1000],
+                    PLAIN,
+                    [0xC000, 0x024, 0],
+                    store(0x300, 2),
+                    store(0x301, 2),
+                ],
+                0,
+            );
+            c.data[0x301] = 0x005A_5A00;
+            c.run_sample();
+            c.run_sample();
+            c.data[0x301] == 0x005A_5A00
+        };
+        assert!(jumped(0x2F4));
+        assert!(!jumped(0x2F5));
+    }
+
+    #[test]
+    fn bits_3_2_pick_the_multiplier_input() {
+        // Session 22: 8 the coefficient × the second register, 12 × the result as the step before left it.
+        let c = run(
+            &[
+                load(0x2F5),
+                product(0x4000),
+                preset(0x4000),
+                PLAIN,
+                op(0, true, 0x2F0, 0x1000, 8, 0),
+                store(0x300, 1),
+                op(0, true, 0x2F0, 0x1000, 12, 0),
+                store(0x301, 1),
+            ],
+            2,
+        );
+        assert_eq!(c.data[0x300], 0x0800_0000);
+        assert_eq!(c.data[0x301], 0x0100_0000);
+    }
+
+    #[test]
+    fn a_program_reads_the_constants() {
+        // Session 21: powers of two at 0x3C0–0x3D7, π/4 at 0x3DC, 0 above 0x3DF.
+        let c = run(
+            &[
+                load(0x3D6),
+                op(0, true, 0x2F0, 0x4000, 0, 1),
+                store(0x300, 1),
+                load(0x3DC),
+                op(0, true, 0x2F0, 0x4000, 0, 1),
+                store(0x301, 1),
+                load(0x3E5),
+                op(0, true, 0x2F0, 0x4000, 0, 1),
+                store(0x302, 1),
+            ],
+            1,
+        );
+        assert_eq!(
+            (c.data[0x300], c.data[0x301], c.data[0x302]),
+            (0x4000_0000, 0x6487_ED00, 0)
+        );
+    }
+
+    #[test]
+    fn the_boot_programs_last_step_ends_the_pass_after_one_more() {
+        // Session 11: format 11, kind 3, at 0x3F1: the step after it runs, nothing later.
+        let mut program = vec![
+            load(0x2F5),
+            product(0x4000),
+            [0xC000, 0x0FF1, 0],
+            store(0x300, 1),
+            store(0x301, 1),
+        ];
+        program.resize(1530, PLAIN);
+        program.push(store(0x302, 1));
+        let c = run(&program, 1);
+        assert_eq!(
+            (c.data[0x300], c.data[0x301], c.data[0x302]),
+            (0x3000_0000, 0, 0)
+        );
+    }
+
+    /// Session 23's observer: data memory 0x000–0x2EF holding `fill`, X = 0x60000000, the result
+    /// 0x30000000, the second register 0x10000000, the third `third`, then `under_test`, then stores of
+    /// the result, the second and third registers at 0x300–0x302.
+    fn observe(under_test: [u16; 3], third: i32) -> Core {
+        let mut c = run(&[], 0);
+        c.data[..0x2F0].fill(0x00C3_C300);
+        c.third = third;
+        // Session 23's kind 5–7 parts ran first, so the latches held the fill (sessions 24–25).
+        (c.r, c.b, c.c) = (0x00C3_C300, 0x00C3_C300, 0x00C3_C300);
+        c.program[..9].copy_from_slice(&[
+            load(0x2F5),
+            product(0x4000),
+            preset(0x1000),
+            PLAIN,
+            under_test,
+            PLAIN,
+            store(0x300, 1),
+            store(0x301, 2),
+            store(0x302, 3),
+        ]);
+        c.run_sample();
+        c
+    }
+
+    #[test]
+    fn bits_1_0_take_the_coefficient_from_latch_c() {
+        // Session 23, with R = 0x00C3C300 and V = 0x00C3 (Q15).
+        let at =
+            |hw0: u16, kind: u16| observe(op(kind, false, 0x2F7, 0, hw0, 0), -3584).data[0x300];
+        assert_eq!(at(0x0005, 0), 0x0001_2A3B); // R × V
+        assert_eq!(at(0x0009, 0), 0x0018_6000); // the second register × V
+        assert_eq!(at(0x000B, 0), 0xFFFF_FFEA); // the third register × V
+        assert_eq!(at(0x0002, 0), 0xFF3D_673B); // R × (V − 1.0)
+        let c = observe(op(2, true, 0x2F7, 0x4000, 0x0074, 0), 0);
+        assert_eq!(c.data[0x300], 0x0061_E180); // R × 0.5
+        assert_eq!(c.data[0x2F7], 0x1000_0000); // the store: the second register before the step
+    }
+
+    #[test]
+    fn bits_7_8_9_12_shape_the_register_write() {
+        // Session 23: bits 6–4 = 7 (the result, 0x30000000) with bit 8, 9, 12 or 7.
+        let regs = |hw0: u16| {
+            let c = observe(op(0, false, 0x2F0, 0, hw0, 0), 0);
+            (c.data[0x301], c.data[0x302])
+        };
+        assert_eq!(regs(0x0170), (0x7FFF_FFFF, 0)); // + X, saturated
+        assert_eq!(regs(0x0270), (0x30C3_C300, 0)); // + R
+        assert_eq!(regs(0x1070), (0x1000_0000, 0x3000_0000)); // into the third register
+        assert_eq!(regs(0x00F0), (0xD000_0000, 0)); // negated
+        let second = |hw0: u16| observe(op(0, true, 0x2F0, 0x4000, hw0, 0), 0).data[0x301];
+        assert_eq!(second(0x010C), 0x6000_0000);
+        assert_eq!(second(0x020C), 0x00C3_C300);
+        assert_eq!(second(0x030C), 0x00C3_C300);
+    }
+
+    #[test]
+    fn kinds_5_6_7_set_b_r_c_and_nothing_else() {
+        // Sessions 23–25: the word at the address goes to a latch; no register or data word moves.
+        let plain = observe(op(0, false, 0x2F7, 0, 0x0070, 0), 0);
+        for k in 5..=7 {
+            let c = observe(op(k, false, 0x2F7, 0, 0x0070, 0), 0);
+            assert_eq!(c.data[0x2F7], 0x2000_0000);
+            assert_eq!(c.x, plain.x);
+            assert_eq!(c.data[0x300..0x303], plain.data[0x300..0x303]);
+            let latch = [c.b, c.r, c.c][k as usize - 5];
+            assert_eq!(latch, 0x2000_0000);
+        }
+    }
+
+    #[test]
+    fn bits_10_8_pick_the_addend() {
+        // Session 25: the result 0x30000000, the second register 0x10000000, X 0x60000000, the
+        // third 0x11E3C000.
+        let second = |hw0: u16| observe(op(0, false, 0x2F0, 0, hw0, 0), 0x11E3_C000).data[0x301];
+        assert_eq!(second(0x0470), 0x4000_0000); // + the second register
+        assert_eq!(second(0x0400), 0x1000_0000); // 0 + the second register
+        assert_eq!(second(0x0570), 0x41E3_C000); // + the third register
+        assert_eq!(second(0x0C70), 0x2000_0000); // − the second register
+    }
+
+    #[test]
+    fn bits_1_0_2_take_b_times_v_minus_one() {
+        // Session 25, part 16: B = 0x00880000, C = 0x00770000 (V = 0x0077).
+        let mut c = observe(PLAIN, 0);
+        (c.b, c.c) = (0x0088_0000, 0x0077_0000);
+        c.program[4] = op(0, false, 0x2F0, 0, 0x0002, 0);
+        c.run_sample();
+        assert_eq!(c.data[0x300], 0xFF78_7E70);
+    }
+
+    #[test]
+    fn the_r_input_and_v_read_the_latches_whatever_the_address() {
+        // Session 24, part 20: R = 0x03000000, B and C = 0x04000000 (set from one word).
+        let mut c = run(&[], 0);
+        (c.r, c.b, c.c) = (0x0300_0000, 0x0400_0000, 0x0400_0000);
+        c.data[0x2F0] = 0x4000_0000;
+        c.program[..12].copy_from_slice(&[
+            op(0, true, 0x010, 0x4000, 0x0004, 1),
+            store(0x300, 1),
+            op(0, true, 0x2F8, 0x4080, 0x0004, 1),
+            store(0x301, 1),
+            load(0x2F0),
+            preset(0x4000),
+            PLAIN,
+            op(0, false, 0x010, 0, 0x0009, 0),
+            store(0x302, 1),
+            op(0, false, 0x010, 0, 0x0200, 0),
+            PLAIN,
+            store(0x303, 2),
+        ]);
+        c.run_sample();
+        assert_eq!(c.data[0x300], 0x0300_0000);
+        assert_eq!(c.data[0x301], 0x0306_0000);
+        assert_eq!(c.data[0x302], 0x0200_0000); // 0x40000000 x C's top half, 0x0400
+        assert_eq!(c.data[0x303], 0x0400_0000); // 0 + B
+    }
+
+    #[test]
+    fn code_6_is_the_register_writes_overflow_and_e_its_opposite() {
+        // Session 24, parts 17-19: 0x30000000 + 0x60000000 (saturated) or + 0x08000000, then
+        // format 10 0x8060 (= 0x4000) at code 6 or E.
+        let second = |x_at: u16, code: u16| {
+            let mut c = run(&[], 0);
+            c.data[0x2F5] = 0x6000_0000;
+            c.data[0x2F6] = 0x0800_0000;
+            c.program[..9].copy_from_slice(&[
+                load(0x2F5),
+                product(0x4000),
+                load(x_at),
+                PLAIN,
+                op(0, false, 0x2F0, 0, 0x0170, 0),
+                PLAIN,
+                [0x8060, code, 0x4000],
+                PLAIN,
+                store(0x300, 2),
+            ]);
+            c.run_sample();
+            c.data[0x300]
+        };
+        assert_eq!(second(0x2F5, 0x006), 0x4000_0000);
+        assert_eq!(second(0x2F6, 0x006), 0x3800_0000);
+        assert_eq!(second(0x2F5, 0x00E), 0x7FFF_FFFF);
+    }
+
+    /// Session 26's setup: C, R and B set from 0x2F6, 0x2F1, 0x2F2 in that order, X 0x60000000,
+    /// the result 0x30000000, the second register 0x10000000, the third `third`; then
+    /// `under_test`; the result and the second register stored at 0x300 and 0x301.
+    fn session_26(c_word: u32, third: i32, under_test: [u16; 3]) -> Core {
+        let mut c = run(&[], 0);
+        for (a, v) in [(0x2F1, 0x0200_0000), (0x2F2, 0x0400_0000), (0x2F6, c_word)] {
+            c.data[a] = v;
+        }
+        c.third = third;
+        c.program[..12].copy_from_slice(&[
+            load(0x2F5),
+            product(0x4000),
+            preset(0x1000),
+            PLAIN,
+            op(7, false, 0x2F6, 0, 0, 0),
+            op(6, false, 0x2F1, 0, 0, 0),
+            op(5, false, 0x2F2, 0, 0, 0),
+            under_test,
+            store(0x300, 1),
+            store(0x301, 2),
+            PLAIN,
+            PLAIN,
+        ]);
+        c.run_sample();
+        c
+    }
+
+    #[test]
+    fn bits_10_8_3_6_7_add_r_the_second_and_the_third_register() {
+        // Session 26, parts 13–19: bit 9 is ignored when bit 10 is set.
+        let second = |hw0: u16| {
+            session_26(0x0800_0000, 0x00DF_EE00, op(0, false, 0x2F9, 0, hw0, 0)).data[0x301]
+        };
+        assert_eq!(second(0x0300), 0x0200_0000); // R
+        assert_eq!(second(0x0600), 0x1000_0000); // the second register
+        assert_eq!(second(0x0700), 0x00DF_EE00); // the third register
+        assert_eq!(second(0x0370), 0x3200_0000);
+        assert_eq!(second(0x0670), 0x4000_0000);
+        assert_eq!(second(0x0770), 0x30DF_EE00);
+        assert_eq!(second(0x0B70), 0x2E00_0000);
+    }
+
+    #[test]
+    fn bits_1_0_1_with_bit_15_take_c_low_half() {
+        // Session 26, parts 5 and 7 (the step had bit 15): X × C's low half as an unsigned fraction.
+        let result =
+            |c_word: u32| session_26(c_word, 0, op(0, true, 0x2F0, 0, 0x0001, 0)).data[0x300];
+        assert_eq!(result(0x0032_C300), 0x4920_0000);
+        assert_eq!(result(0x0033_0000), 0);
+        // Part 24: bits 1–0 = 2 with bit 15 and coefficient 0 gave 0.
+        let c = session_26(0x0800_0000, 0, op(0, true, 0x2F9, 0, 0x0702, 0));
+        assert_eq!(c.data[0x300], 0);
+    }
+
+    #[test]
+    fn bits_1_0_by_mode_input_and_bit_15() {
+        // Session 27: X 0x60000000, the result 0x30000000, the second register 0x10000000, the
+        // third 0x08000000, R 0x40000000, B 0x04000000; C from each word in turn.
+        let words = [0x1000_C000u32, 0x6000_2000, 0xC000_4000, 0];
+        let products = |hw0: u16, bit15: bool, coef: u16| {
+            words.map(|w| {
+                let mut c = run(&[], 0);
+                for (a, v) in [(0x2F1, 0x4000_0000), (0x2F2, 0x0400_0000), (0x2F6, w)] {
+                    c.data[a] = v;
+                }
+                c.program[..11].copy_from_slice(&[
+                    load(0x2F5),
+                    product(0x4000),
+                    preset(0x1000),
+                    op(0, false, 0x2F0, 0x0800, 0x1060, 0),
+                    op(7, false, 0x2F6, 0, 0, 0),
+                    op(6, false, 0x2F1, 0, 0, 0),
+                    op(5, false, 0x2F2, 0, 0, 0),
+                    PLAIN,
+                    PLAIN,
+                    op(0, bit15, 0x2F0, coef, hw0, 0),
+                    store(0x300, 1),
+                ]);
+                c.run_sample();
+                c.data[0x300]
+            })
+        };
+        // 1: the input × C's top half; with bit 15, X × the low half, unsigned.
+        assert_eq!(
+            products(0x000D, false, 0),
+            [0x0600_0000, 0x2400_0000, 0xE800_0000, 0]
+        );
+        assert_eq!(
+            products(0x0001, false, 0),
+            [0x0C00_0000, 0x4800_0000, 0xD000_0000, 0]
+        );
+        assert_eq!(
+            products(0x0005, false, 0),
+            [0x0800_0000, 0x3000_0000, 0xE000_0000, 0]
+        );
+        assert_eq!(
+            products(0x0009, false, 0),
+            [0x0200_0000, 0x0C00_0000, 0xF800_0000, 0]
+        );
+        assert_eq!(
+            products(0x0001, true, 0x4000),
+            [0x4800_0000, 0x0C00_0000, 0x1800_0000, 0]
+        );
+        // 2: B × V with its sign bit set; with bit 15, B (or the third register) × the coefficient.
+        assert_eq!(
+            products(0x0002, false, 0),
+            [0xFC80_0000, 0xFF00_0000, 0xFE00_0000, 0xFC00_0000]
+        );
+        assert_eq!(products(0x0002, true, 0x4000), [0x0200_0000; 4]);
+        assert_eq!(products(0x0002, true, 0x2000), [0x0100_0000; 4]);
+        assert_eq!(products(0x000A, true, 0x4000), [0x0400_0000; 4]);
+        // 3: B or the third register × V.
+        assert_eq!(
+            products(0x000B, false, 0),
+            [0x0100_0000, 0x0600_0000, 0xFC00_0000, 0]
+        );
+        assert_eq!(
+            products(0x0003, false, 0),
+            [0x0080_0000, 0x0300_0000, 0xFE00_0000, 0]
+        );
+    }
+
+    /// Session 28's start: X 0x60000000, the result 0x30000000, the second register 0x10000000,
+    /// the third 0x08000000, C from `c_word`, R 0x40000000, B 0x04000000; then `body`.
+    fn session_28(c_word: u32, body: &[[u16; 3]]) -> Core {
+        let mut c = run(&[], 0);
+        for (a, v) in [(0x2F1, 0x4000_0000), (0x2F2, 0x0400_0000), (0x2F3, c_word)] {
+            c.data[a] = v;
+        }
+        let start = [
+            load(0x2F5),
+            product(0x4000),
+            preset(0x1000),
+            op(0, false, 0x2F0, 0x0800, 0x1060, 0),
+            op(7, false, 0x2F3, 0, 0, 0),
+            op(6, false, 0x2F1, 0, 0, 0),
+            op(5, false, 0x2F2, 0, 0, 0),
+            PLAIN,
+            PLAIN,
+        ];
+        c.program[..start.len()].copy_from_slice(&start);
+        c.program[start.len()..start.len() + body.len()].copy_from_slice(body);
+        c.run_sample();
+        c
+    }
+
+    #[test]
+    fn bits_1_0_3_with_bit_15_and_a_low_half_result_in_a_register() {
+        // Session 28, parts 3–5: 3 with bit 15 is B × C's low half, the coefficient unused; a
+        // register write takes a low-half product's result >> 15, a store takes it whole.
+        let words = [0x1000_1000u32, 0x2000_0800, 0x1000_C000];
+        let three = |coef: u16, scale: u16| {
+            words.map(|w| {
+                session_28(
+                    w,
+                    &[op(0, true, 0x2F0, coef, 0x0003, scale), store(0x300, 1)],
+                )
+                .data[0x300]
+            })
+        };
+        assert_eq!(three(0x4000, 0), [0x0040_0000, 0x0020_0000, 0x0300_0000]);
+        assert_eq!(three(0x2000, 0), [0x0040_0000, 0x0020_0000, 0x0300_0000]);
+        assert_eq!(three(0, 2), [0x0100_0000, 0x0080_0000, 0x0C00_0000]);
+        // Isolator's shape: 1 with bit 15 at ×4 (the second register takes the result before it),
+        // then 3 with bit 15 at ×4 writing the third with a kind 2 store.
+        let isolator = words.map(|w| {
+            let c = session_28(
+                w,
+                &[
+                    op(5, true, 0x2F2, 0, 0x0071, 2),
+                    store(0x300, 1),
+                    PLAIN,
+                    store(0x301, 2),
+                    op(2, true, 0x302, 0, 0x1073, 2),
+                    store(0x303, 1),
+                    PLAIN,
+                    store(0x304, 3),
+                ],
+            );
+            [0x300, 0x303, 0x304].map(|a| c.data[a])
+        });
+        assert_eq!(
+            isolator,
+            [
+                [0x1800_0000, 0x0100_0000, 0x0000_3000],
+                [0x0C00_0000, 0x0080_0000, 0x0000_1800],
+                [0x7FFF_FFFF, 0x0C00_0000, 0x0000_FFFF],
+            ]
+        );
+    }
+
+    #[test]
+    fn bits_6_4_1_with_an_addend_are_the_second_register() {
+        // Session 28, part 6: from the second register 0x10000000 and the third 0x08000000.
+        let write = |hw0: u16, f: u16| {
+            session_28(
+                0x1000_1000,
+                &[op(0, false, 0x2F0, 0, hw0, 0), PLAIN, store(0x300, f)],
+            )
+            .data[0x300]
+        };
+        assert_eq!(write(0x0110, 2), 0x7000_0000);
+        assert_eq!(write(0x0210, 2), 0x1400_0000);
+        assert_eq!(write(0x0310, 2), 0x5000_0000);
+        assert_eq!(write(0x0410, 2), 0x2000_0000);
+        assert_eq!(write(0x0910, 2), 0xB000_0000);
+        assert_eq!(write(0x0010, 2), 0x1000_0000);
+        // With bit 12 the write goes to the third, but A is still the second register.
+        assert_eq!(write(0x1110, 3), 0x7000_0000);
+        assert_eq!(write(0x1510, 3), 0x1800_0000);
+    }
+}

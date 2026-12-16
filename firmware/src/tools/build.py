@@ -326,25 +326,35 @@ def compile_all():
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
 
 def build_browser():
-    """The sample browser, loaded from the card (browser/): linked for EXTRAM, header filled in. Returns the file."""
-    d = os.path.join(SRC, 'browser')
+    """The sample browser, loaded from the card (browser/). Returns the file."""
+    return build_ext('browser', 'BROWSER.BIN')
+
+def build_probe():
+    """The WSP probe (probe/), a debug extension file used in place of the browser's: never released
+    (docs/plans/wsp-probe-milestone.md). Returns the file."""
+    return build_ext('probe', 'PROBE.BIN')
+
+def build_ext(name, out):
+    """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
+    in, written to <name>/<out>. Returns the file."""
+    d = os.path.join(SRC, name)
     r = lambda cmd: subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True).stdout
-    r(['sh4-linux-gnu-gcc', *CF, '-c', 'browser.c', '-o', 'browser.o'])
-    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'browser.ld',
-       '-Map', 'browser.map', '-o', 'browser.elf', 'browser.o'])
-    assert not r(['sh4-linux-gnu-nm', '-u', 'browser.elf']).strip(), 'browser: undefined symbols'
-    syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', 'browser.elf']).splitlines()}
-    assert syms['ext_header'] == EXTRAM, 'browser: the header must come first'
-    r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', 'browser.elf', 'BROWSER.BIN'])
-    f = bytearray(open(os.path.join(d, 'BROWSER.BIN'), 'rb').read())
+    r(['sh4-linux-gnu-gcc', *CF, '-c', name + '.c', '-o', name + '.o'])
+    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', name + '.ld',
+       '-Map', name + '.map', '-o', name + '.elf', name + '.o'])
+    assert not r(['sh4-linux-gnu-nm', '-u', name + '.elf']).strip(), f'{name}: undefined symbols'
+    syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', name + '.elf']).splitlines()}
+    assert syms['ext_header'] == EXTRAM, f'{name}: the header must come first'
+    r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', name + '.elf', out])
+    f = bytearray(open(os.path.join(d, out), 'rb').read())
     f += bytes(-len(f) % 4)
-    assert len(f) <= EXTRAM_LEN, f'browser: {len(f)} B, more than {EXTRAM_LEN}'
-    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, 'browser: magic'
+    assert len(f) <= EXTRAM_LEN, f'{name}: {len(f)} B, more than {EXTRAM_LEN}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, f'{name}: magic'
     f[4:8] = struct.pack('>I', len(f))
     f[8:12] = bytes(4)
     f[8:12] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
     # every instruction on the SH-2A allow-list (literal pools and the header skipped)
-    dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', 'browser.elf'])
+    dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', name + '.elf'])
     pools = set(range(EXTRAM, EXTRAM + 28))
     for line in dis.splitlines():
         p = line.split('\t')
@@ -361,7 +371,7 @@ def build_browser():
         m = p[2].split()[0]
         if a in pools or a >= data_lo or m.startswith('.'): continue
         if m in DENY or m not in ALLOW: bad.append((hex(a), m))
-    assert not bad, f'browser: instructions not on the SH-2A list: {bad}'
+    assert not bad, f'{name}: instructions not on the SH-2A list: {bad}'
     return bytes(f)
 
 def check_instructions(dis, syms, cave_len):
@@ -797,6 +807,8 @@ def build(official):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('official'); ap.add_argument('-o', default='out/sp404sx_up.bin')
+    ap.add_argument('--probe', action='store_true',
+                    help="also build the WSP probe, a debug extension file, as probe/BROWSER.BIN next to the update file")
     a = ap.parse_args()
     out, info = build(open(a.official, 'rb').read())
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
@@ -806,6 +818,13 @@ if __name__ == '__main__':
     bp = os.path.join(os.path.dirname(a.o), 'BROWSER.BIN')
     open(bp, 'wb').write(browser)
     print(f'wrote {bp} ({len(browser)} of {EXTRAM_LEN} B); copy it to the card as /404NEXT/BROWSER.BIN')
+    if a.probe:
+        probe = build_probe()
+        pp = os.path.join(os.path.dirname(a.o), 'probe', 'BROWSER.BIN')
+        os.makedirs(os.path.dirname(pp), exist_ok=True)
+        open(pp, 'wb').write(probe)
+        print(f'wrote {pp} ({len(probe)} of {EXTRAM_LEN} B), the WSP probe: a debug build, never released. For a test '
+              'session only, copy it to the card as /404NEXT/BROWSER.BIN in place of the browser\'s')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; fork RAM {info['ram'][0]:#x}..{info['ram'][1]:#x}; "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")
     print(f"program bytes changed: {info['diff']}; Roland tokens rewritten: {info['rewritten']}")

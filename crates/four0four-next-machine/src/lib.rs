@@ -38,6 +38,7 @@ pub mod sdhi;
 pub mod symbols;
 pub mod wav;
 pub mod wsp;
+pub mod wsp_core;
 
 pub use bus::{Access, AccessLog, Fault, SystemBus, Unknown, UnknownAccess};
 pub use machine::{BootError, IMAGE_BASE, Machine, Options, Record, Stop};

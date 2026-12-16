@@ -6,6 +6,7 @@ mod midi_port;
 mod panel_art;
 mod panel_view;
 mod play;
+mod wsp_run;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -73,6 +74,26 @@ const USAGE: &str = "usage:
       unknown-access log, panel, MIDI IN from a host port, audio out to the host). F5 runs or
       pauses, F10 steps. The MIDI file and the line input start again at each reset;
       --audio-out records from the start until the window closes.
+  four0four-next-emu wsp-run <update-file> [options]
+      Boots to the Play page, switches FX 1 on and sets the knobs, then runs core 1's effect
+      program on the WSP model (not the unit's chip: the fields the probe hasn't measured are
+      guesses, and counted). Prints the guesses met and each recorded word's peak.
+      --fx <n|off>       the effect button to press (default 1)
+      --knobs <a,b,c>    CTRL 1, 2, 3 positions, 0-1023 (default 512,512,512)
+      --signal <s>       impulse, silence, sine:<Hz>, sweep:<from>:<to> (log, over the run), or
+                         wav:<file> (left channel, 44.1 kHz) (default impulse)
+      --level <x>        the signal's peak, 0 to 1 (default 0.5)
+      --samples <n>      samples to run (default 44100)
+      --warmup <n>       samples of silence run first, while the effect fades in (default 44100)
+      --in <a,b,...>     data words the signal is written to before each sample (default 0x205,0x207)
+      --tap <a,b,...>    data words recorded after each sample, one channel each (default
+                         0x214,0x216,0x224,0x226)
+      --out <file.wav>   write the recorded words as a 16-bit WAV file, one channel per word
+      --changed          also list every data word that ever differs from a run with silence,
+                         with the first sample it does and the peak difference
+      --trace <from>-<to> print the registers after each of these steps in the first sample
+      --raw <file>       write the recorded words as 32-bit little-endian integers, one per word
+                         and sample, interleaved
   four0four-next-emu image info <update-file>
   four0four-next-emu image unpack <update-file> <image-out>
   four0four-next-emu image repack <original-update-file> <new-image> <update-file-out>
@@ -88,6 +109,7 @@ fn main() -> ExitCode {
         ["debug", file, opts @ ..] => debug(file, opts),
         ["gate", file, opts @ ..] => gate(file, opts),
         ["script", file, scripts @ ..] if !scripts.is_empty() => script(file, scripts),
+        ["wsp-run", file, opts @ ..] => wsp_run::wsp_run(file, opts),
         ["image", "info", file] => info(file),
         ["image", "unpack", file, out] => unpack(file, out),
         ["image", "repack", original, image, out] => repack_cmd(original, image, out),

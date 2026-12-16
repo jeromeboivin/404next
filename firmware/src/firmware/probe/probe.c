@@ -1,0 +1,367 @@
+/* 404Next: the WSP probe, a debug extension (docs/plans/wsp-probe-milestone.md). Never released: build.py --probe
+   makes it, and its owner copies it to the card in place of the sample browser's file for a test session. FUNC +
+   SUB PAD on the Play page opens it, as it opens the browser.
+
+   It reads experiments from /404NEXT/PROBE.IN, runs them on the WSP, and writes what it read to /404NEXT/PROBE.OUT.
+   The display shows the last MARK's number while it runs, then End, or E and an error number (below). CANCEL
+   closes it once it has finished. The outputs must be unplugged: the experiments may make any sound.
+
+   Only core 1, the effects core, is written to; core 0, the mixer, is only read. Before the first record the probe
+   saves core 1's program (1536 steps) and working RAM (0x3000-0x30BF), and after the last it writes them back, as
+   RESTORE does. 1.07 itself rewrites core 1's program and working RAM while it runs, to change effects.
+
+   PROBE.IN: the magic "WPI1", then 16-byte records, each a command byte, a core byte (0 or 1), two zero bytes and
+   three big-endian words a, b, c. Indexes are those of the index register: data memory 0x000-0x3FF, steps at
+   0x1000 + 4n, working RAM 0x3000-0x30BF, tables 0x4000-0x47FF.
+     MARK      1  a = number                       shown on the display, and put in the results
+     MEM       2  a = index, b = value             writes a word through the index register (1.07's driver)*
+     READMEM   3  a = first index, b = count       reads words through the index register (1.07's driver; b < 65536)
+     REG       4  a = offset, b = size, c = value  writes a register of the core directly (size 2 or 4)*
+     READREG   5  a = offset, b = size, c = count  reads a register `count` times, as fast as it can
+     WAIT      6  a = milliseconds                 lets the 100 ms tick run on (rounded up to whole ticks)
+     SPIN      7  a = loops                        a busy loop, within the tick (at most 10^7 loops)
+     STEP      8  a = n, b = hw0 << 16 | hw1, c = hw2    writes program step n*
+     COEF      9  a = n, b = coefficient           writes step n's third halfword alone*
+     CLEAR    10  a = first step, b = count        writes steps as 0000 0000 0000, as 1.07 clears them*
+     READSTEP 11  a = first step, b = count        reads steps back: hw0 << 16 | hw1, then hw2, for each
+     RESTORE  12                                   writes back core 1's program and working RAM*
+     FILL     13  a = first index, b = count, c = value  writes words through the index register*
+     READDIFF 14  a = first index, b = count, c = value  reads words; keeps (index, word) of those not c (b < 32768)
+     CAPTURE  15  a = blocks                       copies the next blocks the WSP sends on DMA channel 0
+   * core 1 only.
+   PROBE.OUT: the magic "WPO1", then for MARK and each read a header word (command << 24 | core << 16 | n), the
+   record's a, and n result words. A CAPTURE block is 128 words: 8 channels of 32 16-bit samples, one channel after
+   another, two to a word. An error ends the results with the header 0xEE000000 and the word code << 16 | the
+   record's number.
+
+   Errors: E01 no PROBE.IN, or not one; E02 unknown command; E03 bad core, size or count; E04 results full;
+   E05 PROBE.OUT can't be written; E06 no memory; E07 the blocks didn't come. */
+#include "../ext.h"
+
+typedef signed char s8;
+struct event { int type; unsigned char id; s8 val; };
+
+#define R_SHOWS   ((void (*)(const char *s, int f))0x0C0CFF84)        /* display text                     */
+#define R_SETPAGE ((void (*)(void *mgr, int slot))0x0C0BE884)          /* show page `slot` (1 = play page) */
+#define R_LOCK    ((void (*)(int n))0x0C0EE838)                        /* card lock 14                     */
+#define R_UNLOCK  ((void (*)(int n))0x0C0EE844)
+#define R_OPEN    ((int (*)(const char *path, int mode))0x0C0D2940)    /* 1 = read                         */
+#define R_CREATE  ((int (*)(const char *path))0x0C0D2A04)              /* creates or replaces a file       */
+#define R_READ    ((int (*)(int fd, void *buf, int n))0x0C0D2A80)
+#define R_WRITE   ((int (*)(int fd, const void *buf, int n))0x0C0D2B30)
+#define R_CLOSE   ((void (*)(int fd))0x0C0D2B8C)
+#define R_MALLOC  ((void *(*)(unsigned n))0x0C0EFF70)
+#define R_FREE    ((void (*)(void *p))0x0C0F0010)
+
+/* 1.07's WSP driver (CWSPDrv): its two objects, one per core, and the methods that reach the memories through
+   the index register. Each masks interrupts around its register accesses, so 1.07's own writes can't come
+   between the index and the data. */
+#define W_WRITE_IRAM ((void (*)(void *drv, unsigned index, const unsigned *v))0x0C0A44CC)
+#define W_READ_IRAM  ((void (*)(void *drv, unsigned index, unsigned *v))0x0C0A4504)
+#define W_WRITE_STEP ((void (*)(void *drv, unsigned n, const unsigned short *s))0x0C0A46A8)
+#define W_READ_STEP  ((void (*)(void *drv, unsigned n, unsigned short *s))0x0C0A4714)
+#define W_WRITE_COEF ((void (*)(void *drv, unsigned n, unsigned v))0x0C0A4764)
+#define W_DRV(core)  ((void *)((core) ? 0x0CDA95CCu : 0x0CDA95C0u))
+#define W_REGS(core) (0x30000000u + ((core) ? 0x200u : 0u))   /* uncached */
+#define W_REGS_LEN   0x200u
+#define STEPS        1536
+#define IRAM         0x3000u
+#define IRAM_LEN     192
+
+/* The stream object of DMA channel 0 (WSP to CPU): byte 0 says which of its two buffers, at word 1 and 1024 bytes
+   on, the WSP has just filled; word 2 is the callback the block-end interrupt calls, with the object. */
+typedef void (*streamfn)(void *stream);
+#define STREAM     ((volatile unsigned char *)0x0C179330)
+#define STREAM_BUF (*(volatile unsigned *)(STREAM + 4))
+#define STREAM_FN  (*(streamfn volatile *)(STREAM + 8))
+#define BLOCK_WORDS 128
+
+#define BTN_CANCEL 34
+#define IN_MAX     0x4000u       /* bytes of experiments: 1023 records */
+#define OUT_MAX    0x40000u      /* bytes of results, at most */
+#define OUT_MIN    0x8000u
+#define REC        16
+#define CAP_MS     2000          /* the most a capture may take */
+
+enum { C_MARK = 1, C_MEM, C_READMEM, C_REG, C_READREG, C_WAIT, C_SPIN, C_STEP, C_COEF, C_CLEAR, C_READSTEP,
+       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE };
+enum { E_IN = 1, E_CMD, E_ARG, E_FULL, E_OUT, E_MEM, E_CAP };
+enum { S_LOAD, S_RUN, S_DONE };
+
+static const char t_in[] = "/404NEXT/PROBE.IN";
+static const char t_out[] = "/404NEXT/PROBE.OUT";
+static const char t_prb[] = "PRB";
+static const char t_end[] = "END";
+
+static struct {
+    unsigned char *in;           /* malloc'd: the experiments, the saved program, then the results */
+    unsigned short *prog;        /* core 1's program as saved: three halfwords a step */
+    unsigned *iram;              /* core 1's working RAM as saved */
+    unsigned *out;
+    unsigned outmax;             /* words of room for results */
+    int state, nin, rec;         /* rec: the next record */
+    unsigned nout;               /* words of results */
+    int wait;                    /* ms still to wait */
+    int err;
+    char txt[4];
+} p;
+
+/* A capture: the interrupt's hook copies blocks to `to` until `left` is 0. */
+static struct {
+    streamfn orig;
+    unsigned *volatile to;
+    volatile int left;
+    int ms;                      /* waited so far */
+} cap;
+
+static unsigned be32(const unsigned char *b) { return (unsigned)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]; }
+
+/* Room for n more words of results. */
+static int room(unsigned n) { return n <= p.outmax && p.nout + n <= p.outmax; }
+
+/* c and the last two digits of n (no division: the SH-2A's library isn't linked). */
+static void num(char c, unsigned n) {
+    static const unsigned tens[] = { 1000000000u, 100000000u, 10000000u, 1000000u, 100000u, 10000u, 1000u, 100u };
+    int t = 0, i;
+    for (i = 0; i < 8; i++) while (n >= tens[i]) n -= tens[i];
+    while (n >= 10) { n -= 10; t++; }
+    p.txt[0] = c;
+    p.txt[1] = (char)(t ? '0' + t : ' ');
+    p.txt[2] = (char)('0' + n);
+    p.txt[3] = 0;
+}
+
+static void fail(int code) {
+    p.err = code;
+    if (p.out && room(2)) { p.out[p.nout++] = 0xEE000000u; p.out[p.nout++] = (unsigned)code << 16 | (unsigned)p.rec; }
+}
+
+/* The header of a read of n words; where its words go. */
+static unsigned *result(int cmd, int core, unsigned a, unsigned n) {
+    unsigned *h = p.out + p.nout;
+    h[0] = (unsigned)cmd << 24 | (unsigned)core << 16 | n;
+    h[1] = a;
+    p.nout += 2 + n;
+    return h + 2;
+}
+
+static void restore(void) {
+    unsigned i;
+    for (i = 0; i < STEPS; i++) W_WRITE_STEP(W_DRV(1), i, p.prog + 3 * i);
+    for (i = 0; i < IRAM_LEN; i++) W_WRITE_IRAM(W_DRV(1), IRAM + i, p.iram + i);
+}
+
+/* Block-end interrupt of DMA channel 0: the block just filled, then 1.07's own callback. */
+static void cap_hook(void *stream) {
+    const unsigned *b;
+    unsigned *to = cap.to;
+    int i;
+    if (cap.left > 0) {
+        b = (const unsigned *)(STREAM_BUF + (STREAM[0] ? 1024u : 0u));
+        for (i = 0; i < BLOCK_WORDS; i++) to[i] = b[i];
+        cap.to = to + BLOCK_WORDS;
+        cap.left--;
+    }
+    cap.orig(stream);
+}
+
+static void cap_end(void) {
+    if (STREAM_FN == cap_hook) STREAM_FN = cap.orig;
+    cap.left = 0;
+}
+
+/* Runs one record; 0 to go on, 1 to wait, < 0 on an error. */
+static int run(const unsigned char *r) {
+    int cmd = r[0], core = r[1];
+    unsigned a = be32(r + 4), b = be32(r + 8), c = be32(r + 12), i, n, *w;
+    unsigned short s[3];
+    volatile unsigned char *regs = (volatile unsigned char *)W_REGS(core);
+    if (core > 1) return -E_ARG;
+    switch (cmd) {
+    case C_MEM: case C_REG: case C_STEP: case C_COEF: case C_CLEAR: case C_RESTORE: case C_FILL:
+        if (core != 1) return -E_ARG;
+    }
+    switch (cmd) {
+    case C_MARK:
+        if (!room(2)) return -E_FULL;
+        result(cmd, core, a, 0);
+        num(' ', a);
+        return 0;
+    case C_MEM:
+        W_WRITE_IRAM(W_DRV(core), a & 0xFFFF, &b);
+        return 0;
+    case C_FILL:
+        if (b > 0x10000) return -E_ARG;
+        for (i = 0; i < b; i++) W_WRITE_IRAM(W_DRV(core), (a + i) & 0xFFFF, &c);
+        return 0;
+    case C_READMEM:
+        if (b > 0xFFFF) return -E_ARG;
+        if (!room(2 + b)) return -E_FULL;
+        w = result(cmd, core, a, b);
+        for (i = 0; i < b; i++) W_READ_IRAM(W_DRV(core), (a + i) & 0xFFFF, w + i);
+        return 0;
+    case C_READDIFF:
+        if (b > 0x7FFF) return -E_ARG;
+        if (!room(2)) return -E_FULL;
+        w = result(cmd, core, a, 0);
+        for (i = n = 0; i < b; i++) {
+            if (!room(2)) return -E_FULL;
+            W_READ_IRAM(W_DRV(core), (a + i) & 0xFFFF, w + n + 1);
+            if (w[n + 1] != c) { w[n] = (a + i) & 0xFFFF; n += 2; p.nout += 2; }
+        }
+        w[-2] |= n;
+        return 0;
+    case C_READREG:
+        if (c > 0xFFFF || (b != 2 && b != 4) || a + b > W_REGS_LEN || (a & (b - 1))) return -E_ARG;
+        if (!room(2 + c)) return -E_FULL;
+        w = result(cmd, core, a, c);
+        if (b == 2) for (i = 0; i < c; i++) w[i] = *(volatile unsigned short *)(regs + a);
+        else for (i = 0; i < c; i++) w[i] = *(volatile unsigned *)(regs + a);
+        return 0;
+    case C_REG:
+        if ((b != 2 && b != 4) || a + b > W_REGS_LEN || (a & (b - 1))) return -E_ARG;
+        if (b == 2) *(volatile unsigned short *)(regs + a) = (unsigned short)c;
+        else *(volatile unsigned *)(regs + a) = c;
+        return 0;
+    case C_WAIT:
+        p.wait = (int)(a > 600000 ? 600000 : a);
+        return p.wait > 0;
+    case C_SPIN:
+        if (a > 10000000) return -E_ARG;
+        for (n = a; n; n--) __asm__ volatile ("" ::: "memory");
+        return 0;
+    case C_STEP:
+        if (a >= STEPS) return -E_ARG;
+        s[0] = (unsigned short)(b >> 16); s[1] = (unsigned short)b; s[2] = (unsigned short)c;
+        W_WRITE_STEP(W_DRV(core), a, s);
+        return 0;
+    case C_COEF:
+        if (a >= STEPS) return -E_ARG;
+        W_WRITE_COEF(W_DRV(core), a, b & 0xFFFF);
+        return 0;
+    case C_CLEAR:
+        if (a >= STEPS || b > STEPS - a) return -E_ARG;
+        s[0] = s[1] = s[2] = 0;
+        for (i = 0; i < b; i++) W_WRITE_STEP(W_DRV(core), a + i, s);
+        return 0;
+    case C_READSTEP:
+        if (a >= STEPS || b > STEPS - a) return -E_ARG;
+        if (!room(2 + 2 * b)) return -E_FULL;
+        w = result(cmd, core, a, 2 * b);
+        for (i = 0; i < b; i++) {
+            W_READ_STEP(W_DRV(core), a + i, s);
+            w[2 * i] = (unsigned)s[0] << 16 | s[1];
+            w[2 * i + 1] = s[2];
+        }
+        return 0;
+    case C_RESTORE:
+        restore();
+        return 0;
+    case C_CAPTURE:
+        if (!a || a > 0xFFFF / BLOCK_WORDS) return -E_ARG;
+        if (!room(2 + a * BLOCK_WORDS)) return -E_FULL;
+        cap.to = result(cmd, core, a, a * BLOCK_WORDS);
+        cap.ms = 0;
+        cap.left = (int)a;
+        cap.orig = STREAM_FN;
+        STREAM_FN = cap_hook;
+        return 1;
+    }
+    return -E_CMD;
+}
+
+static void load(void) {
+    int fd, n = -1;
+    unsigned i, size = OUT_MAX;
+    unsigned char *b;
+    while (!(b = R_MALLOC(IN_MAX + STEPS * 6 + IRAM_LEN * 4 + size)) && size > OUT_MIN) size >>= 1;
+    if (!b) { p.err = E_MEM; return; }
+    p.in = b;
+    p.prog = (unsigned short *)(b + IN_MAX);
+    p.iram = (unsigned *)(b + IN_MAX + STEPS * 6);
+    p.out = p.iram + IRAM_LEN;
+    p.outmax = size / 4;
+    R_LOCK(14);
+    fd = R_OPEN(t_in, 1);
+    if (fd >= 0) { n = R_READ(fd, b, IN_MAX); R_CLOSE(fd); }
+    R_UNLOCK(14);
+    p.out[p.nout++] = 0x57504F31u;                                   /* "WPO1" */
+    if (n < 4 || (n - 4) % REC || be32(b) != 0x57504931u) { fail(E_IN); return; }   /* "WPI1" */
+    p.nin = (n - 4) / REC;
+    for (i = 0; i < STEPS; i++) W_READ_STEP(W_DRV(1), i, p.prog + 3 * i);
+    for (i = 0; i < IRAM_LEN; i++) W_READ_IRAM(W_DRV(1), IRAM + i, p.iram + i);
+    p.state = S_RUN;
+}
+
+static void save(void) {
+    int fd, ok = 0;
+    R_LOCK(14);
+    fd = R_CREATE(t_out);
+    if (fd >= 0) { ok = R_WRITE(fd, p.out, (int)(p.nout * 4)) == (int)(p.nout * 4); R_CLOSE(fd); }
+    R_UNLOCK(14);
+    if (!ok && !p.err) p.err = E_OUT;
+}
+
+static void pr_open(void) {
+    p.in = 0; p.out = 0; p.nout = 0; p.rec = 0; p.wait = 0; p.err = 0; p.nin = 0; p.outmax = 0;
+    cap.left = 0;
+    p.state = S_LOAD;
+    p.txt[0] = 0;
+}
+
+static void pr_close(void) {
+    if (p.in) R_FREE(p.in);
+    p.in = 0; p.out = 0;
+    R_SETPAGE(0, 1);
+}
+
+/* Everything waits while the experiments run; then CANCEL closes. */
+static int pr_event(void *page, struct event *e) {
+    (void)page;
+    if (p.state != S_DONE || e->type != 0 || !e->val || e->id != BTN_CANCEL) return 0;
+    pr_close();
+    return -1;
+}
+
+static int pr_refresh(void *page) {
+    (void)page;
+    if (p.state == S_DONE) {
+        if (p.err) { num('E', (unsigned)p.err); if (p.err < 10) p.txt[1] = '0'; R_SHOWS(p.txt, 1); }
+        else R_SHOWS(t_end, 1);
+    } else R_SHOWS(p.txt[0] ? p.txt : t_prb, 1);
+    return 0;
+}
+
+/* The background task, every 100 ms: the experiments run here, between waits. */
+static void pr_tick(int ms) {
+    int r;
+    if (p.state == S_LOAD) load();
+    if (p.state == S_RUN) {
+        if (cap.left > 0) {
+            if ((cap.ms += ms) <= CAP_MS) return;
+            cap_end();
+            p.rec--;                                                 /* the capture's record */
+            fail(E_CAP);
+        } else if (STREAM_FN == cap_hook) cap_end();
+        if (!p.err) {
+            if (p.wait > 0 && (p.wait -= ms) > 0) return;
+            p.wait = 0;
+            while (p.rec < p.nin) {
+                r = run(p.in + 4 + p.rec * REC);
+                if (r < 0) { fail(-r); break; }
+                p.rec++;
+                if (r) return;
+            }
+        }
+        restore();
+    }
+    if (p.state != S_DONE) {
+        if (p.out) save();
+        p.state = S_DONE;
+    }
+}
+
+/* size and sum are filled in by src/tools/build.py */
+__attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
+    EXT_MAGIC, 0, 0, pr_open, pr_event, pr_refresh, pr_tick,
+};

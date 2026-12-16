@@ -1,0 +1,226 @@
+# WSP probe: measure the effects DSP on the SP-404A
+
+**Goal:** learn what the WSP's instructions do by running our own small programs on the real chip and reading the
+results back, so that the emulator can later run Roland's effect programs (`docs/hardware/wsp.md`). Statistics on
+four firmwares located the instruction's fields and its four step formats; they can't say what each operation
+computes. The chip can.
+
+This is the method `giulioz/roland-dsps` used for the CSP: drive the chip from its host, feed it known values,
+and read what comes out.
+
+**Not a release.** The probe is a debug build, never shipped to owners.
+
+**Inputs:** the extension loader (ADR 0004, ADR 0007) and the browser's file calls (`docs/firmware/card.md`);
+1.07's WSP driver, named in `symbols/1.07.sym`; `docs/hardware/wsp.md`; the emulator; the owner's SP-404A.
+
+## Decisions (2026-12-14)
+
+As settled with the owner:
+
+- **A separate debug file.** The probe is a probe-only extension file, built on request (`build.py --probe`, as
+  `probe/BROWSER.BIN` next to the update file) from the same commit as the update file it runs with, so the
+  loader accepts its magic. The owner copies it to the card as `/404NEXT/BROWSER.BIN` (the name the loader
+  reads until 3.01's `404NEXT.BIN`) for a test session and puts the browser's back afterwards. FUNC + SUB PAD
+  opens the probe instead of the browser. The released firmware doesn't change.
+- **Experiments come from a card file.** The probe is a small interpreter. It reads `/404NEXT/PROBE.IN` (program
+  steps to write, memory to preset, waits, what to read back) and writes `/404NEXT/PROBE.OUT`. A PC script makes
+  the experiment files and decodes the results, so a new round of questions needs a card trip, not a new build.
+- **Audio safety.**
+  - The owner unplugs the outputs and headphones (or turns the volume to zero) for a run.
+  - The probe touches only the effects core (core 1, registers at +0x200) and leaves core 0's mixer program alone.
+  - It saves core 1's program and working RAM before the first experiment and writes them back at the end. A
+    power cycle restores everything in any case, since nothing is kept.
+  - 1.07 itself rewrites core 1's program and working RAM while it runs, with no stop or start around it, when an
+    effect is switched (FX 2 to FX 5; FX 1 writes core 0's registers +0x04 and +0x12C). The probe writes the same way.
+- **The first round covers four areas:** the memory map and the moving base; single-step operations; the external
+  SDRAM and delay lines; and capture of the stream the WSP sends back.
+
+## How the probe works
+
+### The chip side
+
+The probe drives the WSP's memories through Roland's own `CWSPDrv` methods, which mask interrupts around each
+access, so 1.07's own writes can't come between an index and its data (driver objects 0x0CDA95C0 for core 0 and
+0x0CDA95CC for core 1):
+
+| Call | Address | Use |
+|---|---|---|
+| `wsp_write_step` / `wsp_read_step` | 0x0C0A46A8 / 0x0C0A4714 | program steps (indexes 0x1000–0x27FF) |
+| `wsp_write_coef` | 0x0C0A4764 | a coefficient alone |
+| `wsp_write_iram` / `wsp_read_iram` | 0x0C0A44CC / 0x0C0A4504 | 32-bit words: data memory 0x000–0x3FF, working RAM 0x3000–0x30BF, tables 0x4000–0x47FF |
+
+Registers are read and written directly (`READREG`, `REG`). Session 1 reads only those 1.07 reads itself: +0x04
+and +0x1E at power-on, and +0x34 (`wsp_read_reg_34`, 0x0C0A4A9C).
+
+Capture swaps the block-end callback of DMA channel 0's stream object (0x0C179330, word 2) for a hook that copies
+the buffer just filled (word 1, plus 1024 bytes if byte 0 is set, as 1.07's recording callback reads it) and then
+calls 1.07's callback.
+
+### The experiment file
+
+`PROBE.IN` is a list of fixed-size binary records that `scripts/wsp-probe.py` assembles from a readable text form.
+The binary forms of both files are described at the top of `firmware/src/firmware/probe/probe.c`.
+
+| Command | Effect |
+|---|---|
+| `MARK id` | labels what follows in the results |
+| `STEP core n hw0 hw1 hw2` | writes a program step |
+| `COEF core n v` | writes a coefficient alone |
+| `CLEAR core first count` | writes steps as 0000 0000 0000, as 1.07 clears them at power-on |
+| `MEM core index value` | writes a 32-bit word through the index register |
+| `FILL core index count value` | writes the same word to a range |
+| `REG core offset size value` | writes a register |
+| `WAIT ms` | waits on the 100 ms tick |
+| `SPIN loops` | a busy loop inside the tick, for sub-tick timing (at most 10⁷ loops) |
+| `READMEM core from count` | reads words into the results |
+| `READDIFF core from count value` | reads words, and keeps the index and value of those that differ from `value` |
+| `READSTEP core from count` | reads steps back |
+| `READREG core offset size count` | reads a register `count` times as fast as possible, for values that change per sample |
+| `CAPTURE blocks` | copies the next blocks the WSP sends on DMA channel 0 (8 channels × 32 frames each) |
+| `RESTORE core` | writes back the program and working RAM saved at start |
+
+Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on core 0 (`E03`).
+
+`PROBE.OUT` holds the results as tagged records. The script decodes them into a table per experiment.
+
+### Running a session
+
+1. The owner copies the probe (as `BROWSER.BIN`) and a `PROBE.IN` to `/404NEXT/`, unplugs the outputs, powers on
+   and presses FUNC + SUB PAD.
+2. The display shows the experiment number while it runs, then `End` (or `E` and a code on an error).
+3. The owner powers off, brings the card to the PC, and runs the script on `PROBE.OUT`.
+
+## The first round of experiments
+
+- **A. Memory map and moving base.**
+  - Read +0x34 many times in a row and over several ticks: does it count samples?
+  - With the stock effects off, then with each on, read data memory twice and compare.
+  - Write a marker word at a data address with a test program that only stores or only reads, and watch where
+    it shows up. This settles whether operand addresses are relative to a base that moves each sample.
+  - Confirm that the CPU's data-memory index and the program's operand address are the same space.
+- **B. Single-step operations.**
+  - In an emptied stretch of core 1's program, run one test step at a time between steps that load known inputs
+    (from preset data memory) and store results.
+  - Sweep the first halfword's common values (about 60 cover most of 1.07's steps), bits 12–10 of the operands
+    (read or store, and the rest), the scale bits and second-halfword bit 15.
+  - Inputs include zero, small and large values of both signs, so that saturation and rounding show.
+  - Chains of two or three steps show the pipeline: does a store write this step's result or the previous one's,
+    as the XP's does?
+- **C. External SDRAM and delays.**
+  - Point a working-RAM word at a known SDRAM area, write a value through a test program, and read it back after
+    a delay, to find which steps and fields reach the SDRAM and how the 24-bit pointers advance.
+  - The Fantom-G and V-Synth GT test strings ("WSP PROGRAM DUMP", "WSP/SDRAM TEST") suggest Roland tested the same
+    way. Their test code is a reference for the sequence, read on the PC only.
+- **D. Output stream capture.**
+  - Capture blocks from DMA channel 0 with a test program that writes known values to its outputs, to see which
+    operand addresses feed which of the 8 channels, and to watch results sample by sample.
+
+## Steps
+
+- **P0. Emulator (done 2026-12-14).** The WSP stand-in keeps what is written through the index and data
+  registers (program, data memory, working RAM, tables) and returns it when read, without running anything. The
+  probe's file handling and calls then run in the emulator. Results can't be checked there, but crashes and bad
+  accesses can.
+- **P1. The probe skeleton (done 2026-12-14).** A `--probe` build in `build.py` producing the debug extension file
+  (1.5 KB); FUNC + SUB PAD opens it; it reads `PROBE.IN`, runs `MARK`, `MEM`, `READMEM`, `REG`, `READREG` and
+  `WAIT`, and writes `PROBE.OUT`. `crates/four0four-next-machine/tests/wsp_probe.rs` runs it in the emulator with
+  a card holding an experiment file, and checks its errors.
+- **P2. Program commands (done 2026-12-14).** `STEP`, `COEF`, `CLEAR`, `READSTEP`, `RESTORE`, `FILL`, `READDIFF`,
+  `SPIN`, and the save at start and restore at the end.
+- **P3. Capture (done 2026-12-14).** `CAPTURE`, taking blocks from 1.07's own stream callback rather than
+  reprogramming the DMA. The emulator test feeds the line input and finds it, frame for frame, in the blocks.
+- **P4. The PC script (done 2026-12-14).** `scripts/wsp-probe.py`: the text form, the assembler, the result
+  decoder, and session 1's experiments. Later sessions' are written from each session's results.
+- **P5. Session 1 on the SP-404A** with the owner ([checklist](wsp-probe-session-1.md)): set A, and a pilot of B
+  (a cleared program, then single test steps of our own in each format). It runs to the end in the emulator.
+  *Done 2026-12-15*: it ran to the end on the chip with no error; findings in `wsp.md` (On the chip: probe
+  session 1), with what session 2 should try.
+- **P6. Sessions 2 and later** for sets B, C and D, each designed from the previous results. Session 2
+  ([checklist](wsp-probe-session-2.md), `scripts/wsp-probe.py session2`): the line input captured, the word width,
+  the storing step, bits 12–10 and the ring. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe
+  session 2). Session 3 ([checklist](wsp-probe-session-3.md), `session3`): what the stores store, the ring's
+  direction, the width and the ports below 0x200, and the failing accesses above 0x1FF. *Run 2026-12-15*, no error;
+  findings in `wsp.md` (On the chip: probe session 3). Session 4 ([checklist](wsp-probe-session-4.md), `session4`):
+  what sets the stored value, the ring's direction read while it grows, the banks' swap rate, and which bank the
+  chip writes. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe session 4). Session 5
+  ([checklist](wsp-probe-session-5.md), `session5`): which reads load, bit 15, formats 01, 10 and 11, the other two
+  stores, and the bank swaps in ring words. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe
+  session 5). Session 6 ([checklist](wsp-probe-session-6.md), `session6`): the first halfword's bits, format 01 with
+  bit 15 clear, what sets the registers stores 2 and 3 write, and the CPU's side of the banks. *Run 2026-12-15*, no
+  error; most parts missed (they rested on a wrong reading of bit 15), findings in `wsp.md` (On the chip: probe
+  session 6). Session 7 ([checklist](wsp-probe-session-7.md), `session7`): session 6's questions again, each test
+  opening with a bit 15 step. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe session 7).
+  Session 8 ([checklist](wsp-probe-session-8.md), `session8`): all sixteen values of bits 3–0, what bits 2 and 3
+  follow, where format 11 sends a store, and what format 10 reads. *Run 2026-12-15*, no error; findings in `wsp.md`
+  (On the chip: probe session 8). Session 9 ([checklist](wsp-probe-session-9.md), `session9`): format 11's target
+  and condition, what format 10 writes, and how bits 3–0 = 4 and 12 scale. *Run 2026-12-15*, no error; findings in
+  `wsp.md` (On the chip: probe session 9). Session 10 ([checklist](wsp-probe-session-10.md), `session10`): what
+  makes format 11 skip and how far, what zeroed session 8's ring, and what sets K. *Run 2026-12-15*, no error;
+  findings in `wsp.md` (On the chip: probe session 10). Then a study of 1.07's own programs (`wsp.md`, How 1.07's
+  programs use the fields). Session 11 ([checklist](wsp-probe-session-11.md), `session11`): bits 6–4 = 7, format 10
+  and 11 as 1.07 writes them, and the boot programs' last step. *Run 2026-12-15*, no error; findings in `wsp.md` (On
+  the chip: probe session 11). Session 12 ([checklist](wsp-probe-session-12.md), `session12`): sums in stores 2 and
+  3, format 11's skip count, and K against format 10. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip:
+  probe session 12). Session 13 ([checklist](wsp-probe-session-13.md), `session13`): store 3's register, and format
+  11 against the word and its address. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe session
+  13). Session 14 ([checklist](wsp-probe-session-14.md), `session14`): format 11's jump condition, and the second
+  and third registers from a known start. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe
+  session 14). Session 15 ([checklist](wsp-probe-session-15.md), `session15`): the jump's sense bit, its condition
+  over time, and the word bits 6–4 = 6 take. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe
+  session 15). Session 16 ([checklist](wsp-probe-session-16.md), `session16`): format 11's condition as a timeline,
+  idle and after 1.07's program, and bits 6–4 = 1 to 5. *Run 2026-12-15*, no error; findings in `wsp.md` (On the
+  chip: probe session 16). Session 17 ([checklist](wsp-probe-session-17.md), `session17`): format 11's condition
+  bits and low nibble against the result and the held word, and which kind writes the third register. *Run
+  2026-12-15*, no error; findings in `wsp.md` (On the chip: probe session 17). Session 18
+  ([checklist](wsp-probe-session-18.md), `session18`): what format 11's condition codes test, the held word or the
+  second register. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe session 18). Session 19
+  ([checklist](wsp-probe-session-19.md), `session19`): format 11's lag, what its bits write, and codes 4 and 5. *Run
+  2026-12-15*, no error; findings in `wsp.md` (On the chip: probe session 19). Session 20
+  ([checklist](wsp-probe-session-20.md), `session20`): format 11's arithmetic and its carry. *Run 2026-12-15*, no
+  error; findings in `wsp.md` (On the chip: probe session 20). Session 21 ([checklist](wsp-probe-session-21.md),
+  `session21`): format 10 as a hidden-register write (after Roland's CSP), 0x3C0–0x3FF as a program sees it, and
+  format 11's bit 8 with the result and the third register. *Run 2026-12-15*, no error; findings in `wsp.md` (On
+  the chip: probe session 21). Session 22 ([checklist](wsp-probe-session-22.md), `session22`): session 21's
+  open ends: format 10 at 0x008 read directly, 1.07's format 10 pair with the ring watched, the third register
+  around format 11 writers, and bits 3–0 = 12 and 8. *Run 2026-12-15*, no error; findings in `wsp.md` (On the
+  chip: probe session 22). Session 23 ([checklist](wsp-probe-session-23.md), `session23`), for the
+  [WSP run milestone](wsp-run-milestone.md): the fields Filter+Drive uses that no session measured (kinds 5–7, bits
+  1–0, format 00's bits 7, 8, 9, 12, K, code 6). *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip:
+  probe session 23). Session 24 ([checklist](wsp-probe-session-24.md), `session24`): the core model's last three
+  guesses for Filter+Drive: which data word R is, kinds 5–7 against the working RAM (most of Filter+Drive's point
+  at 0x0C0–0x0FF), and code 6 after the second register's sum saturates. *Run 2026-12-15*, no error; findings in `wsp.md` (On
+  the chip: probe session 24). Session 25 ([checklist](wsp-probe-session-25.md), `session25`): which word the R and
+  B latches take, and first-halfword bit 10. *Run 2026-12-15*, no error; findings in `wsp.md` (On the chip: probe
+  session 25). Session 26 ([checklist](wsp-probe-session-26.md), `session26`): values 3, 6 and 7 of bits 10–8 with
+  R, B and C apart, and where kind 7's change to R comes from, with the ring holding a ramp the program writes. *Run
+  2026-12-16*, no error; findings in `wsp.md` (On the chip: probe session 26). Session 27 ([checklist](wsp-probe-session-27.md),
+  `session27`): which half of C bits 1–0 take, by mode and input, and bits 1–0 = 2 with bit 15. *Run 2026-12-16*, no
+  error; findings in `wsp.md` (On the chip: probe session 27). Session 28 ([checklist](wsp-probe-session-28.md), `session28`): the step forms
+  1.07's Isolator leans on that no session measured (bits 6–4 = 1 with an addend; bits 1–0 = 3 with bit 15; 1 with
+  bit 15 at ×4 with a register write). Run 2026-12-16: all 7 marks, no error; findings in `wsp.md` (1.07's
+  Isolator on the core model).
+  `wsp.md` records what holds. The decode table they
+  build is the input to the next milestone: running Roland's programs in the emulator.
+
+**Size.** The probe is 2.8 KB in the 16 KB extension RAM, which it has to itself since it replaces the normal
+file; it asks Roland's heap for up to 282 KB for the experiments, the saved program and the results. The script is
+about 250 lines of Python. P0 to P4 come before any hardware session.
+
+## What can go wrong
+
+- **Loud output** if the outputs are left connected: see the safety rule above.
+- **A stuck WSP or CPU** from a bad program or register write. A power cycle clears it. The probe never writes
+  flash, and the card updater still runs first at power-on, so a bad probe file can't brick the unit.
+- **Timing.** The probe works from the 100 ms tick. Per-sample behaviour is measured with `READREG` bursts and
+  `CAPTURE`, not with waits. Long busy-waits inside the tick may upset 1.07's own tasks, so they stay short.
+- **Unknown control.** There is no known way to stop or single-step a core. Experiments rely on the program
+  running every sample with constant inputs, so results settle, and on reads repeated over time to tell
+  accumulation from steady state.
+
+## Data rules
+
+- Experiments are our own programs, and their results are measurements of the chip: both can be committed.
+- An experiment that copies steps from 1.07 (for example, to run one of Roland's effects with known inputs) reads
+  them from the owner's update file at run time and is never committed, under the same rule as the rest of the
+  repository's Roland data.
+- The other firmwares' WSP test code is read on the PC only, like 1.07.

@@ -12,17 +12,21 @@
 //!   after another. Into the WSP (0x2400): four stereo buses (channels 0/1, 4/5, 2/3, 6/7), each
 //!   voice on one of them. Out of the WSP (0x3000): channels 0/1 are what 1.07 records when
 //!   sampling: the line input, or the mix while resampling.
-//! - **Resample routing.** 1.07 selects what is recorded by rewriting words of the WSP's program
-//!   (index at 0x0C, then three 16-bit data writes at 0x0A). While the word at program index
-//!   0x19DC has 0x9F00 as its second halfword, the WSP records its own output: each frame played
-//!   is also captured. Otherwise it records the line input.
+//! - **Resample routing.** 1.07 starts and ends a recording by rewriting steps of the first
+//!   core's program (index at 0x0C, then three 16-bit data writes at 0x0A). When the step at
+//!   0x19DC gets scale bits 0 in its second halfword (0x9065: recording), the WSP records its own
+//!   output if the coefficient of the step at 0x1004 is 0xFFE0, as resampling leaves it: each frame
+//!   played is also captured. Line-in sampling sets that coefficient to the input level first, and
+//!   the WSP records the line input, as it does when not recording.
 //! - **Mix.** The four buses are summed and multiplied by [`OUTPUT_GAIN`], saturating at 16
 //!   bits, so a voice at level 127 comes out at about its sample's own level.
 //! - **Busy flags.** A write to register 0x1E of either core starts an operation that 1.07
 //!   waits for (until the register reads 0); it completes at once.
+//! - **Memories.** Each core's index register (0x0C) and data registers (0x08, 32-bit; 0x0A,
+//!   16-bit) reach its memories: data memory, program, working RAM and tables. What is written
+//!   is kept and read back, and nothing runs on it ([`Memories`]).
 //!
-//! The other registers, and the program and table uploads, stay stand-ins on the bus; the bus
-//! shows the program writes to [`Wsp::program_write`] for the routing.
+//! The other registers stay stand-ins on the bus.
 
 use std::collections::VecDeque;
 
@@ -60,15 +64,36 @@ const BUSES: [usize; 4] = [0, 4, 2, 6];
 /// The program index (16-bit) and data (16-bit, three writes per word) registers.
 pub const PROG_INDEX: u32 = 0x000C;
 pub const PROG_DATA: u32 = 0x000A;
-/// The program word that selects what is recorded, and the second halfword 1.07 writes there
-/// to record the mix (resampling). Line-in sampling writes the input level there, and the end of
-/// recording 0xBFxx.
+/// The 32-bit data register.
+pub const WORD_DATA: u32 = 0x0008;
+/// The second core's registers start here.
+pub const CORE_1: u32 = 0x0200;
+/// Indexes of the program: step n at 0x1000 + 4n, 1536 steps.
+const PROGRAM: u32 = 0x1000;
+const PROGRAM_END: u32 = 0x2800;
+/// The step that starts a recording: 1.07 writes 0008 9065 1550 there to record, and 0008 B065
+/// 4000 when the recording ends; the second halfword's scale bits tell them apart.
 const ROUTE_INDEX: u32 = 0x19DC;
-const ROUTE_MIX: u16 = 0x9F00;
+const SCALE_BITS: u16 = 0x6000;
+/// The coefficient line-in sampling sets to the input level (0x0020 by default) before it records,
+/// and the value it has otherwise, at power-on and while resampling.
+const LINE_LEVEL_INDEX: u32 = 0x1007;
+const LINE_OFF: u16 = 0xFFE0;
 
 /// The CS4 offset of `a`, if `a` is in CS4 (cached or uncached).
 pub fn offset(a: u32) -> Option<u32> {
     (a >> 26 & 7 == 4 && a >> 29 <= 1).then_some(a & 0x03FF_FFFF)
+}
+
+/// The core and port register of a memory port at CS4 offset `o`.
+fn port(o: u32) -> Option<(usize, u32)> {
+    let core = match o & !0x1FF {
+        0 => 0,
+        CORE_1 => 1,
+        _ => return None,
+    };
+    let r = o & 0x1FF;
+    (WORD_DATA..PROG_INDEX + 2).contains(&r).then_some((core, r))
 }
 
 /// Whether the model handles the CS4 offset `o` (the rest is a stand-in).
@@ -76,7 +101,8 @@ pub fn handles(o: u32) -> bool {
     matches!(
         o,
         BUSY_A | BUSY_A_LOW | BUSY_B | BUSY_B_LOW | RATE | RATE_LOW
-    ) || (CONTROL..CONTROL_END).contains(&o)
+    ) || port(o).is_some()
+        || (CONTROL..CONTROL_END).contains(&o)
         || (TO_WSP..TO_WSP + BLOCK as u32).contains(&o)
         || (FROM_WSP..FROM_WSP + BLOCK as u32).contains(&o)
 }
@@ -96,6 +122,76 @@ pub struct Stats {
     pub line_in: u64,
     /// Output frames dropped because the host did not take them.
     pub dropped: u64,
+}
+
+/// One core's memories, as the CPU reaches them through the index register and the two data
+/// registers. Kept, not run: the probe (`docs/plans/wsp-probe-milestone.md`) and 1.07's own
+/// read-backs see what was written.
+///
+/// - The 32-bit register reads and writes the word at the index: data memory (0x000–0x3FF),
+///   working RAM (0x3000–0x30BF) and tables (0x4000–0x47FF). 1.07 sets the index before each
+///   word, so the index is left as it is.
+/// - The 16-bit register reads and writes one halfword at the index, then steps the index by
+///   one. A program step n is written as three halfwords from 0x1000 + 4n; its third halfword,
+///   the coefficient, is also written alone at 0x1003 + 4n, so that index is the same halfword.
+/// - The two registers are kept apart outside the program: nothing seen shows how they overlap.
+#[derive(Clone)]
+pub struct Memories {
+    words: Vec<u32>,
+    halves: Vec<u16>,
+    /// The index register, and where the next 16-bit access goes.
+    pub index: u16,
+    cursor: u16,
+}
+
+impl Default for Memories {
+    fn default() -> Self {
+        Memories {
+            words: vec![0; 0x1_0000],
+            halves: vec![0; 0x1_0000],
+            index: 0,
+            cursor: 0,
+        }
+    }
+}
+
+impl Memories {
+    /// The 32-bit word at `index`.
+    pub fn word(&self, index: u16) -> u32 {
+        self.words[index as usize]
+    }
+
+    /// Program step `n`: its three halfwords.
+    pub fn step(&self, n: u16) -> [u16; 3] {
+        let i = (PROGRAM + 4 * n as u32) as usize;
+        [self.halves[i], self.halves[i + 1], self.halves[i + 2]]
+    }
+
+    fn set_index(&mut self, v: u16) {
+        self.index = v;
+        self.cursor = v;
+    }
+
+    /// The halfword an index reaches (the coefficient alone is the step's third halfword).
+    fn half_at(i: u16) -> usize {
+        let i = i as u32;
+        if (PROGRAM..PROGRAM_END).contains(&i) && i % 4 == 3 {
+            (i - 1) as usize
+        } else {
+            i as usize
+        }
+    }
+
+    fn read_half(&mut self) -> u16 {
+        let v = self.halves[Self::half_at(self.cursor)];
+        self.cursor = self.cursor.wrapping_add(1);
+        v
+    }
+
+    fn write_half(&mut self, v: u16) {
+        self.halves[Self::half_at(self.cursor)] = v;
+        self.cursor = self.cursor.wrapping_add(1);
+    }
 }
 
 #[derive(Clone)]
@@ -123,11 +219,10 @@ pub struct Wsp {
     line_in_from: u64,
     /// Line input frames captured, for the next block 1.07 reads.
     captured: VecDeque<[i16; 2]>,
-    /// The program index last written, and the data writes since.
-    prog_index: u32,
-    prog_writes: u8,
     /// Whether the program routes the mix, not the line input, to the recording.
     pub resampling: bool,
+    /// The two cores' memories.
+    pub cores: [Memories; 2],
     pub stats: Stats,
 }
 
@@ -153,15 +248,17 @@ impl Wsp {
             line_in: VecDeque::new(),
             line_in_from: 0,
             captured: VecDeque::new(),
-            prog_index: 0,
-            prog_writes: 0,
             resampling: false,
+            cores: Default::default(),
             stats: Stats::default(),
         }
     }
 
     /// A read of `size` bytes at CS4 offset `o`, which [`handles`] accepts.
     pub fn read(&mut self, o: u32, size: u8) -> u32 {
+        if let Some((core, r)) = port(o) {
+            return self.port_read(core, r, size);
+        }
         (0..size as u32).fold(0, |v, i| v << 8 | self.read8(o + i) as u32)
     }
 
@@ -188,6 +285,9 @@ impl Wsp {
     /// A write of `size` bytes at CS4 offset `o`, which [`handles`] accepts, at machine time
     /// `now`.
     pub fn write(&mut self, o: u32, size: u8, v: u32, now: u64) {
+        if let Some((core, r)) = port(o) {
+            return self.port_write(core, r, size, v);
+        }
         for i in 0..size as u32 {
             self.write8(o + i, (v >> (8 * (size as u32 - 1 - i))) as u8, now);
         }
@@ -313,19 +413,32 @@ impl Wsp {
         }
     }
 
-    /// A write to the program registers (a stand-in on the bus), seen for the routing.
-    pub fn program_write(&mut self, o: u32, size: u8, v: u32) {
-        match (o, size) {
-            (PROG_INDEX, 2) => {
-                self.prog_index = v & 0xFFFF;
-                self.prog_writes = 0;
-            }
+    /// A read of a memory port register `r` of `core`. Other sizes and the index's low byte
+    /// read the index.
+    fn port_read(&mut self, core: usize, r: u32, size: u8) -> u32 {
+        let m = &mut self.cores[core];
+        match (r, size) {
+            (WORD_DATA, 4) => m.words[m.index as usize],
+            (PROG_DATA, 2) => m.read_half() as u32,
+            _ => m.index as u32,
+        }
+    }
+
+    /// A write to a memory port register `r` of `core`; other sizes are ignored. The second
+    /// halfword of the first core's routing step sets the routing.
+    fn port_write(&mut self, core: usize, r: u32, size: u8, v: u32) {
+        let m = &mut self.cores[core];
+        match (r, size) {
+            (WORD_DATA, 4) => m.words[m.index as usize] = v,
             (PROG_DATA, 2) => {
-                self.prog_writes = self.prog_writes.saturating_add(1);
-                if self.prog_index == ROUTE_INDEX && self.prog_writes == 2 {
-                    self.resampling = v as u16 == ROUTE_MIX;
+                let cell = Memories::half_at(m.cursor);
+                m.write_half(v as u16);
+                if core == 0 && cell == ROUTE_INDEX as usize + 1 {
+                    let line = m.halves[Memories::half_at(LINE_LEVEL_INDEX as u16)];
+                    self.resampling = v as u16 & SCALE_BITS == 0 && line == LINE_OFF;
                 }
             }
+            (PROG_INDEX, 2) => m.set_index(v as u16),
             _ => {}
         }
     }
@@ -435,13 +548,15 @@ mod tests {
     #[test]
     fn resampling_records_what_is_played() {
         let mut w = running();
-        let route = |w: &mut Wsp, second: u32| {
-            w.program_write(PROG_INDEX, 2, ROUTE_INDEX);
-            for v in [0xFF00, second, 0x1550] {
-                w.program_write(PROG_DATA, 2, v);
+        let write = |w: &mut Wsp, index: u32, halves: &[u32]| {
+            w.write(PROG_INDEX, 2, index, 0);
+            for &v in halves {
+                w.write(PROG_DATA, 2, v, 0);
             }
         };
-        route(&mut w, ROUTE_MIX as u32);
+        // Recording on, with the line input's coefficient at 0xFFE0: resampling.
+        write(&mut w, LINE_LEVEL_INDEX, &[LINE_OFF as u32]);
+        write(&mut w, ROUTE_INDEX, &[0x0008, 0x9065, 0x1550]);
         assert!(w.resampling);
         w.line_in((0..40).map(|i| [i, -i]));
         for i in 0..32 {
@@ -453,14 +568,53 @@ mod tests {
         let _ = w.read(FROM_WSP, 2);
         let left = |w: &Wsp, f: usize| i16::from_be_bytes([w.from_wsp[2 * f], w.from_wsp[2 * f + 1]]);
         assert_eq!((left(&w, 0), left(&w, 31)), (100, 131));
-        route(&mut w, 0xBF00);
+        // Recording off.
+        write(&mut w, ROUTE_INDEX, &[0x0008, 0xB065, 0x4000]);
         assert!(!w.resampling);
-        // Another word's writes leave the routing alone.
-        w.program_write(PROG_INDEX, 2, 0x19E0);
-        for v in [0xFF00, ROUTE_MIX as u32, 0x1550] {
-            w.program_write(PROG_DATA, 2, v);
+        // Line-in sampling: the input level first, then recording on.
+        write(&mut w, LINE_LEVEL_INDEX, &[0x0020]);
+        write(&mut w, ROUTE_INDEX, &[0x0008, 0x9065, 0x1550]);
+        assert!(!w.resampling);
+        // Another step's writes leave the routing alone.
+        write(&mut w, LINE_LEVEL_INDEX, &[LINE_OFF as u32]);
+        write(&mut w, 0x19E0, &[0x0008, 0x9065, 0x1550]);
+        assert!(!w.resampling);
+    }
+
+    #[test]
+    fn each_core_keeps_what_is_written_to_its_memories() {
+        let mut w = Wsp::new();
+        // A data-memory word on each core, through the 32-bit register.
+        for (core, v) in [(0, 0x1234_5678), (CORE_1, 0x9ABC_DEF0)] {
+            w.write(core + PROG_INDEX, 2, 0x0240, 0);
+            w.write(core + WORD_DATA, 4, v, 0);
         }
-        assert!(!w.resampling);
+        assert_eq!((w.cores[0].word(0x240), w.cores[1].word(0x240)), (0x1234_5678, 0x9ABC_DEF0));
+        w.write(PROG_INDEX, 2, 0x0240, 0);
+        assert_eq!(w.read(WORD_DATA, 4), 0x1234_5678);
+        // A step on core 1: three halfwords from 0x1000 + 4n, read back the same way.
+        w.write(CORE_1 + PROG_INDEX, 2, 0x1000 + 4 * 5, 0);
+        for v in [0x1111, 0x2222, 0x3333] {
+            w.write(CORE_1 + PROG_DATA, 2, v, 0);
+        }
+        assert_eq!(w.cores[1].step(5), [0x1111, 0x2222, 0x3333]);
+        assert_eq!(w.cores[0].step(5), [0, 0, 0]);
+        // The coefficient alone, at 0x1003 + 4n, is the third halfword.
+        w.write(CORE_1 + PROG_INDEX, 2, 0x1003 + 4 * 5, 0);
+        w.write(CORE_1 + PROG_DATA, 2, 0x4444, 0);
+        w.write(CORE_1 + PROG_INDEX, 2, 0x1000 + 4 * 5, 0);
+        let back: Vec<u32> = (0..3).map(|_| w.read(CORE_1 + PROG_DATA, 2)).collect();
+        assert_eq!(back, [0x1111, 0x2222, 0x4444]);
+        // Core 1's program writes leave the routing alone.
+        for core in [CORE_1, 0] {
+            w.write(core + PROG_INDEX, 2, LINE_LEVEL_INDEX, 0);
+            w.write(core + PROG_DATA, 2, LINE_OFF as u32, 0);
+            w.write(core + PROG_INDEX, 2, ROUTE_INDEX, 0);
+            for v in [0x0008, 0x9065, 0x1550] {
+                w.write(core + PROG_DATA, 2, v, 0);
+            }
+            assert_eq!(w.resampling, core == 0);
+        }
     }
 
     #[test]

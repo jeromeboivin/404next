@@ -1,0 +1,277 @@
+# WSP run: 1.07's Filter+Drive in an offline runner
+
+**Goal:** run one of 1.07's effect programs, Filter+Drive, on a model of the WSP built from what the probe learnt
+(`docs/hardware/wsp.md`, sessions 1–22), and let where it goes wrong pick the next probes. The probe sessions went
+field by field; this works from the other end, as the probe milestone planned
+([wsp-probe-milestone.md](wsp-probe-milestone.md), "the input to the next milestone").
+
+**Not a release, and playback doesn't change.** The emulator keeps its bypass stand-in (`wsp.rs`); the runner is a
+dev tool beside it.
+
+## Decisions (2026-12-15)
+
+As settled with the owner:
+
+- **An offline runner first.** A dev tool boots the emulator on 1.07, takes core 1's program and working RAM as 1.07
+  uploaded them, runs them over a test signal sample by sample, and writes a WAV. Not live in the emulator, and not
+  core 0 (the mixer): those come later, if this works.
+- **Filter+Drive only.** FX 1 is in core 1 from power-on, a filter and drive should need no delay memory (step 1
+  checks), and its three knobs write known coefficients (cutoff, resonance, drive).
+- **Judged by behaviour, without hardware.** No recordings of the unit: the output must behave as the effect
+  should. Bypass passes the signal; the cutoff knob moves a low-pass corner; resonance adds a peak; drive adds
+  harmonics and loudness. Plots of frequency responses and WAVs, not sample-exact comparisons.
+- **Roland's data stays local.** The program comes from `official/` at run time, as the tests already do; the
+  runner's WAVs and dumps go to `out/`. Tests skip when `official/` is missing. Nothing from gearmulator.
+
+## What we already know
+
+From `docs/hardware/wsp.md` (the session that found each, in brackets):
+
+- **A step:** three halfwords. Bits 15–14 of the first are the format (00 multiply, 01 two operands, 10 conditional
+  register write, 11 register write and conditional jump). The second holds bit 15 (write the product), the scale
+  (bits 14–13: ×1, ×2, ×4, ×16), the kind (bits 12–10: 4 loads X, 1/2/3 store the result / second / third
+  register) and an address (bits 9–0). The third is a signed Q15 coefficient, or a second operand in format 01
+  (1–9, 13).
+- **Arithmetic:** the product is X held before the step × the coefficient × the scale, saturated (2, 6). Bits 3–2
+  of the first halfword pick the multiplier's input: X, K, the second register, the result (8–9, 21–22). Bits 6–4
+  write the second register: 0, the third register, X, the coefficient << 8/12/16, the result; format 10 and 11
+  add or subtract X with bits 8 and 11 (12–16, 20–22).
+- **Memory:** 0x000–0x1FF is a ring, relative to a base that goes down by one each sample (2–4); 0x200–0x37F is
+  absolute and in two banks that swap each sample (3–5); 0x380–0x3BF 16 bits wide; 0x3C0–0x3DF constants (21).
+- **Control:** format 11 jumps forward by its address's bits 9–4 after one more step, on the condition in bits 3–0
+  tested on the second register as the step before left it (13, 17–20). Format 10 writes the second register only
+  when that condition holds (22).
+
+## Unknowns, and where each gets resolved
+
+| Unknown | How |
+|---|---|
+| Where the input arrives and the output leaves core 1's memory (0x200–0x243 is written from outside: session 1) | Runner: feed a signal into each candidate, see where it comes out; 1.07's shared I/O addresses (0x20x, 0x300–0x302) narrow it |
+| How sums are made: bits 6–4 = 7 copy the result, they don't add (11–12) | Runner: Filter+Drive's two channel copies need sums; try the readings the data allows, keep the one that filters |
+| Whether a store writes this step's result or the previous step's (the XP stores the previous one) | Runner, then a probe if two readings both work |
+| K (bits 3–0 = 4), bits 3–0 = 1, 2, 9, 10, kinds 5–7, format 01 | Count which ones Filter+Drive uses; model only those, and probe the rest only if they matter |
+| The bank swap and the ring as a program sees them in one sample | Model as found; check that state carries from one sample to the next |
+
+## Steps
+
+1. **Extract.** A test that boots 1.07 in the emulator to the Play page and saves core 1's program, working RAM and
+   data memory to `out/` (local). Counts of the fields Filter+Drive uses, printed, so that the unknowns above are
+   sized before the model is written.
+   *Done 2026-12-15* (`tests/wsp_run.rs`, `scripts/wsp-fields.py`). The emulator's core 1 program and working RAM
+   at the Play page are the same, word for word, as the chip read back at the end of probe session 22. Core 1
+   runs 260 steps before the pass end: 244 of format 00 and 16 of format 10 (codes 9, 6 and 8, the clamps of
+   session 22); no format 01, and no format 11 but the end. Nearly every operand is in the ring; 11 loads read the
+   constants at 0x3C0–0x3DF. **155 of the 260 steps use a field the probe hasn't measured**: bits 1–0 of the first
+   halfword (49 steps), kinds 5, 6 and 7 (19, 15, 25), format 00's bits 8, 12, 9, 7 and 13 (26, 21, 20, 12, 2),
+   the K input (12) and code 6 (5). Only 105 use measured fields alone. Kinds 5–7 may be the delay memory (the
+   XP's `st` field has an external read), as working RAM holds what look like external-RAM pointers; then Filter+Drive
+   would use it after all.
+2. **The core model** (`crates/four0four-next-machine/src/wsp_core.rs`): one core's step loop over the program,
+   with the registers (X, the result, the second and third, K, the condition flags), the ring and banks, and
+   saturating arithmetic. Unknown fields are counted, not guessed silently. Unit tests replay the probe's findings
+   (sessions 6–22) as small programs with known answers, so the model agrees with the chip on everything measured.
+
+   *Model done 2026-12-15, before session 23's results.* `wsp_core.rs`: formats 00, 10 and 11, the ring, the
+   constants, the second register's write and carry, the lagged conditions, the pass end; twelve unit tests
+   replay sessions 6–22. Every unmeasured field does nothing and is counted (`Core::unmodelled`), and the module's
+   header lists the readings it assumes. Filter+Drive runs a second of samples on it (`tests/wsp_run.rs`), and
+   the guesses it meets are exactly step 1's census, all of them session 23's questions.
+
+   *Session 23 folded in, 2026-12-15* (`wsp.md`, On the chip: probe session 23). "K" is a data word, R; bits 1–0
+   multiply by its top half V; format 00's bits 7, 8, 9 and 12 negate, add X, add R and send the write to the third
+   register; kinds 5–7 change nothing a program or the host sees. Fourteen unit tests, the last three replaying
+   session 23 to the bit. Filter+Drive now leans, per sample, on three things only: which word R is (81 reads; the
+   model takes the ring word at the step's address), kinds 5–7 (59 steps: the delay memory?) and code 6 (5).
+3. **The runner** (a dev command of `four0four-next-emu`): load the extracted state, put a test signal where the
+   input arrives, run N samples, write the output as a WAV, and report the unknown fields met.
+
+   *Done 2026-12-15:* `four0four-next-emu wsp-run <update-file>` boots to the Play page, presses FX 1, sets the
+   knobs, then runs core 1 on the model with an impulse, a sine, a sweep or a WAV written to the input words; it
+   prints the guesses met and each recorded word's peak, writes the recorded words as a WAV (`--out`), and with
+   `--changed` lists every data word that ever differs from a run with silence.
+
+   *First run:* the program loads its input from 0x205 (left half) and 0x207 (right half), and an impulse written
+   there reaches no other word: right after each load the signal passes through kind 5–7 steps, which the model
+   leaves out. 45 of Filter+Drive's 59 kind 5–7 steps point at 0x0C0–0x0FF, the XP's ramped working RAM's range,
+   so kinds 5–7 probably move values through the working RAM (0x3000–0x30BF). Session 24 was revised to ask.
+
+   *Session 24* (`wsp.md`): kinds 5–7 don't touch the working RAM; they set two latches, R and B, which the R input,
+   V and bit 9 read. With them in the model the input still stops, at a step with first-halfword bit 10: a field
+   step 1's count missed (it counted bits 13, 12, 11, 9, 8 and 7; `wsp-fields.py` now counts 10 too) and the model
+   ignored without counting. Session 25 asks about bit 10 and the latches' source.
+
+   *Session 25* (`wsp.md`): kinds 5, 6, 7 set latches B, R and C from the word at the address; V is C's top half;
+   first-halfword bits 10–8 pick what the register write adds. With these, **the signal gets through**: an impulse
+   into 0x205/0x207 comes out at 0x214 and 0x216 (left = right), and the response follows the knobs. From
+   `wsp-run --signal impulse` minus a run with silence (`--raw`), 16384 samples:
+
+   | Knobs (CTRL 1, 2, 3) | Peak | Level at the peak | At 30 Hz |
+   |---|---|---|---|
+   | 0, 512, 512 | 347 Hz | −46 dB | −64 dB |
+   | 256, 512, 512 | 587 Hz | −47 dB | −69 dB |
+   | 768, 512, 512 | 958 Hz | −56 dB | −78 dB |
+   | 512, 0, 512 | 425 Hz | −54 dB | −69 dB |
+   | 512, 1023, 512 | 778 Hz | −24 dB | −73 dB |
+   | 512, 512, 1023 | 595 Hz | +14 dB | +7 dB |
+
+   The cutoff moves the peak, resonance raises it, drive raises everything: a resonant filter. But not yet
+   Filter+Drive's: 45–55 dB too quiet at middle settings, low frequencies cut where a low-pass passes them, and the
+   output away from 0 with silence in (0.002 of full scale; 0.37 at full drive). The guesses it still leans on per
+   sample: bits 10–8 = 3 (12 steps), 6 (4), 7 (2), and kind 7's change to R (25 kind 7 steps), all in this path.
+
+   *Session 26* asks about these four. In 1.07's Filter+Drive, values 3 and 6 mostly come with a load, a kind 5 or a
+   store in the same step, and 7 with bits 1–0 = 2, so the session tries them alone and in those pairings. For kind
+   7, the program keeps a ramp in the ring, so any ring word R takes names its address. A replay of the session on
+   the model (a throwaway test) checked that the ramp builds and each part's words line up.
+
+   *Session 26* (`wsp.md`): bits 10–8 = 3 add R, 6 and 7 the second and third registers; kind 7 doesn't change
+   R; with the X input, bits 1–0 = 1 take C's low half as an unsigned fraction; bits 1–0 = 2 with bit 15 and
+   coefficient 0 wrote 0. In the model, four guesses are gone. The response barely moves:
+
+   | Knobs (CTRL 1, 2, 3) | Peak | Level at the peak | At 30 Hz |
+   |---|---|---|---|
+   | 0, 512, 512 | 347 Hz | −46 dB | −64 dB |
+   | 512, 512, 512 | 568 Hz | −47 dB | −69 dB |
+   | 768, 512, 512 | 958 Hz | −56 dB | −78 dB |
+   | 512, 1023, 512 | 778 Hz | −24 dB | −73 dB |
+   | 512, 512, 1023 | 557 Hz | −46 dB | −60 dB |
+
+   Full drive no longer adds 60 dB, and its offset in silence is gone; the rest stands. Two guesses are left per
+   sample: which half of C bits 1–0 = 1 take with the R and second-register inputs (20 steps), and bits 1–0 = 2 with
+   bit 15 (11 steps). Taking the low half there too makes the filter saturate (+80 dB, peak near 100 Hz whatever
+   the cutoff), so that isn't it.
+
+   *Session 27* asks about both, with C set to words whose two halves differ in value and sign: every bits 1–0
+   mode with each input Filter+Drive uses, and bits 1–0 = 2 with bit 15 and two coefficients.
+
+   *Session 27* (`wsp.md`): bits 1–0 = 1 take C's top half (its low half with bit 15); 2 and 3 take B or the third
+   register in place of the input. With these in the model, **no guess is left on Filter+Drive's path** (bits 10–8
+   in formats 10 and 11 come up less than once in a hundred samples). The response is unchanged:
+
+   | Knobs (CTRL 1, 2, 3) | Peak | Level at the peak | At 30 Hz |
+   |---|---|---|---|
+   | 0, 512, 512 | 347 Hz | −46 dB | −64 dB |
+   | 512, 512, 512 | 568 Hz | −47 dB | −69 dB |
+   | 768, 512, 512 | 958 Hz | −56 dB | −78 dB |
+   | 1023, 512, 512 | 1518 Hz | −52 dB | −80 dB |
+   | 512, 0, 512 | 425 Hz | −54 dB | −69 dB |
+   | 512, 1023, 512 | 778 Hz | −24 dB | −73 dB |
+   | 512, 512, 0 | 568 Hz | −47 dB | −69 dB |
+   | 512, 512, 1023 | 573 Hz | −28 dB | −55 dB |
+
+   So the gap to Filter+Drive (45–55 dB quiet, low frequencies cut, 0.002 of full scale in silence, drive 0 the same
+   as 512) is outside the fields the probe measured: in the runner (where the input goes in and the output comes
+   out, the CPU's writes while it runs), or in the model's untested assumptions (when a store or a multiplier input
+   sees a register write, when a latch takes effect).
+
+   *The runner, 2026-12-16:* the gap was the runner's two mistakes, not the model's.
+   - **The effect fades in.** The emulator doesn't run the WSP's programs, so core 1 starts the model where the
+     firmware left it when the effect was switched on, and the program then ramps its output up over a few
+     thousand samples. An impulse at sample 0 was lost in that; a sine measured after 0.1 s passed at full level.
+     `wsp-run` now runs `--warmup` samples of silence first (default 44100).
+   - **Knobs at 512 didn't move.** The emulated ADC starts every knob at 512, and the firmware keeps an effect's
+     stored settings until a knob moves (512 ± 1 isn't a move), as on the unit: "512" measured the stored
+     settings, which is why drive 512 matched drive 0. `wsp-run` now switches the effect on, then turns each knob
+     away and back to its position.
+
+   With both, Filter+Drive on the model is what the Reference Manual's effect list says it is: a low-pass filter
+   with overdrive, CTRL 1 the cutoff, CTRL 2 the resonance (the peak at the cutoff), CTRL 3 the drive (distortion). From `wsp-run --signal impulse --level 0.05` minus silence, 16384 samples, one knob
+   at a time with the others at 0:
+
+   | Knobs (CTRL 1, 2, 3) | At 30 Hz | Peak | −3 dB | At 5 kHz |
+   |---|---|---|---|---|
+   | 0, 0, 0 | −0.1 dB | 412 Hz, +2.1 dB | 673 Hz | −73 dB |
+   | 256, 0, 0 | −0.1 dB | 681 Hz, +2.0 dB | 1125 Hz | −55 dB |
+   | 512, 0, 0 | −0.1 dB | 1569 Hz, +1.5 dB | 2662 Hz | −23 dB |
+   | 768, 0, 0 | −0.1 dB | 3090 Hz, +0.7 dB | 5739 Hz | −1.2 dB |
+   | 1023, 0, 0 | −0.1 dB | flat: the filter open | | −0.1 dB |
+   | 512, 256, 0 | −0.7 dB | 2124 Hz, +9.3 dB | 3217 Hz | −23 dB |
+   | 512, 512, 0 | −1.9 dB | 2210 Hz, +15.0 dB | 3308 Hz | −25 dB |
+   | 512, 768, 0 | −3.6 dB | 2237 Hz, +21.5 dB | 3335 Hz | −27 dB |
+   | 512, 1023, 0 | −6.1 dB | 2239 Hz, +30.1 dB | 3332 Hz | −29 dB |
+
+   The cutoff spans the audio range, the roll-off is steep (about 24 dB an octave), and resonance raises a peak at
+   the cutoff while the lows sink, as in a four-pole ladder filter. Drive raises the gain before a clipper (up to
+   +24 dB at 30 Hz for this small signal); a 200 Hz sine at half scale through CTRL 3 = 640–1023 comes out with its
+   third harmonic 12–13 dB below the fundamental, and 110 dB below it with drive 0. Left and right are equal. In
+   silence the output sits at +0.002 of full scale with drive 0, less with drive; whether the unit does too isn't
+   known.
+
+   Caveat: resonance and drive are the two parameters Effect Limit mode restricts (SHIFT + pad 8; the manual's
+   mark 2). The runner measures them as the emulated unit has that setting.
+4. **Find the input and output.** Impulse into the candidates; the addresses where a filtered copy comes back are
+   the output. *Done:* 0x205 and 0x207 in, 0x214 and 0x216 out (step 3's runs).
+5. **Behaviour checks.** Impulse and sine sweeps at several cutoff, resonance and drive settings (the coefficients
+   1.07 writes for each knob position, taken from the emulator): a low-pass response that follows the cutoff, a
+   peak that grows with resonance, harmonics with drive. Plots and WAVs in `out/wsp-run/`.
+   *Done 2026-12-16* on the model (not compared with the unit's own output): `scripts/wsp-response.py` runs
+   `wsp-run` for each setting and writes, in `out/wsp-run/response/`, `cutoff.svg` and `resonance.svg` (the
+   response as CTRL 1 or CTRL 2 turns, the others at 0), `drive.svg` (a 200 Hz sine's spectrum as CTRL 3 turns, the
+   filter open), a sine sweep through each setting plotted (`sweep-<knobs>.wav`) and a 110 Hz sine through each
+   drive setting (`drive-<knobs>.wav`). The curves are the table in step 3: four-pole slopes, a peak that resonance
+   raises to +30 dB, odd harmonics with drive. One thing not explained: a component at half the input's frequency
+   (100 Hz for 200 Hz), about 58 dB down, with or without drive.
+6. **Findings.** What worked, what the model had to assume, and the next probes, in `docs/hardware/wsp.md`.
+   *Done 2026-12-16:* `wsp.md`, "1.07's Filter+Drive on the core model". Filter+Drive runs with no guess on its
+   path, and the milestone's exit criteria hold on the model.
+
+7. **A second effect: Isolator (FX 4).** *2026-12-16.* None of FX 2–5 reads 0x205/0x207. Isolator reads its
+   input at 0x201 and 0x203 and stores its output at 0x210 and 0x212; FX 2, 3 and 5 aren't placed yet. At first
+   only the high band came out: the program sums its three bands into the second register with steps whose bits
+   6–4 are 1, which the model took as A = 0, so each overwrote the last. Sessions 13 and 17 measured 1 only alone,
+   where it "leaves the register as it is", which can't tell 0 from the register itself; taken as the register
+   itself (a guess the model counts), the bands add and Isolator does what the manual says. From impulses, the
+   left channel, dB:
+
+   | Knobs (LOW, MID, HIGH) | 30 Hz | 300 Hz | 1 kHz | 3 kHz | 16 kHz |
+   |---|---|---|---|---|---|
+   | 512, 512, 512 | +13.8 | +13.9 | +13.8 | +13.5 | +13.9 |
+   | 0, 512, 512 | −53.3 | +1.4 | +13.7 | +13.5 | +13.9 |
+   | 512, 0, 512 | +13.8 | +11.6 | −18.8 | +4.4 | +13.9 |
+   | 512, 512, 0 | +13.8 | +13.9 | +13.8 | +10.0 | −60.2 |
+   | 1023, 1023, 1023 | +17.9 | +18.0 | +17.9 | +17.6 | +18.0 |
+   | 0, 0, 0 | silent | | | | |
+
+   Each knob removes its band at 0 and adds about 4 dB at 1023. But the whole response sits 13.8 dB above the
+   input on the left and 3.9 dB on the right, where 12 o'clock should be 0 dB and both alike. Isolator leans on two
+   combinations no session has tried: bits 6–4 = 1 with an addend (5 steps a sample), and bits 1–0 = 3 with bit 15
+   (3 steps; session 27 tried 3 only without it, and bit 15 changes 2). Taking 3 with bit 15 as × the coefficient,
+   as 2 is, puts the right channel at 0 dB, flat, with each band removed at 0; the left channel stays at +13.8 dB,
+   and its path differs only in a bits 1–0 = 1 step with bit 15 at scale ×4 with a register write, a form session
+   27 didn't try either. A short probe session can settle all three.
+
+   *Session 28* (run 2026-12-16, all 7 marks, no error) settled them. Bits 6–4 = 1 are the second register, also
+   when bit 12 sends the write to the third; bits 1–0 = 3 with bit 15 take C's low half, as 1 does; and a register
+   write takes the result of a low-half product >> 15, where a store takes it whole. That last makes the gain word's
+   low half (0xFE01 at 12 o'clock) the low part of a 32-bit coefficient, not a second ×4. With it Isolator is flat
+   at 0 dB at 12 o'clock, left and right alike (dB, from impulses):
+
+   | Knobs (LOW, MID, HIGH) | 30 Hz | 300 Hz | 1 kHz | 3 kHz | 10 kHz | 16 kHz |
+   |---|---|---|---|---|---|---|
+   | 512, 512, 512 | −0.2 | 0.0 | −0.1 | −0.4 | −0.1 | 0.0 |
+   | 0, 512, 512 | −67.2 | −12.6 | −0.2 | −0.4 | −0.1 | 0.0 |
+   | 1023, 512, 512 | +11.9 | +10.4 | +0.4 | −0.4 | −0.1 | 0.0 |
+   | 512, 0, 512 | −0.2 | −2.3 | −32.7 | −9.5 | −0.1 | 0.0 |
+   | 512, 1023, 512 | −0.1 | +4.6 | +11.8 | +9.1 | +0.1 | 0.0 |
+   | 512, 512, 0 | −0.2 | 0.0 | −0.1 | −4.0 | −42.6 | −74.1 |
+   | 512, 512, 1023 | −0.2 | 0.0 | 0.0 | +5.8 | +11.9 | +12.0 |
+   | 0, 0, 0 | silent | | | | | |
+
+   Each knob removes its band at 0 and raises it 12 dB at 1023. One guess remains, 3 steps a sample: the >> 15
+   was seen for a write to the third register, and Isolator also makes one to the second. Filter+Drive has no
+   low-half product, so nothing of it changed.
+
+## Exit criteria
+
+- The runner turns a test signal into Filter+Drive's output with no unknown field left unmodelled.
+- The frequency response follows the cutoff knob, and resonance and drive change it as expected.
+- Every assumption the model makes beyond the probe's findings is listed, with the probe that would check it.
+
+## Risks
+
+- **The sums.** If the way products add up can't be inferred from Filter+Drive, the runner stalls on it: then a probe
+  session aimed at that alone (multiply-accumulate shapes as 1.07 writes them).
+- **Timing.** Steps that see a register one step late, and the banks' swap, can make a filter unstable or silent when
+  modelled a step off; the probe's lag findings are the guide.
+- **Input and output may not be in core 1's memory at all** (they may travel through core 0, or registers): then
+  the runner feeds and reads the addresses Filter+Drive itself reads first and writes last.

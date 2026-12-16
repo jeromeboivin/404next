@@ -1,0 +1,3537 @@
+#!/usr/bin/env python3
+"""The WSP probe's PC side (docs/plans/wsp-probe-milestone.md): writes experiment files and reads results.
+
+    python3 scripts/wsp-probe.py session1 -o session1.txt     the first hardware session's experiments, as text
+    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session28: the next)
+    python3 scripts/wsp-probe.py asm session1.txt -o PROBE.IN  text to the probe's experiment file
+    python3 scripts/wsp-probe.py show PROBE.OUT                the probe's results, readable
+
+The probe and the binary forms of both files are in firmware/src/firmware/probe/probe.c. Python 3.8 or newer, no
+packages.
+
+The text form has one record a line, `#` starting a comment; numbers are decimal or 0x hexadecimal:
+
+    MARK n                      WAIT ms                     SPIN loops                  CAPTURE blocks
+    MEM core index value        READMEM core index count    FILL core index count value
+    READDIFF core index count value                         REG core offset size value
+    READREG core offset size count                          STEP core n hw0 hw1 hw2
+    COEF core n value           CLEAR core first count      READSTEP core first count   RESTORE core
+
+Data rules: results of READSTEP on 1.07's programs, and of READMEM on its tables, hold Roland's data. Keep those
+result files local, as the rest of 1.07; results of our own programs can be committed.
+"""
+
+import argparse
+import struct
+import sys
+from collections import Counter
+
+# name: (code, has a core, number of arguments after the core)
+COMMANDS = {
+    'MARK': (1, False, 1), 'MEM': (2, True, 2), 'READMEM': (3, True, 2), 'REG': (4, True, 3),
+    'READREG': (5, True, 3), 'WAIT': (6, False, 1), 'SPIN': (7, False, 1), 'STEP': (8, True, 4),
+    'COEF': (9, True, 2), 'CLEAR': (10, True, 2), 'READSTEP': (11, True, 2), 'RESTORE': (12, True, 0),
+    'FILL': (13, True, 3), 'READDIFF': (14, True, 3), 'CAPTURE': (15, False, 1),
+}
+NAMES = {code: name for name, (code, _, _) in COMMANDS.items()}
+ERRORS = {1: 'no PROBE.IN, or not one', 2: 'unknown command', 3: 'bad core, size or count', 4: 'results full',
+          5: "PROBE.OUT can't be written", 6: 'no memory', 7: "the blocks didn't come"}
+IN_MAGIC, OUT_MAGIC = b'WPI1', b'WPO1'
+MAX_RECORDS = (0x4000 - 4) // 16
+
+
+def assemble(text):
+    """The experiment file for `text`."""
+    out = bytearray(IN_MAGIC)
+    for number, line in enumerate(text.splitlines(), 1):
+        words = line.split('#')[0].split()
+        if not words:
+            continue
+        name = words[0].upper()
+        if name not in COMMANDS:
+            raise SystemExit(f'line {number}: unknown command {words[0]}')
+        code, has_core, nargs = COMMANDS[name]
+        try:
+            values = [int(w, 0) for w in words[1:]]
+        except ValueError:
+            raise SystemExit(f'line {number}: not a number in {line.strip()!r}')
+        if len(values) != nargs + has_core:
+            raise SystemExit(f'line {number}: {name} takes {nargs + has_core} numbers')
+        core = values.pop(0) if has_core else 0
+        if name == 'STEP':                                       # n hw0 hw1 hw2 -> n, hw0 << 16 | hw1, hw2
+            if any(v > 0xFFFF for v in values[1:]):
+                raise SystemExit(f'line {number}: a halfword is above 0xFFFF')
+            values = [values[0], values[1] << 16 | values[2], values[3]]
+        values += [0] * (3 - len(values))
+        if core > 1 or any(not 0 <= v <= 0xFFFFFFFF for v in values):
+            raise SystemExit(f'line {number}: a number is out of range')
+        out += struct.pack('>BBHIII', code, core, 0, *values)
+    if (len(out) - 4) // 16 > MAX_RECORDS:
+        raise SystemExit(f'{(len(out) - 4) // 16} records: the probe reads at most {MAX_RECORDS}')
+    return bytes(out)
+
+
+OUT_MAX = 0x40000
+
+
+def bound(text):
+    """The most bytes of results `text` can give: every READDIFF word different, every capture complete."""
+    total = 4
+    for line in text.splitlines():
+        words = line.split('#')[0].split()
+        if not words:
+            continue
+        name, v = words[0].upper(), [int(w, 0) for w in words[1:]]
+        per = {'READMEM': 4, 'READDIFF': 8, 'READSTEP': 8}
+        if name == 'MARK':
+            total += 8
+        elif name in per:
+            total += 8 + per[name] * v[2]
+        elif name == 'READREG':
+            total += 8 + 4 * v[3]
+        elif name == 'CAPTURE':
+            total += 8 + 512 * v[0]
+    return total
+
+
+def results(data):
+    """The records of a results file: (command name, core, a, words), the error as ('ERROR', code, record, [])."""
+    if data[:4] != OUT_MAGIC or len(data) % 4:
+        raise SystemExit('not a PROBE.OUT')
+    w = struct.unpack(f'>{len(data) // 4}I', data)
+    i, out = 1, []
+    while i < len(w):
+        head = w[i]
+        if head == 0xEE000000:
+            out.append(('ERROR', w[i + 1] >> 16, w[i + 1] & 0xFFFF, []))
+            i += 2
+            continue
+        cmd, core, n = head >> 24, head >> 16 & 0xFF, head & 0xFFFF
+        out.append((NAMES.get(cmd, f'?{cmd}'), core, w[i + 1], list(w[i + 2:i + 2 + n])))
+        i += 2 + n
+    return out
+
+
+def s16(v):
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def show(data, file=sys.stdout):
+    for name, core, a, words in results(data):
+        if name == 'ERROR':
+            print(f'ERROR E{core:02d} at record {a}: {ERRORS.get(core, "?")}', file=file)
+        elif name == 'MARK':
+            print(f'\n== MARK {a}', file=file)
+        elif name == 'READMEM':
+            print(f'READMEM core {core} from {a:#06x}, {len(words)} words:', file=file)
+            for j in range(0, len(words), 8):
+                print(f'  {a + j:04x}: ' + ' '.join(f'{v:08x}' for v in words[j:j + 8]), file=file)
+        elif name == 'READDIFF':
+            pairs = list(zip(words[::2], words[1::2]))
+            print(f'READDIFF core {core} from {a:#06x}: {len(pairs)} words differ', file=file)
+            for j in range(0, len(pairs), 6):
+                print('  ' + '  '.join(f'{ix:04x}={v:08x}' for ix, v in pairs[j:j + 6]), file=file)
+        elif name == 'READREG':
+            seen = Counter(words)
+            changes = sum(1 for x, y in zip(words, words[1:]) if x != y)
+            print(f'READREG core {core} +{a:#05x}, {len(words)} reads, {changes} changes, '
+                  f'{len(seen)} values: ' + ' '.join(f'{v:04x}x{c}' for v, c in sorted(seen.items())[:16]), file=file)
+            print('  first: ' + ' '.join(f'{v:04x}' for v in words[:24]), file=file)
+        elif name == 'READSTEP':
+            print(f'READSTEP core {core} from step {a}, {len(words) // 2} steps:', file=file)
+            for j in range(0, len(words), 2):
+                hw0, hw1, hw2 = words[j] >> 16, words[j] & 0xFFFF, words[j + 1] & 0xFFFF
+                print(f'  {a + j // 2:4d}: {hw0:04x} {hw1:04x} {hw2:04x}', file=file)
+        elif name == 'CAPTURE':
+            print(f'CAPTURE {len(words) // 128} blocks (channel: first 8 of 32 samples):', file=file)
+            for b in range(len(words) // 128):
+                block = words[128 * b:128 * (b + 1)]
+                flat = [s for v in block for s in (s16(v >> 16), s16(v & 0xFFFF))]
+                for ch in range(8):
+                    chan = flat[32 * ch:32 * (ch + 1)]
+                    if any(chan) or b == 0:
+                        print(f'  block {b} ch {ch}: ' + ' '.join(f'{s:6d}' for s in chan[:8]), file=file)
+        else:
+            print(f'{name} core {core} {a:#x}: {len(words)} words', file=file)
+
+
+def session1():
+    """The first session (A in the plan, and a pilot of B): what the WSP shows of itself, then what a cleared
+    program and single test steps of our own do to core 1's data memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 1 (docs/plans/wsp-probe-milestone.md). Made by scripts/wsp-probe.py session1.',
+             '# Outputs unplugged. Core 1 is written to; its program and working RAM are put back at the end.', '']
+    add = lines.append
+    add('MARK 1   # +0x34 (perhaps the moving base), +0x04 and +0x1E: do they change from read to read?')
+    for core in (0, 1):
+        for off, n in ((0x34, 2000), (0x04, 200), (0x1E, 200)):
+            add(f'READREG {core} {off:#04x} 2 {n}')
+    add('WAIT 100')
+    for core in (0, 1):
+        add(f'READREG {core} 0x34 2 2000')
+    add('')
+    add('MARK 2   # both programs read back (1.07\'s: keep these results local): how many steps the memory has')
+    add('READSTEP 0 0 1536')
+    add('READSTEP 1 0 1536')
+    add('')
+    add('MARK 3   # data memory and working RAM, twice, 100 ms apart')
+    for _ in range(2):
+        for core in (0, 1):
+            add(f'READMEM {core} 0 1024')
+            add(f'READMEM {core} 0x3000 192')
+        add('WAIT 100')
+    add('')
+    add('MARK 4   # how wide a data word is: write, read back at once')
+    for ix, v in ((0x3F8, 0xFFFFFFFF), (0x3F9, 0x12345678), (0x3FA, 0x00800000), (0x3FB, 0x80000000),
+                  (0x3FC, 0x000000FF), (0x3FD, 0x7FFFFF00)):
+        add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add(f'READMEM 1 {ix:#05x} 1')
+    add('')
+    add('MARK 5   # which words of core 1\'s data memory its running program writes, in a few us and in 100 ms')
+    add(f'FILL 1 0 1024 {marker:#010x}')
+    add(f'READDIFF 1 0 1024 {marker:#010x}')
+    add('WAIT 100')
+    add(f'READDIFF 1 0 1024 {marker:#010x}')
+    add('CAPTURE 4')
+    add('')
+    add('MARK 6   # the program cleared as 1.07 clears it: does anything still write data memory?')
+    add('CLEAR 1 0 1536')
+    add('SPIN 100000')
+    add(f'FILL 1 0 1024 {marker:#010x}')
+    add('WAIT 100')
+    add(f'READDIFF 1 0 1024 {marker:#010x}')
+    add('READREG 1 0x34 2 2000')
+    add('CAPTURE 4')
+    add('')
+    # A pilot of single steps: our own steps, one at a time as step 0 of an otherwise cleared program. Each format
+    # (hw0 bits 15-14), with the operand's bits 12-10 at 0, 2 and 4 (the two most used values, and none), reading
+    # the word at 0x100 that holds 0x00400000; the coefficient 0x4000 (0.5), scale x1.
+    mark = 7
+    for fmt in range(4):
+        for f in (0, 2, 4):
+            hw0, hw1, hw2 = fmt << 14, f << 10 | 0x100, 0x4000
+            if fmt == 1:                                      # a second operand, laid out like hw1: 0x101
+                hw2 = f << 10 | 0x101
+            add(f'MARK {mark}   # step 0 = {hw0:04x} {hw1:04x} {hw2:04x}')
+            add('CLEAR 1 0 4')
+            add(f'FILL 1 0 1024 {marker:#010x}')
+            add('MEM 1 0x100 0x00400000')
+            add('MEM 1 0x101 0x00200000')
+            add(f'STEP 1 0 {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+            add('WAIT 100')
+            add(f'READDIFF 1 0 1024 {marker:#010x}')
+            add('READSTEP 1 0 1')
+            mark += 1
+    add('')
+    add(f'MARK {mark}   # put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session2():
+    """The second session, designed from the first (docs/hardware/wsp.md, "On the chip: probe session 1"): the line
+    input as the WSP sends it, the word width again, what the storing step stores, the other values of bits 12-10,
+    and the ring the storing step writes: its speed, its direction and its halves."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 2 (docs/plans/wsp-probe-session-2.md). Made by scripts/wsp-probe.py session2.',
+             '# Outputs unplugged; music into LINE IN, EXT SOURCE on. Core 1 is written to, and put back at the end.',
+             '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def test(comment, steps, readdiff=0x380, wait=True, between=(), after=()):
+        """Steps of our own at 0, 1, ... of the cleared program, on a marked data memory with known values to read
+        at 0x100/0x101 (in the ring session 1 found) and 0x2F0/0x2F1 (outside it)."""
+        new_mark(comment)
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        add(f'FILL 1 0 0x380 {marker:#010x}')
+        for ix, v in ((0x100, 0x00400000), (0x101, 0x00200000), (0x2F0, 0x00400000), (0x2F1, 0x00200000)):
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        lines.extend(between)
+        if wait:
+            add('WAIT 100')
+        add(f'READDIFF 1 0 {readdiff:#05x} {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+        lines.extend(after)
+
+    store = (0x0000, 0x0900, 0x4000)          # session 1's storing step: format 00, bits 12-10 = 2, address 0x100
+
+    new_mark("the line input, with 1.07's programs running: what the WSP sends, and where the input lands")
+    add('CAPTURE 8')
+    add('READMEM 0 0 1024')
+    add('READMEM 1 0 1024')
+    add('CAPTURE 8')
+
+    new_mark("the effects core's program cleared: does the line input still come back, and through 0x200-0x243?")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    add('CAPTURE 8')
+    add('READMEM 1 0x200 0x44')
+
+    new_mark('how wide a data word is, in the area nothing else writes once core 1 is cleared; then 0x380-0x3BF')
+    for ix, v in ((0x370, 0xFFFFFFFF), (0x371, 0x12345678), (0x372, 0x80000000), (0x373, 0x000000FF),
+                  (0x374, 0x7FFFFF00), (0x375, 0xA5C3E1F0), (0x380, 0x12345678), (0x381, 0xABCD0000)):
+        add(f'MEM 1 {ix:#05x} {v:#010x}')
+    add('READMEM 1 0x370 6')
+    add('READMEM 1 0x380 2')
+    add('# the 16-bit data port on data memory: two halfwords after setting the index, then read back both ways')
+    for ix in (0x376, 0x382):
+        add(f'REG 1 0x0c 2 {ix:#05x}')
+        add('REG 1 0x0a 2 0xbeef')
+        add('REG 1 0x0a 2 0x1234')
+        add(f'READMEM 1 {ix:#05x} 2')
+        add(f'REG 1 0x0c 2 {ix:#05x}')
+        add('READREG 1 0x0a 2 4')
+    add('# the 32-bit port: does it step the index on its own?')
+    add('REG 1 0x0c 2 0x370')
+    add('READREG 1 0x08 4 3')
+
+    # What the storing step stores: one change at a time from session 1's step (it stored 0x00005400 everywhere).
+    for comment, step in (
+            ('store, coefficient 0', (0x0000, 0x0900, 0x0000)),
+            ('store, coefficient 0x2000', (0x0000, 0x0900, 0x2000)),
+            ('store, coefficient 0x7FFF', (0x0000, 0x0900, 0x7FFF)),
+            ('store, coefficient 0xC000', (0x0000, 0x0900, 0xC000)),
+            ('store, scale 1 (bits 14-13)', (0x0000, 0x2900, 0x4000)),
+            ('store, scale 3', (0x0000, 0x6900, 0x4000)),
+            ('store, bit 15 of the second halfword', (0x0000, 0x8900, 0x4000)),
+            ('store, first halfword bit 0', (0x0001, 0x0900, 0x4000)),
+            ('store, first halfword bits 3-2', (0x000C, 0x0900, 0x4000)),
+            ('store, address 0x080', (0x0000, 0x0880, 0x4000))):
+        test(comment, [step])
+    for comment, read in (('a read first: bits 12-10 = 4 and bit 15, from 0x2F0 (0x00400000)', 0x92F0),
+                          ('a read first: bits 12-10 = 0 and bit 15, from 0x2F0', 0x82F0),
+                          ('a read first: bits 12-10 = 4 without bit 15, from 0x2F0', 0x12F0)):
+        test(comment + '; then the store', [(0x0000, read, 0x4000), store])
+
+    # Bits 12-10 at the values session 1 didn't try.
+    for f in (1, 3, 5, 6, 7):
+        test(f'format 00, bits 12-10 = {f}, address 0x100', [(0x0000, f << 10 | 0x100, 0x4000)])
+    for f in (1, 3, 5, 6, 7):
+        test(f'format 01, bits 12-10 = {f}, addresses 0x100 and 0x101', [(0x4000, f << 10 | 0x100, f << 10 | 0x101)])
+
+    # The ring: the store runs for a while, then step 0 is cleared, which stops it. The words written are those
+    # the ring passed; how many grows with the time it ran (busy loops, against the CPU's clock), and where they
+    # are says which way it goes from 0x100.
+    for loops in (0, 3000, 30000, 300000):
+        test(f'the ring: store, {loops} busy loops, then stop', [store], readdiff=0x200, wait=False,
+             between=[f'SPIN {loops}', 'CLEAR 1 0 1'])
+    test('the ring above 0x200: the store at address 0x300', [(0x0000, 0x0B00, 0x4000)], readdiff=0x380,
+         after=['CAPTURE 16'])
+    test('the ring at 0x3C0 (reads as 0): does what is stored there come out? 16 blocks, one turn of the ring',
+         [(0x0000, 0x0BC0, 0x4000)], readdiff=0x380, after=['CAPTURE 16'])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session3():
+    """The third session, designed from the second (docs/hardware/wsp.md, "On the chip: probe session 2"): what
+    the stores with bits 12-10 = 1 and 3 write, which way the ring turns, the word width and the 16-bit port below
+    0x200, and how CPU accesses above 0x1FF fail. All on core 1 with its program cleared."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 3 (docs/plans/wsp-probe-session-3.md). Made by scripts/wsp-probe.py session3.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def test(comment, steps, values, between=('WAIT 100',)):
+        """Steps of our own at 0, 1, ... of the cleared program, on 0x000-0x1FF (where CPU writes hold) marked,
+        with `values` written over the marker; then what differs from the marker there."""
+        new_mark(comment)
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        for ix, v in values:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        lines.extend(between)
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    new_mark("core 1's program cleared: nothing of ours runs until the stores below")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    new_mark('the word width and the ports, below 0x200')
+    for ix, v in ((0x1F0, 0xFFFFFFFF), (0x1F1, 0x12345678), (0x1F2, 0x80000000), (0x1F3, 0x000000FF),
+                  (0x1F4, 0x7FFFFF00), (0x1F5, 0xA5C3E1F0)):
+        add(f'MEM 1 {ix:#05x} {v:#010x}')
+    add('READMEM 1 0x1f0 6')
+    add('# the 32-bit port read three times after one index: does it step?')
+    add('REG 1 0x0c 2 0x1f0')
+    add('READREG 1 0x08 4 3')
+    add('# two halfwords at +0x0A after one index: one word or two, and what goes in the high half?')
+    add('REG 1 0x0c 2 0x1f8')
+    add('REG 1 0x0a 2 0xbeef')
+    add('REG 1 0x0a 2 0x1234')
+    add('READMEM 1 0x1f8 2')
+    add('# +0x08 as a halfword, then +0x0A: the high half from +0x08?')
+    add('REG 1 0x0c 2 0x1fa')
+    add('REG 1 0x08 2 0xaaaa')
+    add('REG 1 0x0a 2 0xbbbb')
+    add('READMEM 1 0x1fa 1')
+    add('# +0x08 alone as a halfword: does it write?')
+    add('MEM 1 0x1fb 0x55555555')
+    add('REG 1 0x0c 2 0x1fb')
+    add('REG 1 0x08 2 0xcccc')
+    add('READMEM 1 0x1fb 1')
+    add('# reading halfwords: +0x08 then +0x0A, +0x0A alone')
+    add('MEM 1 0x1fc 0x11223344')
+    add('REG 1 0x0c 2 0x1fc')
+    add('READREG 1 0x08 2 1')
+    add('READREG 1 0x0a 2 1')
+    add('REG 1 0x0c 2 0x1fc')
+    add('READREG 1 0x0a 2 2')
+
+    # How CPU accesses fail: 50 writes each read back at once, at 0x0F0 (they hold), 0x2F0 (they don't always) and
+    # 0x3A0 (the 16-bit area); at 0x2F0 also again after a pause, for writes that land late.
+    for ix, label, again in ((0x0F0, 'below 0x200', False), (0x2F0, 'above 0x1FF', True),
+                             (0x3A0, 'in the 16-bit area', False)):
+        new_mark(f'50 writes at {ix:#05x} ({label}), each read back at once' + (', then after a pause' if again else ''))
+        for i in range(1, 51):
+            add(f'MEM 1 {ix:#05x} {i << 24 | i << 16 | i << 8 | i:#010x}')
+            add(f'READMEM 1 {ix:#05x} 1')
+            if again:
+                add('SPIN 10000')
+                add(f'READMEM 1 {ix:#05x} 1')
+    new_mark('one word above 0x1FF written three times, then read 50 times')
+    for _ in range(3):
+        add('MEM 1 0x2f8 0x13572468')
+    for _ in range(50):
+        add('READMEM 1 0x2f8 1')
+
+    # What the stores with bits 12-10 = 1 and 3 write, from session 2: 0x00200000 and 0x11E3C000. One change at a
+    # time from distinct words at 0x100 and 0x101.
+    base = [(0x100, 0x00400000), (0x101, 0x00300000)]
+    for f in (1, 3):
+        st = f << 10
+        for comment, step, values in (
+                ('0x100 = 0x00400000, 0x101 = 0x00300000', (0x0000, st | 0x100, 0x4000), base),
+                ('0x100 = 0x00100000 instead', (0x0000, st | 0x100, 0x4000), [(0x100, 0x00100000), (0x101, 0x00300000)]),
+                ('coefficient 0x2000 instead of 0x4000', (0x0000, st | 0x100, 0x2000), base),
+                ('address 0x080, with 0x080 = 0x00600000 and 0x081 = 0x00500000',
+                 (0x0000, st | 0x080, 0x4000), base + [(0x080, 0x00600000), (0x081, 0x00500000)]),
+                ('format 10', (0x8000, st | 0x100, 0x4000), base),
+                ('format 11', (0xC000, st | 0x100, 0x4000), base)):
+            test(f'store, bits 12-10 = {f}: {comment}', [step], values)
+        test(f'store, bits 12-10 = {f}, after a read of 0x1F0 (0x00700000) with bit 15 and coefficient 0x4000',
+             [(0x0000, 0x81F0, 0x4000), (0x0000, st | 0x100, 0x4000)], base + [(0x1F0, 0x00700000)])
+    test('store, bits 12-10 = 1, as in the first run: the same value again?', [(0x0000, 0x0500, 0x4000)], base)
+
+    # Which way the ring turns: one store, then the other, then stop. The runs of their two values, in order.
+    for loops in (30000, 30000, 100000):
+        test(f'the ring: bits 12-10 = 1 for {loops} loops, then 3 for {loops}, then stop',
+             [(0x0000, 0x0500, 0x4000)], base,
+             between=[f'SPIN {loops}', 'STEP 1 0 0x0000 0x0d00 0x4000', f'SPIN {loops}', 'CLEAR 1 0 1'])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session4():
+    """The fourth session, designed from the third (docs/hardware/wsp.md, "On the chip: probe session 3"): what sets
+    the value a store writes (a read step of each kind before it, from words set in both banks), which way the ring
+    turns (read while it grows), how often the two banks of 0x200-0x37F swap, and which bank the DSP sees."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 4 (docs/plans/wsp-probe-session-4.md). Made by scripts/wsp-probe.py session4.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    store = (0x0000, 0x0500, 0x4000)            # bits 12-10 = 1, format 00, address 0x100 (in the ring)
+
+    def test(comment, steps, between=('WAIT 100',), readdiff=True):
+        new_mark(comment)
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        lines.extend(between)
+        if readdiff:
+            add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    # Words the read steps take, above 0x1FF so the ring doesn't write them and their address doesn't move. The
+    # area is two banks that swap: written twelve times, a pause between, each lands in both.
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x20000000), (0x2F2, 0x10000000), (0x2F3, 0xC0000000),
+               (0x300, 0x77777777))
+    new_mark('known words in both banks at 0x2F0-0x2F3 and 0x300, one in one bank at 0x2F8, then read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    add('MEM 1 0x2f8 0x13572468')
+    for _ in range(12):
+        add('READMEM 1 0x2f0 4')
+        add('READMEM 1 0x2f8 1')
+        add('READMEM 1 0x300 1')
+
+    # What sets the stored value: a read step of each kind as step 0, the store as step 1.
+    def rd(f=0, bit15=True, addr=0x2F0, coef=0x4000, scale=0, fmt=0):
+        return (fmt << 14, (0x8000 if bit15 else 0) | scale << 13 | f << 10 | addr, coef)
+    test('the store alone, for the value it writes now', [store])
+    for comment, read in (
+            ('read 0x2F0 (0x40000000), bits 12-10 = 0, bit 15, coefficient 0x4000', rd()),
+            ('the same with bits 12-10 = 4', rd(f=4)),
+            ('bits 12-10 = 5', rd(f=5)),
+            ('bits 12-10 = 6', rd(f=6)),
+            ('bits 12-10 = 7', rd(f=7)),
+            ('bits 12-10 = 0 without bit 15', rd(bit15=False)),
+            ('coefficient 0x2000', rd(coef=0x2000)),
+            ('coefficient 0x7FFF', rd(coef=0x7FFF)),
+            ('from 0x2F1 (0x20000000)', rd(addr=0x2F1)),
+            ('from 0x2F3 (0xC0000000)', rd(addr=0x2F3)),
+            ('scale 1', rd(scale=1)),
+            ('scale 3', rd(scale=3)),
+            ('format 11', rd(fmt=3)),
+            ('format 10, without bit 15, coefficient 0x7FFF', rd(fmt=2, bit15=False, coef=0x7FFF))):
+        test(f'{comment}; then the store', [read, store])
+    test('two reads, 0x2F0 then 0x2F1, then the store: do they add up?', [rd(), rd(addr=0x2F1), store])
+    test('read 0x2F0, then the store with bits 12-10 = 2', [rd(), (0x0000, 0x0900, 0x4000)])
+    test('read 0x2F0, then the store with bits 12-10 = 3', [rd(), (0x0000, 0x0D00, 0x4000)])
+    test('read 0x2F8, written in one bank only: does the value stored alternate?', [rd(addr=0x2F8), store])
+    test('the store alone again', [store])
+
+    # Which way the ring turns: read it twice while the store runs; the end of the run that grew.
+    for loops in (30000, 30000, 100000):
+        test(f'the ring, read while it grows: {loops} loops, read, {loops} more, read', [store], readdiff=False,
+             between=[f'SPIN {loops}', f'READDIFF 1 0 0x200 {marker:#010x}', f'SPIN {loops}',
+                      f'READDIFF 1 0 0x200 {marker:#010x}', 'CLEAR 1 0 1'])
+
+    # How often the banks swap: 0x2F8 holds its word in one bank; read it 100 times while the store runs, then
+    # count the words the ring wrote meanwhile (one a sample).
+    for _ in range(2):
+        test('100 reads of 0x2F8 while the ring runs: swaps against ring words', [store],
+             between=['READMEM 1 0x2f8 1'] * 100 + ['CLEAR 1 0 1'])
+
+    # Which bank the DSP writes: the store at the fixed address 0x300 (0x77777777 in both banks), read 20 times.
+    new_mark('the store at 0x300 (a fixed address): read 20 times, one bank or both?')
+    add('CLEAR 1 0 4')
+    add('STEP 1 0 0x0000 0x0700 0x4000')
+    add('WAIT 100')
+    for _ in range(20):
+        add('READMEM 1 0x300 1')
+    add('CLEAR 1 0 1')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session5():
+    """The fifth session, designed from the fourth (docs/hardware/wsp.md, "On the chip: probe session 4"): which read
+    kinds load the held value and what bit 15 does, what formats 01, 10 and 11 compute, what the stores with bits
+    12-10 = 2 and 3 write, and the bank swaps timed in ring words."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 5 (docs/plans/wsp-probe-session-5.md). Made by scripts/wsp-probe.py session5.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def test(comment, steps):
+        new_mark(comment)
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    def rd(f=4, bit15=True, addr=0x2F0, coef=0x4000, scale=0, fmt=0):
+        return (fmt << 14, (0x8000 if bit15 else 0) | scale << 13 | f << 10 | addr, coef)
+
+    def store(f=1):
+        return (0x0000, f << 10 | 0x100, 0x4000)
+
+    reset = rd(addr=0x2F2)          # loads 0x10000000; its product, x 0.5, is 0x08000000
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    # Words the reads take, above 0x1FF (fixed addresses, not in the ring), written twelve times so each lands in
+    # both banks; 0x2F8 then once more with another word, which lands in one bank only.
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x20000000), (0x2F2, 0x10000000), (0x2F3, 0xC0000000),
+               (0x2F4, 0x08000000), (0x2F8, 0x7F000000))
+    new_mark('known words in both banks at 0x2F0-0x2F4 and 0x2F8; then 0x2F8 once more, in one bank; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    add('MEM 1 0x2f8 0x13572468')
+    for _ in range(12):
+        add('READMEM 1 0x2f0 5')
+        add('READMEM 1 0x2f8 1')
+
+    test('the store alone, for the value left over', [store()])
+    test('the reset alone, then the store: 0x10000000 x 0.5', [reset, store()])
+
+    # Which kinds load, and what bit 15 does: the reset, then a read of 0x2F0 (0x40000000), then the store. A kind
+    # that loads gives 0x40000000 times something; one that doesn't, the reset's 0x10000000.
+    for f in (0, 4, 5, 6, 7):
+        for bit15 in (True, False):
+            test(f'the reset, then a read of 0x2F0 with bits 12-10 = {f}, bit 15 {"set" if bit15 else "clear"}; '
+                 'the store', [reset, rd(f=f, bit15=bit15), store()])
+
+    # Format 01: a second operand in the third halfword (bits 12-10 and an address), no coefficient.
+    for comment, hw1, hw2 in (
+            ('0x2F0 and 0x2F1, both bits 12-10 = 4, bit 15', 0x8000 | 4 << 10 | 0x2F0, 4 << 10 | 0x2F1),
+            ('the same, bit 15 clear', 4 << 10 | 0x2F0, 4 << 10 | 0x2F1),
+            ('0x2F0 with 4, 0x2F1 with 0, bit 15', 0x8000 | 4 << 10 | 0x2F0, 0x2F1),
+            ('0x2F0 with 0, 0x2F1 with 4, bit 15', 0x8000 | 0x2F0, 4 << 10 | 0x2F1),
+            ('0x2F2 and 0x2F3 (0x10000000 and 0xC0000000), both 4, bit 15', 0x8000 | 4 << 10 | 0x2F2,
+             4 << 10 | 0x2F3)):
+        test(f'the reset, then format 01: {comment}; the store', [reset, (0x4000, hw1, hw2), store()])
+    test('the reset, then format 11, bits 12-10 = 4, bit 15, 0x2F0, coefficient 0x4000; the store',
+         [reset, rd(fmt=3), store()])
+    test('the reset, then format 11 with coefficient 0x2000; the store', [reset, rd(fmt=3, coef=0x2000), store()])
+    test('the reset, then format 10, bits 12-10 = 4, 0x2F0, third halfword 0x7FFF; the store',
+         [reset, rd(fmt=2, bit15=False, coef=0x7FFF), store()])
+    test('the reset, then format 10 with third halfword 0; the store', [reset, rd(fmt=2, bit15=False, coef=0), store()])
+
+    # The other two stores: after one product, and after two (0x10000000 x 0.5, then 0x40000000 x 0.5).
+    for f in (2, 3):
+        test(f'the reset, then the store with bits 12-10 = {f}', [reset, store(f)])
+        test(f'the reset, a read of 0x2F0, then the store with bits 12-10 = {f}: the previous product?',
+             [reset, rd(), store(f)])
+
+    # The banks, timed in ring words: a loading read of 0x2F8 (one bank 0x13572468, the other 0x7F000000), then the
+    # store. Each ring word holds what was read that sample.
+    for _ in range(2):
+        test('a read of 0x2F8 (a different word in each bank), then the store: the words alternate with the banks',
+             [rd(addr=0x2F8), store()])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session6():
+    """The sixth session, designed from the fifth (docs/hardware/wsp.md, "On the chip: probe session 5"): what the
+    first halfword's bits 13-0 do to a product, what format 01 computes with bit 15 clear, what sets the registers
+    the stores with bits 12-10 = 2 and 3 write, and how the CPU's side of the two banks follows the chip's."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 6 (docs/plans/wsp-probe-session-6.md). Made by scripts/wsp-probe.py session6.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def test(comment, steps, between=('WAIT 100',)):
+        new_mark(comment)
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        lines.extend(between)
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    def load(addr, coef=0x4000, hw0=0x0000):
+        """A load (bits 12-10 = 4) with bit 15 clear: it multiplies the word it loads, at once."""
+        return (hw0, 4 << 10 | addr, coef)
+
+    def store(f=1):
+        return (0x0000, f << 10 | 0x100, 0x4000)
+
+    reset = load(0x2F5)             # 0x60000000 x 0.5: the product 0x30000000
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0x20000000), (0x2F4, 0xC0000000),
+               (0x2F5, 0x60000000), (0x2F8, 0x7F000000))
+    new_mark('known words in both banks at 0x2F0-0x2F5 and 0x2F8; then 0x2F8 once more, in one bank; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    add('MEM 1 0x2f8 0x13572468')
+    for _ in range(12):
+        add('READMEM 1 0x2f0 6')
+        add('READMEM 1 0x2f8 1')
+
+    # The first halfword's bits 13-0, one at a time, on a load after the reset: 0x40000000 x 0.5 = 0x20000000 with
+    # none, after the reset's product 0x30000000 (a sum would give 0x50000000, a difference 0x10000000 or the
+    # reverse).
+    test('the reset, then the store: 0x60000000 x 0.5', [reset, store()])
+    test('the reset, then a load of 0x2F0 (0x40000000 x 0.5), first halfword 0; the store',
+         [reset, load(0x2F0), store()])
+    for bit in range(14):
+        test(f'the reset, then the load with first-halfword bit {bit} set; the store',
+             [reset, load(0x2F0, hw0=1 << bit), store()])
+
+    # Format 01 with bit 15 clear: 0x2F0 = 0x40000000 and 0x2F1 = 0x10000000. The second word as it is gives
+    # 0x10000000, the first x 0.5 0x20000000, the first as it is 0x40000000, the sum 0x50000000, the product of the
+    # two 0x08000000, and nothing new the reset's 0x30000000.
+    for comment, hw1, hw2 in (
+            ('0x2F0 and 0x2F1, both kind 4', 4 << 10 | 0x2F0, 4 << 10 | 0x2F1),
+            ('swapped: 0x2F1 and 0x2F0', 4 << 10 | 0x2F1, 4 << 10 | 0x2F0),
+            ('0x2F0 kind 4, 0x2F1 kind 0', 4 << 10 | 0x2F0, 0x2F1),
+            ('0x2F0 kind 0, 0x2F1 kind 4', 0x2F0, 4 << 10 | 0x2F1),
+            ('both kind 0', 0x2F0, 0x2F1),
+            ('0x2F3 and 0x2F4 (0x20000000 and 0xC0000000), both kind 4', 4 << 10 | 0x2F3, 4 << 10 | 0x2F4),
+            ('0x2F0 and 0x2F1, both kind 4, scale 1', 1 << 13 | 4 << 10 | 0x2F0, 4 << 10 | 0x2F1)):
+        test(f'the reset, then format 01 with bit 15 clear: {comment}; the store',
+             [reset, (0x4000, hw1, hw2), store()])
+
+    # What sets the registers the stores with bits 12-10 = 2 and 3 write: format 01 and format 10 before them.
+    for comment, step in (
+            ('format 01, 0x2F0 and 0x2F1, both kind 4, bit 15 clear', (0x4000, 4 << 10 | 0x2F0, 4 << 10 | 0x2F1)),
+            ('format 01, the same with bit 15 set', (0x4000, 0x8000 | 4 << 10 | 0x2F0, 4 << 10 | 0x2F1)),
+            ('format 10, kind 4, 0x2F0, third halfword 0x7FFF', (0x8000, 4 << 10 | 0x2F0, 0x7FFF))):
+        for f in (2, 3):
+            test(f'the reset, then {comment}; the store with bits 12-10 = {f}', [reset, step, store(f)])
+
+    # The CPU's side of the banks: 0x2F8 holds 0x13572468 in one bank and 0x7F000000 in the other. 200 reads with
+    # the chip idle; then 200 while a step loads 0x2F8 each sample and the store puts it in the ring, which shows
+    # the chip's side of the same moments.
+    new_mark("200 reads of 0x2F8 with core 1's program idle")
+    add('CLEAR 1 0 4')
+    for _ in range(200):
+        add('READMEM 1 0x2f8 1')
+    test('200 reads of 0x2F8 while the chip loads it each sample and stores it in the ring',
+         [load(0x2F8), store()], between=['READMEM 1 0x2f8 1'] * 200 + ['CLEAR 1 0 2'])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session7():
+    """The seventh session, designed from the sixth (docs/hardware/wsp.md, "On the chip: probe session 6"): a step
+    writes its product only with bit 15 set, from the word held before its own load. Each test opens with such a
+    step giving a known product. It asks what the first halfword's bits do, what formats 01, 10 and 11 compute and
+    load, what fills the registers the stores with bits 12-10 = 2 and 3 write, and the CPU's side of the banks
+    against the chip's."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 7 (docs/plans/wsp-probe-session-7.md). Made by scripts/wsp-probe.py session7.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def test(comment, steps, between=('WAIT 100',)):
+        new_mark(comment)
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        lines.extend(between)
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(f=1):
+        return (0x0000, f << 10 | 0x100, 0x4000)
+
+    # The base: loads 0x2F5 (0x60000000) and, bit 15 set, writes the word held from the sample before x 0.5. As the
+    # only load of the program, it holds 0x60000000 and writes 0x30000000.
+    base = step(kind=4, addr=0x2F5)
+    # A step that only multiplies what is held, x 0.5: after a load of 0x2F0 it writes 0x20000000, of 0x2F1
+    # 0x08000000, and with no new load 0x30000000.
+    held = step(kind=0, addr=0x2F0)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F5, 0x60000000), (0x2F8, 0x7F000000))
+    new_mark('known words in both banks at 0x2F0, 0x2F1, 0x2F5 and 0x2F8; then 0x2F8 once more, in one bank')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    add('MEM 1 0x2f8 0x13572468')
+    for _ in range(12):
+        add('READMEM 1 0x2f0 2')
+        add('READMEM 1 0x2f5 1')
+        add('READMEM 1 0x2f8 1')
+
+    test('the base, then the store: 0x60000000 x 0.5 = 0x30000000', [base, store()])
+
+    # The first halfword's bits on a step that reads 0x2F0 (0x40000000) without loading it, coefficient 0x1000
+    # (x 0.125): its product is 0x0C000000. The result tells the operation apart: the product alone 0x0C000000,
+    # added to the base's 0x3C000000, the base less it 0x24000000, it less the base 0xDC000000, negated
+    # 0xF4000000, the base kept 0x30000000, negated 0xD0000000, cleared 0.
+    for bit15 in (True, False):
+        b = 'set' if bit15 else 'clear'
+        test(f'the base, then a step with bit 15 {b}, x 0.125, first halfword 0; the store',
+             [base, step(bit15=bit15, coef=0x1000), store()])
+        for bit in range(14):
+            test(f'the base, then the step with bit 15 {b} and first-halfword bit {bit}; the store',
+                 [base, step(bit15=bit15, coef=0x1000, hw0=1 << bit), store()])
+
+    # Formats with bit 15 set, after the base (0x60000000 held, 0x30000000 written). Each also with the held-value
+    # step after it, which shows what it loaded: 0x2F0 gives 0x20000000, 0x2F1 0x08000000, none 0x30000000.
+    for comment, st in (
+            ('format 11, reading 0x2F0 without loading, x 0.125', step(fmt=3, coef=0x1000)),
+            ('format 11, loading 0x2F0, x 0.125', step(fmt=3, kind=4, coef=0x1000)),
+            ('format 10, loading 0x2F0, third halfword 0x1000', step(fmt=2, kind=4, coef=0x1000)),
+            ('format 01, 0x2F0 and 0x2F1, both kind 4', (0x4000, 0x8000 | 4 << 10 | 0x2F0, 4 << 10 | 0x2F1)),
+            ('format 01, 0x2F0 and 0x2F1, both kind 0', (0x4000, 0x8000 | 0x2F0, 0x2F1))):
+        test(f'the base, then {comment}; the store', [base, st, store()])
+        test(f'the base, then {comment}; the held-value step; the store', [base, st, held, store()])
+    test('the base, then format 01, 0x2F0 and 0x2F1, both kind 4, bit 15 clear; the held-value step; the store',
+         [base, (0x4000, 4 << 10 | 0x2F0, 4 << 10 | 0x2F1), held, store()])
+
+    # The stores with bits 12-10 = 2 and 3, after the base and a step with first-halfword bit 0, 1 or 2 (or none),
+    # bit 15 clear.
+    for f in (2, 3):
+        for hw0 in (0, 1, 2, 4):
+            test(f'the base, then a step with first-halfword {hw0:#x}, bit 15 clear; the store with bits 12-10 = {f}',
+                 [base, step(bit15=False, coef=0x1000, hw0=hw0), store(f)])
+
+    # The banks: a load of 0x2F8 with bit 15 set writes the word held from the sample before x 0.5, so the ring
+    # alternates with the chip's banks (session 5). 200 CPU reads of 0x2F8 at the same time.
+    test('200 reads of 0x2F8 while a bit 15 load of it fills the ring',
+         [step(kind=4, addr=0x2F8), store()], between=['READMEM 1 0x2f8 1'] * 200 + ['CLEAR 1 0 2'])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session8():
+    """The eighth session, designed from the seventh (docs/hardware/wsp.md, "On the chip: probe session 7"): all
+    sixteen values of the first halfword's bits 3-0, what the values of bits 2 and 3 depend on, where a store goes
+    after format 11, and what format 10 reads."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 8 (docs/plans/wsp-probe-session-8.md). Made by scripts/wsp-probe.py session8.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps):
+        add(f'CLEAR 1 0 {max(4, len(steps))}')
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def test(comment, steps):
+        new_mark(comment)
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        put(steps)
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | kind << 10 | addr, coef)
+
+    def store(addr=0x100):
+        return (0x0000, 1 << 10 | addr, 0x4000)
+
+    base = step(kind=4, addr=0x2F5)     # writes 0x60000000 x 0.5 = 0x30000000, and holds 0x60000000
+    held = step()                       # writes what is held x 0.5
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F5, 0x60000000), (0x2F6, 0x08000000))
+    new_mark('known words in both banks at 0x2F0, 0x2F1, 0x2F5 and 0x2F6; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    # Bits 3-0, every value, on a step after the base that reads 0x2F0 without loading, x 0.125: as in session 7,
+    # its product is 0x0C000000, and the base's 0x30000000 stays when nothing writes.
+    for bit15 in (True, False):
+        for v in range(16):
+            test(f'the base, then a step with bit 15 {"set" if bit15 else "clear"} and first-halfword bits 3-0 = '
+                 f'{v}; the store', [base, step(bit15=bit15, coef=0x1000, hw0=v), store()])
+
+    # Bits 2 and 3 (0xFFFFFC80 and 0x0245AD40 in session 7) with one thing changed at a time: the held word
+    # (0x08000000 for 0x60000000), the coefficient (0x4000 for 0x1000), the address (0x2F1 for 0x2F0), or a load.
+    for v in (4, 8):
+        test(f'bits 3-0 = {v}, bit 15 set, after a base holding 0x08000000 instead',
+             [step(kind=4, addr=0x2F6), step(coef=0x1000, hw0=v), store()])
+        test(f'bits 3-0 = {v}, bit 15 set, coefficient 0x4000 instead', [base, step(coef=0x4000, hw0=v), store()])
+        test(f'bits 3-0 = {v}, bit 15 set, address 0x2F1 instead',
+             [base, step(addr=0x2F1, coef=0x1000, hw0=v), store()])
+        test(f'bits 3-0 = {v}, bit 15 set, loading 0x2F0', [base, step(kind=4, coef=0x1000, hw0=v), store()])
+
+    # Format 11, with data memory filled with the marker around the words the steps read (0x2F0-0x2FF), four
+    # times so it lands in both banks, and read back twice: where does the store write?
+    f11 = step(fmt=3, coef=0x1000)
+    for comment, steps in (
+            ('the base, format 11, the store (as session 7: the ring written)', [base, f11, store()]),
+            ('the base, format 11, the held-value step, the store (session 7: nothing in the ring)',
+             [base, f11, held, store()]),
+            ('the base, format 11, the held-value step with bit 15 clear, the store',
+             [base, f11, step(bit15=False), store()]),
+            ('the base, format 11, two held-value steps, the store', [base, f11, held, held, store()]),
+            ('the base, format 11, the store, the held-value step', [base, f11, store(), held]),
+            ('the base, format 11 loading 0x2F0, the store (session 7: 0 in the ring)',
+             [base, step(fmt=3, kind=4, coef=0x1000), store()])):
+        new_mark(f'{comment}; all of data memory but 0x2F0-0x2FF searched')
+        for _ in range(4):
+            add(f'FILL 1 0 0x2f0 {marker:#010x}')
+            add(f'FILL 1 0x300 0x80 {marker:#010x}')
+            add('SPIN 2000')
+        put(steps)
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x2f0 {marker:#010x}')
+        add(f'READDIFF 1 0x300 0x80 {marker:#010x}')
+        add('SPIN 2000')                # the two banks of 0x200-0x37F, again
+        add(f'READDIFF 1 0x200 0xf0 {marker:#010x}')
+        add(f'READDIFF 1 0x300 0x80 {marker:#010x}')
+        add('READMEM 1 0x2f0 16')
+        add(f'READSTEP 1 0 {len(steps)}')
+
+    # Format 10: the ring filled with 32 blocks of 16 words, block b holding (b + 1) << 24, and no store into the
+    # ring. Format 10 loads, the held-value step multiplies what it loaded x 0.5, and the store writes that at
+    # 0x300 (fixed). 0x300 read 30 times, about 7 samples apart: which block, which way, how scaled.
+    new_mark('the ring filled with 32 blocks of 16 words, block b holding (b + 1) << 24; read back')
+    for b in range(32):
+        add(f'FILL 1 {16 * b:#05x} 16 {(b + 1) << 24:#010x}')
+    add('READMEM 1 0 0x200')
+    for comment, st in (('format 10 at 0x2F0, third halfword 0x1000', step(fmt=2, kind=4, coef=0x1000)),
+                        ('format 10 at 0x000, third halfword 0x1000', step(fmt=2, kind=4, addr=0x000, coef=0x1000)),
+                        ('format 10 at 0x2F0, third halfword 0x4000', step(fmt=2, kind=4, coef=0x4000))):
+        new_mark(f'{comment}, the held-value step, the store at 0x300; 0x300 read 30 times')
+        put([st, held, store(0x300)])
+        add('WAIT 10')
+        for _ in range(30):
+            add('READMEM 1 0x300 1')
+            add('SPIN 7000')
+        add('READSTEP 1 0 3')
+    new_mark('the ring read back after the format 10 tests')
+    add('CLEAR 1 0 4')
+    add('READMEM 1 0 0x200')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session9():
+    """The ninth session, designed from the eighth (docs/hardware/wsp.md, "On the chip: probe session 8"): where
+    format 11 jumps and on what condition, what format 10 writes into the ring and where, and how the values of
+    first-halfword bits 3-0 = 4 and 12 scale. Every test clears the program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 9 (docs/plans/wsp-probe-session-9.md). Made by scripts/wsp-probe.py session9.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100):
+        return (0x0000, 1 << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        """The marker at fixed addresses (above 0x1FF), three times so it lands in both banks."""
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    nop = (0x0000, 0x0000, 0x0000)
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0xC0000000), (0x2F5, 0x60000000),
+               (0x2F6, 0x08000000), (0x2F7, 0x00000000))
+    new_mark('known words in both banks at 0x2F0-0x2F7; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 8')
+
+    # Format 11's target: the base, format 11 (bit 15 set, x 0.5: it writes 0x30000000 too) with its address field
+    # set to T, an empty step (its delay slot, as session 8 suggests), then stores at 0x300, 0x310, 0x320 and
+    # 0x330 (steps 3 to 6). Which of the four are written shows where the pass went on.
+    for comment, f11 in (('no format 11: an empty step instead', nop),) + tuple(
+            (f'format 11 with address field {t:#x}', step(fmt=3, addr=t)) for t in (3, 4, 5, 6, 7, 0x2F0, 0)):
+        new_mark(f'the base, {comment}, an empty step, stores at 0x300, 0x310, 0x320, 0x330 (steps 3-6)')
+        add('CLEAR 1 0 8')
+        fixed_marker(0x300, 0x40)
+        put([base, f11, nop] + [store(0x300 + 0x10 * n) for n in range(4)])
+        add('WAIT 10')
+        add('READMEM 1 0x300 0x40')
+        add('SPIN 2000')
+        add('READMEM 1 0x300 0x40')
+        add('READSTEP 1 0 7')
+
+    # Format 11's condition: bits 12-10 = 0 to 7, after a step that leaves a positive, zero or negative result
+    # (a load of 0x2F5, 0x2F7 or 0x2F3, x 0.5); format 11 (x 0.5 of the same word) jumps to step 4. 0x300 (step 3)
+    # written means no jump; 0x310 (step 4) is written either way.
+    for sign, addr in (('positive', 0x2F5), ('zero', 0x2F7), ('negative', 0x2F3)):
+        for k in range(8):
+            new_mark(f'a {sign} result, format 11 with bits 12-10 = {k} to step 4; stores at 0x300 and 0x310')
+            add('CLEAR 1 0 8')
+            fixed_marker(0x300, 0x11)
+            put([step(kind=4, addr=addr), (0xC000, 0x8000 | k << 10 | 4, 0x4000), nop, store(0x300), store(0x310)])
+            add('WAIT 10')
+            add('READMEM 1 0x300 0x11')
+            add('SPIN 2000')
+            add('READMEM 1 0x300 0x11')
+
+    # What format 10 writes: the ring filled with 32 blocks of 16 words, block b holding (b + 1) << 24, then format
+    # 10 run alone (or after the base), and the ring read twice while it runs, about 85 samples apart.
+    for comment, steps in (
+            ('format 10 alone: loading, at 0x000, bit 15 clear, third halfword 0', [step(fmt=2, kind=4, bit15=False,
+                                                                                    addr=0x000, coef=0)]),
+            ('format 10 alone, bit 15 set, third halfword 0x4000', [step(fmt=2, kind=4, addr=0x000)]),
+            ('the base, then format 10 as the first', [base, step(fmt=2, kind=4, bit15=False, addr=0x000, coef=0)]),
+            ('format 10 alone at 0x080', [step(fmt=2, kind=4, bit15=False, addr=0x080, coef=0)]),
+            ('format 10 alone, not loading (bits 12-10 = 0)', [step(fmt=2, bit15=False, addr=0x000, coef=0)])):
+        new_mark(f'{comment}; the ring of 32 blocks read twice while it runs')
+        add('CLEAR 1 0 4')
+        for b in range(32):
+            add(f'FILL 1 {16 * b:#05x} 16 {(b + 1) << 24:#010x}')
+        put(steps)
+        add('SPIN 100000')
+        add('READMEM 1 0 0x200')
+        add('SPIN 100000')
+        add('READMEM 1 0 0x200')
+        add('CLEAR 1 0 4')
+
+    # Bits 3-0 = 4 (session 8: the coefficient x -7168) and 12 (the product x 0.5), after the base, on a step
+    # reading 0x2F0 without loading, with other coefficients and scales; the store into the ring.
+    for v, comment, st in (
+            (4, 'coefficient 0x1000, as session 8 (-896)', step(coef=0x1000, hw0=4)),
+            (4, 'coefficient 0x2000', step(coef=0x2000, hw0=4)),
+            (4, 'coefficient 0x7FFF', step(coef=0x7FFF, hw0=4)),
+            (4, 'coefficient 0x8000', step(coef=0x8000, hw0=4)),
+            (4, 'coefficient 0x1000, scale 1', step(coef=0x1000, hw0=4, scale=1)),
+            (4, 'coefficient 0x1000, scale 3', step(coef=0x1000, hw0=4, scale=3)),
+            (12, 'coefficient 0x2000', step(coef=0x2000, hw0=12)),
+            (12, 'coefficient 0x8000', step(coef=0x8000, hw0=12)),
+            (12, 'coefficient 0x1000, scale 1', step(coef=0x1000, hw0=12, scale=1))):
+        new_mark(f'the base, then bits 3-0 = {v}, bit 15 set, {comment}; the store')
+        add('CLEAR 1 0 4')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        put([base, st, store()])
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+    new_mark('bits 3-0 = 12 after a base holding 0x08000000, coefficient 0x1000; the store')
+    add('CLEAR 1 0 4')
+    add(f'FILL 1 0 0x200 {marker:#010x}')
+    put([step(kind=4, addr=0x2F6), step(coef=0x1000, hw0=12), store()])
+    add('WAIT 100')
+    add(f'READDIFF 1 0 0x200 {marker:#010x}')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session10():
+    """The tenth session, designed from the ninth (docs/hardware/wsp.md, "On the chip: probe session 9"): what in
+    the word at format 11's address makes it skip, how far the skip goes, what zeroed session 8's ring around
+    format 10 at 0x2F0, and what sets the value K that first-halfword bits 3-0 = 4 multiply the coefficient by.
+    Every test clears the program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 10 (docs/plans/wsp-probe-session-10.md). Made by scripts/wsp-probe.py session10.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100):
+        return (0x0000, 1 << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    def numbered_ring():
+        for b in range(32):
+            add(f'FILL 1 {16 * b:#05x} 16 {(b + 1) << 24:#010x}')
+
+    nop = (0x0000, 0x0000, 0x0000)
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+    kstep = step(coef=0x1000, hw0=4)    # the coefficient 0x1000 x K
+
+    def k_test(comment, before=(), program=None):
+        """The base, the K step and the store into the ring, after `before` (records run first, the program
+        cleared after them)."""
+        new_mark(comment)
+        add('CLEAR 1 0 8')
+        lines.extend(before)
+        add('CLEAR 1 0 8')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        put(program or [base, kstep, store()])
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+
+    def run_first(steps, ring=False):
+        out = []
+        if ring:
+            out += [f'FILL 1 {16 * b:#05x} 16 {(b + 1) << 24:#010x}' for b in range(32)]
+        out += [f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}' for n, (hw0, hw1, hw2) in enumerate(steps)]
+        return out + ['WAIT 10']
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0xC0000000), (0x2F5, 0x60000000),
+               (0x2F7, 0x00000000), (0x2F9, 0x00000001), (0x2FA, 0xFFFFFFFF), (0x2FB, 0x80000000))
+    new_mark('known words in both banks at 0x2F0-0x2FB; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 12')
+
+    # K first, before any format 10 or 11 step of this session, then again, then in other programs.
+    k_test('K as the session starts: the base, the K step (coefficient 0x1000, bits 3-0 = 4), the store')
+    k_test('the same again, at once')
+    k_test('the K step and the store, no base', program=[kstep, store()])
+    k_test('the same with coefficient 0x2000 in the K step, the base first',
+           program=[base, step(coef=0x2000, hw0=4), store()])
+    k_test('the K step again, after that')
+    k_test('after format 10 loading at 0x2F0 ran over a numbered ring',
+           run_first([step(fmt=2, kind=4, coef=0x1000)], ring=True))
+    k_test('after format 10 loading at 0x000 ran over a numbered ring',
+           run_first([step(fmt=2, kind=4, addr=0x000, coef=0x1000)], ring=True))
+    k_test('after format 11 at 0x2F0 ran (with the base before it)', run_first([base, step(fmt=3)]))
+    k_test('after the base and a store at 0x300 ran', run_first([base, store(0x300)]))
+    new_mark('format 10 loading at 0x2F0, the K step, the store at 0x300, over a numbered ring; 0x300 read 20 times')
+    add('CLEAR 1 0 8')
+    numbered_ring()
+    put([step(fmt=2, kind=4, coef=0x1000), kstep, store(0x300)])
+    add('WAIT 10')
+    for _ in range(20):
+        add('READMEM 1 0x300 1')
+        add('SPIN 7000')
+    add('CLEAR 1 0 8')
+    k_test('the K step at the end, as at the start')
+
+    # Format 11 pointing at different words, with stores at 0x300, 0x310, 0x320 and 0x330 after an empty step.
+    for comment, a in (('0x2F0 (0x40000000), as before', 0x2F0), ('0x2F1 (0x10000000)', 0x2F1),
+                       ('0x2F5 (0x60000000)', 0x2F5), ('0x2F9 (1)', 0x2F9), ('0x2F7 (0)', 0x2F7),
+                       ('0x2FA (-1)', 0x2FA), ('0x2F3 (0xC0000000)', 0x2F3), ('0x2FB (0x80000000)', 0x2FB),
+                       ('0x080 (the ring)', 0x080), ('0x200 (where the input arrives)', 0x200),
+                       ('0x380 (the 16-bit area)', 0x380), ('0x3C0 (the zero area)', 0x3C0)):
+        new_mark(f'the base, format 11 at {comment}, an empty step, stores at 0x300, 0x310, 0x320, 0x330')
+        add('CLEAR 1 0 8')
+        fixed_marker(0x300, 0x40)
+        put([base, step(fmt=3, addr=a), nop] + [store(0x300 + 0x10 * n) for n in range(4)])
+        add('WAIT 10')
+        add('READMEM 1 0x300 0x40')
+        add('SPIN 2000')
+        add('READMEM 1 0x300 0x40')
+
+    # How far format 11 at 0x2F0 skips: a store before it (0x350), stores after it at steps 4-15 (0x300-0x30B),
+    # 750-755 (0x360-0x365, around step 0x2F0) and 1530-1535 (0x340-0x345, the end of the program).
+    for comment, a, slot in (('at 0x2F7 (0)', 0x2F7, True), ('at 0x2F0', 0x2F0, True),
+                             ('at 0x2F0, with no empty step after it', 0x2F0, False)):
+        new_mark(f'format 11 {comment}: stores before it, after it, around step 0x2F0 and at the end')
+        add('CLEAR 1 0 1536')
+        fixed_marker(0x300, 0x70)
+        first = [base, store(0x350), step(fmt=3, addr=a)] + ([nop] if slot else [])
+        put(first + [store(0x300 + n) for n in range(12)])
+        put([store(0x360 + n) for n in range(6)], at=750)
+        put([store(0x340 + n) for n in range(6)], at=1530)
+        add('WAIT 10')
+        add('READMEM 1 0x300 0x70')
+        add('SPIN 2000')
+        add('READMEM 1 0x300 0x70')
+        add('CLEAR 1 0 1536')
+
+    # Format 10 at 0x2F0 over a numbered ring: alone, with the held-value step, with that and the store at 0x300
+    # (session 8's program), and the base with the store at 0x300 alone. The ring read twice while it runs.
+    held = step()
+    f10 = step(fmt=2, kind=4, coef=0x1000)
+    for comment, steps in (('format 10 at 0x2F0 alone', [f10]),
+                           ('format 10 at 0x2F0, the held-value step', [f10, held]),
+                           ("format 10 at 0x2F0, the held-value step, the store at 0x300 (session 8's)",
+                            [f10, held, store(0x300)]),
+                           ('the base and the store at 0x300 alone', [base, store(0x300)])):
+        new_mark(f'{comment}; the numbered ring read twice while it runs')
+        add('CLEAR 1 0 8')
+        numbered_ring()
+        put(steps)
+        add('SPIN 100000')
+        add('READMEM 1 0 0x200')
+        add('SPIN 100000')
+        add('READMEM 1 0 0x200')
+        add('READMEM 1 0x300 1')
+        add('CLEAR 1 0 8')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session11():
+    """The eleventh session, designed from how 1.07's programs use the fields (docs/hardware/wsp.md, "How 1.07's
+    programs use the fields"): first-halfword bits 6-4 = 7 after a known result (does it add?), format 10 and 11
+    in the shapes 1.07 writes, and the boot programs' last step placed early. The field values from 1.07 used here
+    were approved for the repo on 2026-12-15. Every test clears the program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 11 (docs/plans/wsp-probe-session-11.md). Made by scripts/wsp-probe.py session11.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100):
+        return (0x0000, 1 << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    def ring_test(comment, steps):
+        new_mark(comment)
+        add('CLEAR 1 0 8')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        put(steps)
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+
+    nop = (0x0000, 0x0000, 0x0000)
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    def prod(coef, hw0=0x0000, bit15=True):
+        """Reads 0x2F0 without loading: its product is the held 0x60000000 x the coefficient."""
+        return step(coef=coef, hw0=hw0, bit15=bit15)
+
+    kstep = prod(0x1000, hw0=4)         # 0x1000 x K (sessions 8 to 10)
+    end = (0xC000, 3 << 10 | 0x3F1, 0x0000)     # the last step of both boot programs
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0xC0000000), (0x2F5, 0x60000000),
+               (0x2F6, 0x08000000))
+    new_mark('known words in both banks at 0x2F0-0x2F6; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    ring_test('K as the session starts: the base, the K step, the store', [base, kstep, store()])
+
+    # Bits 6-4 = 7 after the base (0x30000000). The products: 0x60000000 x 0.125 = 0x0C000000, x 0.0625 =
+    # 0x06000000, x 0.03125 = 0x03000000. If 7 adds, the sums are 0x3C000000, 0x42000000, 0x45000000.
+    for comment, steps in (
+            ('the base, a product x 0.125 with bits 6-4 = 7; the store', [base, prod(0x1000, 0x70), store()]),
+            ('the base, then x 0.125 and x 0.0625, both with bits 6-4 = 7; the store',
+             [base, prod(0x1000, 0x70), prod(0x0800, 0x70), store()]),
+            ('the base, then x 0.125, x 0.0625 and x 0.03125, all with bits 6-4 = 7; the store',
+             [base, prod(0x1000, 0x70), prod(0x0800, 0x70), prod(0x0400, 0x70), store()]),
+            ('the base, a step with bits 6-4 = 7 and bit 15 clear; the store',
+             [base, prod(0x1000, 0x70, bit15=False), store()]),
+            ('the base, bits 6-4 = 7 with bit 10 (as 1.07 often has it); the store',
+             [base, prod(0x1000, 0x470), store()]),
+            ('the base, bits 6-4 = 7 with bits 12, 10 and 8; the store', [base, prod(0x1000, 0x1570), store()]),
+            ('the base, bits 6-4 = 7 with coefficient 0x8000 (-1); the store', [base, prod(0x8000, 0x70), store()]),
+            ('the base, bits 6-4 = 7 with coefficient 0x7FFF (saturates?); the store',
+             [base, prod(0x7FFF, 0x70), store()]),
+            ('the base, bits 6-4 = 6; the store', [base, prod(0x1000, 0x60), store()]),
+            ('the base, bits 6-4 = 7 and bits 3-0 = 4; the store', [base, prod(0x1000, 0x74), store()]),
+            ('the base, first halfword 0x0474 (1.07\'s most common with bits 3-0 = 4); the store',
+             [base, prod(0x1000, 0x474), store()]),
+            ('the base, bits 6-4 = 7 and bits 3-0 = 8; the store', [base, prod(0x1000, 0x78), store()]),
+            ('the base, bits 3-0 = 8 alone (session 8: 0); the store', [base, prod(0x1000, 0x08), store()]),
+            ('a load of 0x2F5 x 0.125 with bits 6-4 = 7 alone, then the store: does the sum grow sample to sample?',
+             [step(kind=4, addr=0x2F5, coef=0x1000, hw0=0x70), store()])):
+        ring_test(comment, steps)
+
+    # Format 10 as 1.07 writes it, between the base and the held-value step (x 0.5 of what is held), the store at
+    # 0x300 (fixed), the ring filled with the marker and searched for what format 10 writes.
+    held = step()
+    for hw0, addr, hw2 in ((0x8060, 0x006, 0x7FFF), (0x8060, 0x006, 0x0000), (0x8060, 0x008, 0x7FFF),
+                           (0x8060, 0x008, 0x0000), (0x8060, 0x009, 0x7FFF), (0x8060, 0x009, 0x0000),
+                           (0x80E0, 0x009, 0x7FFF)):
+        new_mark(f'the base, format 10 {hw0:#06x} at {addr:#05x} with {hw2:#06x}, the held-value step, the store at '
+                 '0x300; the ring searched')
+        add('CLEAR 1 0 8')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        put([base, (hw0, addr, hw2), held, store(0x300)])
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        for _ in range(3):
+            add('READMEM 1 0x300 1')
+            add('SPIN 2000')
+    ring_test('K after the format 10 tests: the base, the K step, the store', [base, kstep, store()])
+
+    # The boot programs' last step, placed early: a store before it (0x350), stores after it at steps 3-14
+    # (0x300-0x30B), at 750-755 (0x360-0x365) and at 1530-1535 (0x340-0x345).
+    for comment, mid in (('an empty step in its place (for comparison)', [nop]), ('the last step', [end]),
+                         ('the last step, then an empty step', [end, nop])):
+        new_mark(f'the base, a store, {comment}, then stores after it, far after, and at the end')
+        add('CLEAR 1 0 1536')
+        fixed_marker(0x300, 0x70)
+        put([base, store(0x350)] + mid + [store(0x300 + n) for n in range(12)])
+        put([store(0x360 + n) for n in range(6)], at=750)
+        put([store(0x340 + n) for n in range(6)], at=1530)
+        add('WAIT 10')
+        add('READMEM 1 0x300 0x70')
+        add('SPIN 2000')
+        add('READMEM 1 0x300 0x70')
+        add('CLEAR 1 0 1536')
+
+    # Format 11 in 1.07's shapes, between the base and stores at 0x300, 0x310, 0x320, 0x330.
+    for comment, f11 in (('an empty step (for comparison)', nop), ('format 11 0xC000 at 0x028, coefficient 0',
+                                                                    (0xC000, 0x028, 0x0000)),
+                         ('format 11 0xC160 at 0x188, coefficient 0x2000', (0xC160, 0x188, 0x2000)),
+                         ('format 11 0xE960 at 0x028, coefficient 0', (0xE960, 0x028, 0x0000))):
+        new_mark(f'the base, {comment}, stores at 0x300, 0x310, 0x320, 0x330')
+        add('CLEAR 1 0 8')
+        fixed_marker(0x300, 0x40)
+        put([base, f11] + [store(0x300 + 0x10 * n) for n in range(4)])
+        add('WAIT 10')
+        add('READMEM 1 0x300 0x40')
+        add('SPIN 2000')
+        add('READMEM 1 0x300 0x40')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session12():
+    """The twelfth session, designed from the eleventh (docs/hardware/wsp.md, "On the chip: probe session 11"):
+    chains of products ending in stores with bits 12-10 = 2 and 3, as 1.07 writes them (is the sum there?), what
+    sets how many steps format 11 skips, and whether K is what format 10 reads. Field values from 1.07 as approved
+    on 2026-12-15. Every test clears the program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 12 (docs/plans/wsp-probe-session-12.md). Made by scripts/wsp-probe.py session12.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    def ring_test(comment, steps):
+        new_mark(comment)
+        add('CLEAR 1 0 8')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        put(steps)
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+
+    nop = (0x0000, 0x0000, 0x0000)
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    def prod(coef, hw0=0x0000, bit15=True):
+        return step(coef=coef, hw0=hw0, bit15=bit15)
+
+    kstep = prod(0x1000, hw0=4)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0xC0000000), (0x2F5, 0x60000000),
+               (0x2F6, 0x08000000))
+    new_mark('known words in both banks at 0x2F0-0x2F6; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    # Sums: the base (bits 6-4 = 0: 0x30000000), then products with bits 6-4 = 7 (x 0.125: 0x0C000000, x 0.0625:
+    # 0x06000000), then a store with bits 12-10 = 2 or 3. Summed: 0x30000000, 0x3C000000, 0x42000000.
+    for f in (2, 3):
+        for comment, chain in (
+                ('the base alone', [base]),
+                ('the base, x 0.125 with bits 6-4 = 7', [base, prod(0x1000, 0x70)]),
+                ('the base, x 0.125 and x 0.0625 with bits 6-4 = 7', [base, prod(0x1000, 0x70), prod(0x0800, 0x70)]),
+                ('the base, x 0.125 with bits 6-4 = 7 and bit 15 clear', [base, prod(0x1000, 0x70, bit15=False)]),
+                ('the base with bits 6-4 = 7 too, x 0.125 with 7', [step(kind=4, addr=0x2F5, hw0=0x70),
+                                                                     prod(0x1000, 0x70)])):
+            ring_test(f'{comment}; a store with bits 12-10 = {f} into the ring', chain + [store(f=f)])
+        new_mark(f'the base, x 0.125 with bits 6-4 = 7; a store with bits 12-10 = {f} at 0x300')
+        add('CLEAR 1 0 8')
+        fixed_marker(0x300, 1)
+        put([base, prod(0x1000, 0x70), store(0x300, f)])
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x300 1')
+            add('SPIN 2000')
+
+    # Format 11's skip: the base, format 11 at step 1, then stores at steps 2-11 (0x300-0x309), each read three
+    # times. The ring is filled with 0 first (with 0x40000000 in two runs), as 1.07's format 11 addresses are in it.
+    a_shape = (0xC000, 0x028, 0x0000)    # session 11: skipped one step after one more
+    b_shape = (0xC160, 0x188, 0x2000)    # session 11: skipped three or more after one more
+    for comment, f11, ring in (
+            ('0xC000 at 0x028, coefficient 0 (session 11: skips 1)', a_shape, 0),
+            ('0xC160 at 0x188, coefficient 0x2000 (session 11: skips 3 or more)', b_shape, 0),
+            ('0xC160 at 0x028, coefficient 0: the first halfword alone changed', (0xC160, 0x028, 0x0000), 0),
+            ('0xC000 at 0x188, coefficient 0: the address alone changed', (0xC000, 0x188, 0x0000), 0),
+            ('0xC000 at 0x028, coefficient 0x2000: the coefficient alone changed', (0xC000, 0x028, 0x2000), 0),
+            ('0xC000 at 0x028 with bit 15 set', (0xC000, 0x8028, 0x0000), 0),
+            ('0xE960 at 0x028, coefficient 0 (session 11: skips none)', (0xE960, 0x028, 0x0000), 0),
+            ('0xC000 at 0x029, coefficient 0', (0xC000, 0x029, 0x0000), 0),
+            ('0xC000 at 0x048, coefficient 0', (0xC000, 0x048, 0x0000), 0),
+            ('0xC000 at 0x028, coefficient 0, the ring holding 0x40000000', a_shape, 0x40000000),
+            ('0xC160 at 0x188, coefficient 0x2000, the ring holding 0x40000000', b_shape, 0x40000000)):
+        new_mark(f'the base, format 11 {comment}, then stores at steps 2-11 (0x300-0x309)')
+        add('CLEAR 1 0 16')
+        add(f'FILL 1 0 0x200 {ring:#010x}')
+        fixed_marker(0x300, 10)
+        put([base, f11] + [store(0x300 + n) for n in range(10)])
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x300 10')
+            add('SPIN 2000')
+
+    # K against format 10: the base, format 10 as 1.07 writes it (one, or two in a row), the K step, the store into
+    # the ring. If K is what format 10 reads, the K step's value changes, perhaps sample by sample.
+    ring_test('K before: the base, the K step, the store', [base, kstep, store()])
+    for f10 in ((0x8060, 0x006, 0x7FFF), (0x8060, 0x006, 0x0000), (0x8060, 0x008, 0x7FFF), (0x8060, 0x008, 0x0000),
+                (0x8060, 0x009, 0x7FFF), (0x8060, 0x009, 0x0000)):
+        ring_test(f'the base, format 10 {f10[0]:#06x} at {f10[1]:#05x} with {f10[2]:#06x}, the K step, the store',
+                  [base, f10, kstep, store()])
+    ring_test('the base, format 10 at 0x006 with 0, then at 0x009 with 0x7FFF, the K step, the store',
+              [base, (0x8060, 0x006, 0x0000), (0x8060, 0x009, 0x7FFF), kstep, store()])
+    ring_test('the base, format 10 at 0x009 with 0x7FFF, then at 0x006 with 0, the K step, the store',
+              [base, (0x8060, 0x009, 0x7FFF), (0x8060, 0x006, 0x0000), kstep, store()])
+    ring_test('K after: the base, the K step, the store', [base, kstep, store()])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session13():
+    """The thirteenth session, designed from the twelfth (docs/hardware/wsp.md, "On the chip: probe session 12"):
+    which step fills the register a store with bits 12-10 = 3 writes, and how format 11's skip follows the word in
+    the ring and its address. Field values from 1.07 as approved on 2026-12-15. Every test clears the program
+    before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 13 (docs/plans/wsp-probe-session-13.md). Made by scripts/wsp-probe.py session13.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    def prod(coef, hw0=0x0000, bit15=True):
+        return step(coef=coef, hw0=hw0, bit15=bit15)
+
+    copy = prod(0x1000, 0x70, bit15=False)      # session 12: moves the result to the second register, no product
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0xC0000000), (0x2F5, 0x60000000),
+               (0x2F6, 0x08000000))
+    new_mark('known words in both banks at 0x2F0-0x2F6; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    # Store 3's register: candidate steps after the base, then a store with bits 12-10 = 3 at 0x300 (fixed) and
+    # one with 2 into the ring (the second register, as a check).
+    for comment, mid in (
+            ('nothing', []),
+            ('a copy (bits 6-4 = 7, bit 15 clear)', [copy]),
+            ('two copies in a row', [copy, copy]),
+            ('a product with bits 6-4 = 6', [prod(0x1000, 0x60)]),
+            ('a step with bits 6-4 = 6, bit 15 clear', [prod(0x1000, 0x60, bit15=False)]),
+            ('a copy, then a step with bits 6-4 = 6, bit 15 clear', [copy, prod(0x1000, 0x60, bit15=False)]),
+            ('format 01 0x4000, 0x2F0 and 0x2F1 not loading, bit 15', [(0x4000, 0x8000 | 0x2F0, 0x2F1)]),
+            ('format 01 0x6000, the same', [(0x6000, 0x8000 | 0x2F0, 0x2F1)]),
+            ('format 10 0x8060 at 0x009 with 0x7FFF', [(0x8060, 0x009, 0x7FFF)]),
+            ('format 11 0xE960 at 0x028 (session 12: skips none)', [(0xE960, 0x028, 0x0000)]),
+            ('a product with first halfword 0x0400', [prod(0x1000, 0x0400)]),
+            ('a product with first halfword 0x1000', [prod(0x1000, 0x1000)]),
+            ('a product with first halfword 0x2000', [prod(0x1000, 0x2000)])):
+        new_mark(f'the base, {comment}; a store with bits 12-10 = 3 at 0x300, one with 2 into the ring')
+        add('CLEAR 1 0 8')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        fixed_marker(0x300, 1)
+        put([base] + mid + [store(0x300, 3), store(0x100, 2)])
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add('READMEM 1 0x300 1')
+
+    # Format 11 against the word in the ring: the ring filled with one value, the base, format 11 0xC000 at 0x028
+    # or at 0x188 (coefficient 0), then stores at steps 2-11 (0x300-0x309), read three times.
+    for a in (0x028, 0x188):
+        for v in (0, 1, 0xFFFFFFFF, 0x40000000, 0xC0000000, 0x7FFFFFFF):
+            new_mark(f'the ring all {v:#010x}; the base, format 11 0xC000 at {a:#05x}, stores at steps 2-11')
+            add('CLEAR 1 0 16')
+            add(f'FILL 1 0 0x200 {v:#010x}')
+            fixed_marker(0x300, 10)
+            put([base, (0xC000, a, 0x0000)] + [store(0x300 + n) for n in range(10)])
+            add('WAIT 10')
+            for _ in range(3):
+                add('READMEM 1 0x300 10')
+                add('SPIN 2000')
+
+    # Format 11 against its address: the ring all 0, format 11 0xC000 at each address, then stores at steps 2-21
+    # (0x300-0x313), read three times.
+    for a in (0x008, 0x018, 0x028, 0x038, 0x048, 0x088, 0x108, 0x188):
+        new_mark(f'the ring all 0; the base, format 11 0xC000 at {a:#05x}, stores at steps 2-21')
+        add('CLEAR 1 0 24')
+        add('FILL 1 0 0x200 0')
+        fixed_marker(0x300, 20)
+        put([base, (0xC000, a, 0x0000)] + [store(0x300 + n) for n in range(20)])
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x300 20')
+            add('SPIN 2000')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session14():
+    """The fourteenth session, designed from the thirteenth (docs/hardware/wsp.md, "On the chip: probe session 13"):
+    when format 11 jumps (its address's low four bits, and the result before it), and which steps write the
+    registers that stores with bits 12-10 = 2 and 3 write, each test starting them from a known value. Field
+    values from 1.07 as approved on 2026-12-15. Every test clears the program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 14 (docs/plans/wsp-probe-session-14.md). Made by scripts/wsp-probe.py session14.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    def prod(coef, hw0=0x0000, bit15=True):
+        return step(coef=coef, hw0=hw0, bit15=bit15)
+
+    copy = prod(0x1000, 0x70, bit15=False)      # session 12: moves the result to the second register, no product
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    sources = ((0x2F0, 0x40000000), (0x2F1, 0x10000000), (0x2F3, 0xC0000000), (0x2F5, 0x60000000),
+               (0x2F6, 0x08000000))
+    new_mark('known words in both banks at 0x2F0-0x2F6; read back')
+    for _ in range(12):
+        for ix, v in sources:
+            add(f'MEM 1 {ix:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    def jump_test(comment, before, f11):
+        # Format 11 after the steps before it; eight stores after (0x300-0x307), read three times. Distance 2:
+        # if it jumps, the store right after the one after it doesn't run.
+        new_mark(comment)
+        add('CLEAR 1 0 16')
+        add('FILL 1 0 0x200 0')
+        fixed_marker(0x300, 8)
+        put(before + [f11] + [store(0x300 + n) for n in range(8)])
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x300 8')
+            add('SPIN 2000')
+
+    # The jump's low nibble: format 11 0xC000 at 0x020 to 0x02F, after the base.
+    for n in range(16):
+        jump_test(f'the ring all 0; the base, format 11 0xC000 at {0x020 | n:#05x}, eight stores', [base],
+                  (0xC000, 0x020 | n, 0x0000))
+
+    # The jump against the result before it: positive, zero, negative, and a load that writes nothing.
+    for a in (0x028, 0x029):
+        for comment, before in (('the base (0x30000000)', [base]),
+                                ('the base, a product x 0 (0)', [base, prod(0x0000)]),
+                                ('the base, a product x -0.5 (0xD0000000)', [base, prod(0xC000)]),
+                                ('a load with bit 15 clear (nothing written)',
+                                 [step(kind=4, addr=0x2F5, bit15=False)])):
+            jump_test(f'the ring all 0; {comment}, format 11 0xC000 at {a:#05x}, eight stores', before,
+                      (0xC000, a, 0x0000))
+
+    # The registers from a known start: the base, a step with first halfword 0x1000 (session 13: perhaps clears
+    # the third register), a copy (the second register takes the result as it is), a product x 0.0625 (the result
+    # 0x06000000), the candidate step, then a store with bits 12-10 = 3 at 0x300 and one with 2 into the ring.
+    start = [base, prod(0x1000, 0x1000), copy, prod(0x0800)]
+    for comment, mid, pre in (
+            ('nothing', [], start),
+            ('nothing, and no step with 0x1000 before', [], [base, copy, prod(0x0800)]),
+            ('a copy', [copy], start),
+            ('a product with bits 6-4 = 6', [prod(0x1000, 0x60)], start),
+            ('a step with bits 6-4 = 6, bit 15 clear', [prod(0x1000, 0x60, bit15=False)], start),
+            ('a product with first halfword 0x2000', [prod(0x1000, 0x2000)], start),
+            ('a step with first halfword 0x2000, bit 15 clear', [prod(0x1000, 0x2000, bit15=False)], start),
+            ('a product with first halfword 0x1000', [prod(0x1000, 0x1000)], start),
+            ('a product with first halfword 0x0800', [prod(0x1000, 0x0800)], start),
+            ('a product with first halfword 0x0400', [prod(0x1000, 0x0400)], start),
+            ('format 01 0x6000, 0x2F0 and 0x2F1 not loading, bit 15', [(0x6000, 0x8000 | 0x2F0, 0x2F1)], start),
+            ('format 10 0x8060 at 0x009 with 0x7FFF', [(0x8060, 0x009, 0x7FFF)], start),
+            ('format 11 0xE960 at 0x028', [(0xE960, 0x028, 0x0000)], start),
+            ('nothing, again', [], start)):
+        new_mark(f'a known start, then {comment}; a store with bits 12-10 = 3 at 0x300, one with 2 into the ring')
+        add('CLEAR 1 0 10')
+        add(f'FILL 1 0 0x200 {marker:#010x}')
+        fixed_marker(0x300, 1)
+        put(pre + mid + [store(0x300, 3), store(0x100, 2)])
+        add('WAIT 100')
+        add(f'READDIFF 1 0 0x200 {marker:#010x}')
+        add('READMEM 1 0x300 1')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session15():
+    """The fifteenth session, designed from the fourteenth (docs/hardware/wsp.md, "On the chip: probe session 14"):
+    which of 0xE960's bits turns format 11's condition the other way, whether the condition changes within a
+    session, and which word a step with bits 6-4 = 6 puts into the second register. Field values from 1.07 as
+    approved on 2026-12-15. Every test clears the program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 15 (docs/plans/wsp-probe-session-15.md). Made by scripts/wsp-probe.py session15.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    # A distinct word at each of 0x2EC-0x2F7: the five known ones, and (address - 0x2E0) << 20 elsewhere.
+    known = {0x2F0: 0x40000000, 0x2F1: 0x10000000, 0x2F3: 0xC0000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000}
+    words = {a: known.get(a, (a - 0x2E0) << 20) for a in range(0x2EC, 0x2F8)}
+    new_mark('a distinct word in both banks at each of 0x2EC-0x2F7; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2ec 12')
+
+    def jump_test(comment, f11):
+        # The base, format 11 at step 1, five stores after (0x300-0x304), read three times. Distance 2: if it
+        # jumps, the store at step 3 (0x301) doesn't run.
+        new_mark(f'the ring all 0; the base, {comment}, five stores')
+        add('CLEAR 1 0 8')
+        add('FILL 1 0 0x200 0')
+        fixed_marker(0x300, 5)
+        put([base, f11] + [store(0x300 + n) for n in range(5)])
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x300 5')
+            add('SPIN 2000')
+
+    def over_time(when):
+        for a in (0x028, 0x029):
+            jump_test(f'format 11 0xC000 at {a:#05x} ({when})', (0xC000, a, 0x0000))
+
+    over_time('at the start')
+
+    # The sense: 0xC000, then each bit 0xE960 adds to it alone, then 0xE960, at 0x028 and at 0x029.
+    for hw0 in (0xC000, 0xE000, 0xC800, 0xC100, 0xC040, 0xC020, 0xE960):
+        for a in (0x028, 0x029):
+            jump_test(f'format 11 {hw0:#06x} at {a:#05x}', (hw0, a, 0x0000))
+
+    over_time('after the sense tests')
+
+    # Bits 6-4 = 6: the base, a step with first halfword 0x2000 (session 14: clears the second register), then a
+    # step with bits 6-4 = 6 and bit 15 clear at an address, then a store with bits 12-10 = 2 at 0x300 and one with
+    # 1 at 0x301. The ring holds 0x00300000 everywhere.
+    for comment, addr, coef in (('0x2F0, coefficient 0x1000 (session 14: 0x10000000)', 0x2F0, 0x1000),
+                                ('0x2F0, coefficient 0x4000', 0x2F0, 0x4000),
+                                ('0x2F1', 0x2F1, 0x1000), ('0x2F3', 0x2F3, 0x1000), ('0x2F5', 0x2F5, 0x1000),
+                                ('0x2F6', 0x2F6, 0x1000), ('0x2EF', 0x2EF, 0x1000),
+                                ('0x080, in the ring', 0x080, 0x1000)):
+        new_mark(f'the base, a step with 0x2000, a step with bits 6-4 = 6 at {comment}; stores with 2 and 1')
+        add('CLEAR 1 0 8')
+        add('FILL 1 0 0x200 0x00300000')
+        fixed_marker(0x300, 2)
+        put([base, step(coef=0x1000, hw0=0x2000), step(addr=addr, coef=coef, hw0=0x60, bit15=False),
+             store(0x300, 2), store(0x301, 1)])
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x300 2')
+            add('SPIN 2000')
+
+    over_time('after the bits 6-4 tests')
+    new_mark('ten seconds with core 1 cleared')
+    add('CLEAR 1 0 8')
+    add('WAIT 100')
+    over_time('after ten seconds')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session16():
+    """The sixteenth session, designed from the fifteenth (docs/hardware/wsp.md, "On the chip: probe session 15"):
+    format 11's condition as a timeline, six shapes compared on the same samples, with core 1 idle and after 1.07's
+    boot program has run; and what bits 6-4 = 1 to 5 write. Field values from 1.07 as approved on 2026-12-15."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 16 (docs/plans/wsp-probe-session-16.md). Made by scripts/wsp-probe.py session16.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_fill(start, count, value):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {value:#010x}')
+            add('SPIN 2000')
+
+    base = step(kind=4, addr=0x2F5)     # writes 0x30000000 and holds 0x60000000
+
+    new_mark("core 1's program cleared; 0x2F5 = 0x60000000 in both banks")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    fixed_fill(0x2F5, 1, 0x60000000)
+    add('READMEM 1 0x2f5 1')
+
+    # The timeline: the base, then six blocks of three steps (format 11, distance 2; a store that always runs; a
+    # store that its jump skips), so all six are tested on the same samples. Every point marks the twelve stores
+    # in both banks, then reads them: the second store of a block reads the marker if its format 11 jumped.
+    shapes = [(0xC000, 0x028), (0xC000, 0x029), (0xE960, 0x028), (0xE960, 0x029), (0xC020, 0x028), (0xC020, 0x029)]
+    program = [base]
+    for n, (hw0, a) in enumerate(shapes):
+        program += [(hw0, a, 0x0000), store(0x300 + 2 * n), store(0x301 + 2 * n)]
+
+    def timeline(when):
+        add('CLEAR 1 0 24')
+        put(program)
+        add('WAIT 10')
+        for part in range(4):
+            new_mark(f'the timeline {when}, part {part + 1} of 4: ten points 0.6 s apart')
+            for _ in range(10):
+                fixed_fill(0x300, 12, marker)
+                add('READMEM 1 0x300 12')
+                add('WAIT 6')
+
+    new_mark('six shapes of format 11 in one program: ' + ', '.join(f'{h:#06x} at {a:#05x}' for h, a in shapes))
+    timeline('with core 1 otherwise idle')
+
+    new_mark("1.07's boot program put back for ten seconds, then cleared; 0x2F5 written again")
+    add('RESTORE 1')
+    add('WAIT 100')
+    add('CLEAR 1 0 1536')
+    add('WAIT 10')
+    fixed_fill(0x2F5, 1, 0x60000000)
+    add('READMEM 1 0x2f5 1')
+    timeline("after 1.07's boot program ran")
+
+    # Bits 6-4 = 1 to 5 (and 6, 0 as checks), from a known start: the base, a step with 0x2000 (clears the second
+    # register), the candidate with coefficient 0x1000 at 0x2F0, then stores with bits 12-10 = 3, 2 and 1 at
+    # 0x300-0x302.
+    for v, bit15 in [(0, False)] + [(v, b) for v in range(1, 6) for b in (False, True)] + [(6, False)]:
+        new_mark(f'the base, a step with 0x2000, a step with bits 6-4 = {v}, bit 15 {"set" if bit15 else "clear"}; '
+                 'stores with 3, 2 and 1')
+        add('CLEAR 1 0 8')
+        fixed_fill(0x300, 3, marker)
+        put([base, step(coef=0x1000, hw0=0x2000), step(coef=0x1000, hw0=v << 4, bit15=bit15),
+             store(0x300, 3), store(0x301, 2), store(0x302, 1)])
+        add('WAIT 10')
+        add('READMEM 1 0x300 3')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session17():
+    """The seventeenth session, designed from the sixteenth (docs/hardware/wsp.md, "On the chip: probe session 16"):
+    which of format 11's bits pick which test, whether it tests the result or the held word, what each of the
+    address's low four bits tests, and which kind of step writes the third register. Field values from 1.07 as
+    approved on 2026-12-15. Every test clears the program (all 64 steps the longest uses) before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 17 (docs/plans/wsp-probe-session-17.md). Made by scripts/wsp-probe.py session17.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(3):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, twelve times each; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 6')
+
+    # The held word X and the result before the blocks. A load with bit 15 set writes X x 0.5; a step reading
+    # 0x2F0 without loading writes X x its coefficient.
+    conditions = {
+        'X and the result positive (0x60000000, 0x30000000)': [step(kind=4, addr=0x2F5)],
+        'X and the result 0': [step(kind=4, addr=0x2F4)],
+        'X and the result negative (0xC0000000, 0xE0000000)': [step(kind=4, addr=0x2F3)],
+        'X positive, the result 0': [step(kind=4, addr=0x2F5), step(coef=0x0000)],
+        'X negative, the result positive (0x20000000)': [step(kind=4, addr=0x2F3), step(coef=0xC000)],
+    }
+    three = [k for k in conditions if not k.startswith('X positive,') and not k.startswith('X negative,')]
+
+    def blocks_test(comment, before, shapes):
+        # Before, then per shape: format 11 (distance 2), a store, a store its jump skips. Read three times.
+        n = len(shapes)
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('FILL 1 0 0x200 0')
+        fixed_marker(0x300, 2 * n)
+        program = list(before)
+        for k, (hw0, a) in enumerate(shapes):
+            program += [(hw0, a, 0x0000), store(0x300 + 2 * k), store(0x301 + 2 * k)]
+        put(program)
+        add('WAIT 10')
+        for _ in range(3):
+            add(f'READMEM 1 0x300 {2 * n}')
+            add('SPIN 2000')
+
+    bits = [(h, a) for h in (0xC000, 0xE000, 0xC800, 0xC100, 0xC040, 0xC020, 0xE960) for a in (0x028, 0x029)]
+    for cond, before in conditions.items():
+        blocks_test(f'{cond}; 0xC000, 0xE000, 0xC800, 0xC100, 0xC040, 0xC020, 0xE960 at 0x028 and 0x029', before,
+                    bits)
+    for h in (0xC020, 0xE960):
+        for cond in three:
+            blocks_test(f'{cond}; {h:#06x} at 0x020-0x02F', conditions[cond],
+                        [(h, 0x020 | n) for n in range(16)])
+
+    # Which kind writes the third register: the base, a step of kind 0, 5, 6 or 7 at 0x2F0 (bit 15 clear, set),
+    # then stores with bits 12-10 = 3, 2 and 1 at 0x300-0x302.
+    for kind, bit15 in [(None, None)] + [(k, b) for k in (0, 5, 6, 7) for b in (False, True)]:
+        what = 'nothing' if kind is None else f'a step of kind {kind}, bit 15 {"set" if bit15 else "clear"}'
+        new_mark(f'the base, {what} at 0x2F0; stores with 3, 2 and 1')
+        add('CLEAR 1 0 64')
+        fixed_marker(0x300, 3)
+        mid = [] if kind is None else [step(kind=kind, bit15=bit15, coef=0x1000)]
+        put([step(kind=4, addr=0x2F5)] + mid + [store(0x300, 3), store(0x301, 2), store(0x302, 1)])
+        add('WAIT 10')
+        add('READMEM 1 0x300 3')
+        add('READMEM 1 0x2f0 6')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session18():
+    """The eighteenth session, designed from the seventeenth (docs/hardware/wsp.md, "On the chip: probe session
+    17"): whether format 11's condition codes test the held word or the second register, whether a format 11 tests
+    what its own bits 6-4 write, and whether the answers follow a value changed within one program. Field values
+    from 1.07 as approved on 2026-12-15. Every test clears the program (64 steps) before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 18 (docs/plans/wsp-probe-session-18.md). Made by scripts/wsp-probe.py session18.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(6):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    xs = {'X +': 0x2F5, 'X 0': 0x2F4, 'X -': 0x2F3}          # loaded with bit 15 clear: X changes, the result not
+    seconds = {'second +': 0x2000, 'second 0': 0x0000, 'second -': 0xE000}
+
+    def load_x(name):
+        return step(kind=4, addr=xs[name], bit15=False)
+
+    def set_second(name):
+        # Bits 6-4 = 6, bit 15 clear: the second register takes the coefficient << 16 (session 15).
+        return step(coef=seconds[name], hw0=0x60, bit15=False)
+
+    test_no = [0]
+
+    def blocks_test(comment, setup, blocks):
+        # The result first: a load with bit 15 set from 0x2F0 or 0x2F6 in turn (0x20000000 or 0x04000000), so a
+        # store's value differs from the test before. Then the setup, then the blocks: each is its steps before
+        # format 11, format 11 (distance 2 from its own step), a store, and a store its jump skips.
+        test_no[0] += 1
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('FILL 1 0 0x200 0')
+        n = len(blocks)
+        fixed_marker(0x300, 2 * n)
+        program = [step(kind=4, addr=0x2F0 if test_no[0] % 2 else 0x2F6)] + setup
+        for k, (pre, f11) in enumerate(blocks):
+            program += pre + [f11, store(0x300 + 2 * k), store(0x301 + 2 * k)]
+        put(program)
+        add('WAIT 10')
+        for _ in range(3):
+            add(f'READMEM 1 0x300 {2 * n}')
+            add('SPIN 2000')
+
+    # The grid: X and the second register each positive, 0 or negative, then 0xC000 (bits 6-4 = 0) at twelve
+    # condition codes.
+    codes = (0x0, 0x2, 0x3, 0x4, 0x5, 0x6, 0x8, 0x9, 0xA, 0xB, 0xC, 0xD)
+    for xn in xs:
+        for sn in seconds:
+            blocks_test(f'{xn}, {sn}; 0xC000 at 0x02' + ', '.join(f'{c:X}' for c in codes),
+                        [load_x(xn), set_second(sn)], [([], (0xC000, 0x020 | c, 0x0000)) for c in codes])
+
+    # Format 11's own bits 6-4: 0xE960 (6, coefficient 0) and 0xC020 (2) at six codes, the second register set
+    # again before each block (X positive).
+    for shape in (0xE960, 0xC020):
+        for sn in seconds:
+            blocks_test(f'X +, {sn} before each block; {shape:#06x} at 0x022, 3, 8, 9, A, B',
+                        [load_x('X +')], [([set_second(sn)], (shape, 0x020 | c, 0x0000))
+                                          for c in (0x2, 0x3, 0x8, 0x9, 0xA, 0xB)])
+
+    # Within one program: 0xC000 at 0x028 (8: <= 0) four times, the second register or X set before each.
+    order = ('+', '0', '-', '+')
+    blocks_test('X +; 0xC000 at 0x028 four times, the second register set +, 0, -, + before each',
+                [load_x('X +')], [([set_second('second ' + v)], (0xC000, 0x028, 0x0000)) for v in order])
+    blocks_test('the second register 0; 0xC000 at 0x028 four times, X set +, 0, -, + before each',
+                [set_second('second 0')], [([load_x('X ' + v)], (0xC000, 0x028, 0x0000)) for v in order])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session19():
+    """The nineteenth session, designed from the eighteenth (docs/hardware/wsp.md, "On the chip: probe session
+    18"): how many steps late format 11 sees the second register, what format 11's bits 13, 11, 8 and 6-4 write
+    there, and what condition codes 4 and 5 test. Field values from 1.07 as approved on 2026-12-15. Every test
+    clears the program (64 steps) before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 19 (docs/plans/wsp-probe-session-19.md). Made by scripts/wsp-probe.py session19.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(6):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    xs = {'+': 0x2F5, '0': 0x2F4, '-': 0x2F3}       # loaded with bit 15 clear
+    seconds = {'+': 0x2000, '0': 0x0000, '-': 0xE000}
+    plain = step(bit15=False)                       # reads 0x2F0 without loading, writes nothing
+
+    def load_x(v):
+        return step(kind=4, addr=xs[v], bit15=False)
+
+    def set_second(v):
+        return step(coef=seconds[v], hw0=0x60, bit15=False)   # bits 6-4 = 6: the coefficient << 16
+
+    test_no = [0]
+
+    def blocks_test(comment, setup, codes):
+        # A first load from 0x2F0 or 0x2F6 in turn, the setup, then blocks of 0xC000 (writes nothing) at the
+        # codes: format 11 (distance 2), a store, a store its jump skips. Read three times.
+        test_no[0] += 1
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('FILL 1 0 0x200 0')
+        n = len(codes)
+        fixed_marker(0x300, 2 * n)
+        program = [step(kind=4, addr=0x2F0 if test_no[0] % 2 else 0x2F6)] + setup
+        for k, c in enumerate(codes):
+            program += [(0xC000, 0x020 | c, 0x0000), store(0x300 + 2 * k), store(0x301 + 2 * k)]
+        put(program)
+        add('WAIT 10')
+        for _ in range(3):
+            add(f'READMEM 1 0x300 {2 * n}')
+            add('SPIN 2000')
+
+    # The lag: the second register set one way, then the other, then 0, 1 or 2 plain steps, then 0xC000 at codes
+    # 8 (>= 0) and 9 (< 0).
+    for old, new in (('-', '+'), ('+', '-')):
+        for k in range(3):
+            blocks_test(f'X +; the second register set {old}, then {new}, then {k} plain steps; codes 8, 9',
+                        [load_x('+'), set_second(old), set_second(new)] + [plain] * k, [0x8, 0x9])
+
+    # What a format 11 writes: X set, the second register set +, then a format 11 at 0x000 (code 0, distance 0:
+    # goes on to the next step either way) with coefficient 0x1000, a plain step, then 0xC000 at codes 2, 8, 9, A,
+    # 4 and 5.
+    codes = [0x2, 0x8, 0x9, 0xA, 0x4, 0x5]
+    runs = [(h, x) for h in (0xE000, 0xC800, 0xC100, 0xC030, 0xE960) for x in ('+', '-')]
+    runs += [(0xE960, '0'), (0xC100, '0'), (0xC030, '0')]
+    for h, x in runs:
+        blocks_test(f'X {x}, the second register +; format 11 {h:#06x} at 0x000, a plain step; '
+                    'codes 2, 8, 9, A, 4, 5', [load_x(x), set_second('+'), (h, 0x000, 0x1000), plain], codes)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session20():
+    """The twentieth session, designed from the nineteenth (docs/hardware/wsp.md, "On the chip: probe session
+    19"): whether 0xE960 writes the second register less X, with the carry, over a grid of both; what format 11's
+    bits 13, 11 and 8 make in each combination; and whether its arithmetic sees the register one step late. Field
+    values from 1.07 as approved on 2026-12-15. Every test clears the program (64 steps) before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 20 (docs/plans/wsp-probe-session-20.md). Made by scripts/wsp-probe.py session20.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count):
+        for _ in range(5):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    x_at = {0x60000000: 0x2F5, 0: 0x2F4, 0xC0000000: 0x2F3}
+    plain = step(bit15=False)                       # reads 0x2F0 without loading, writes nothing
+    codes = (0x2, 0x8, 0xA, 0x4)                    # = 0, >= 0, > 0, the carry
+    test_no = [0]
+
+    def cases_test(comment, cases):
+        # A first load from 0x2F0 or 0x2F6 in turn; then per case: X loaded (bit 15 clear), the second register
+        # set (bits 6-4 = 6, bit 15 clear: the coefficient << 16), a plain step unless the case says not (so the
+        # writer sees the value set, session 19's lag), the writer (format 11 at 0x000: code 0, distance 0), a
+        # plain step, then blocks of 0xC000 at codes 2, 8, A and 4 (format 11, a store, a store its jump skips).
+        # Read three times.
+        test_no[0] += 1
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('FILL 1 0 0x200 0')
+        n = len(cases) * len(codes)
+        fixed_marker(0x300, 2 * n)
+        program = [step(kind=4, addr=0x2F0 if test_no[0] % 2 else 0x2F6)]
+        k = 0
+        for x, s_coef, writer, *gap in cases:
+            program += [step(kind=4, addr=x_at[x], bit15=False), step(coef=s_coef, hw0=0x60, bit15=False)]
+            program += [plain] if (gap[0] if gap else True) else []
+            program += [(writer, 0x000, 0x1000), plain]
+            for c in codes:
+                program += [(0xC000, 0x020 | c, 0x0000), store(0x300 + 2 * k), store(0x301 + 2 * k)]
+                k += 1
+        assert len(program) <= 64
+        put(program)
+        add('WAIT 10')
+        for _ in range(3):
+            add(f'READMEM 1 0x300 {2 * n}')
+            add('SPIN 2000')
+
+    # The grid: the second register 0x70000000, 0x20000000, 0 or 0xE0000000, X 0x60000000, 0 or 0xC0000000,
+    # then 0xE960.
+    for s_coef in (0x7000, 0x2000, 0x0000, 0xE000):
+        cases_test(f'0xE960 after the second register {s_coef << 16:#010x} and X 0x60000000, 0, 0xC0000000',
+                   [(x, s_coef, 0xE960) for x in (0x60000000, 0, 0xC0000000)])
+
+    # The combinations of bits 13, 11 and 8, each after three pairs (second register, X): (0x20000000,
+    # 0x60000000), (0x70000000, 0xC0000000), (0, 0x60000000).
+    pairs = [(0x60000000, 0x2000), (0xC0000000, 0x7000), (0x60000000, 0x0000)]
+    for h in (0xE000, 0xC800, 0xC100, 0xE800, 0xE100, 0xC900, 0xE900, 0xE960):
+        cases_test(f'{h:#06x} after the second register and X 0x20000000, 0x60000000; 0x70000000, 0xC0000000; '
+                   '0, 0x60000000', [(x, s_coef, h) for x, s_coef in pairs])
+
+    # Does the writer's arithmetic see the register one step late too? X 0 both times: first the register
+    # 0x70000000 with the plain step, then 0xE0000000 without it. On time, the second writes 0xE0000000 (< 0);
+    # one step late, it sees the first case's 0x70000000 (> 0).
+    cases_test('0xE960, X 0: the second register 0x70000000 with a step before the writer, then 0xE0000000 without',
+               [(0, 0x7000, 0xE960, True), (0, 0xE000, 0xE960, False)])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session21():
+    """The twenty-first session, designed from the twentieth (docs/hardware/wsp.md, "On the chip: probe session
+    20") and from Roland's older CSP effects chip, whose stores to special addresses set hidden registers (delay
+    latches, variable coefficients): whether format 10, in 1.07's shapes, sets a register that later steps use (the
+    low-nibble steps that wrote 0 or K, format 01, kinds 5 and 7); what a program loads from 0x3C0-0x3FF, which the
+    host reads as 0; which value format 10 writes (bits 9, 8, 7 and 6-4); and whether format 11's bit 8 adds X to
+    the result and to the third register. Field values from 1.07 as approved on 2026-12-15. Every test clears the
+    program before it fills memory."""
+    marker = 0x005A5A00
+    lines = ['# WSP probe, session 21 (docs/plans/wsp-probe-session-21.md). Made by scripts/wsp-probe.py session21.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr=0x100, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fixed_marker(start, count, fills=2):
+        for _ in range(fills):
+            add(f'FILL 1 {start:#05x} {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+
+    def run(comment, program, count, clear=64):
+        # Clear the program, mark the results' words, run, read three times.
+        assert len(program) <= clear
+        new_mark(comment)
+        add(f'CLEAR 1 0 {clear}')
+        fixed_marker(0x300, count)
+        put(program)
+        add('WAIT 10')
+        for _ in range(3):
+            add(f'READMEM 1 0x300 {count}')
+            add('SPIN 2000')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    def load_x(a):
+        return step(kind=4, addr=a, bit15=False)
+
+    # Parts 1 and 3: the observer. X = 0x60000000, the result 0x30000000, then format 10 (bit 15 clear, as in
+    # 1.07), then steps that each multiply by 0.125 (0x1000) and a store of each: bits 3-0 of the first halfword at
+    # 0 (the product, 0x0C000000), 1, 2, 4 (the coefficient x K), 8, 9, 10, 12 (the values 1.07 uses most); kind 7;
+    # format 01; and bits 3-0 = 0 again, to check X held.
+    nibbles = (0, 1, 2, 4, 8, 9, 10, 12)
+    observers = [step(coef=0x1000, hw0=n) for n in nibbles]
+    observers += [step(kind=7, coef=0x1000), step(fmt=1, coef=0x1000), step(coef=0x1000)]
+
+    def observe(comment, f10):
+        program = [load_x(0x2F5), step(coef=0x4000)] + f10
+        for k, o in enumerate(observers):
+            program += [o, store(0x300 + k)]
+        run(comment, program, len(observers))
+
+    def f10(hw0, addr, coef):
+        return (hw0, addr, coef)
+
+    # Part 1: format 10 as 1.07 writes it, then the observer. First with none, so that a register set by a later
+    # test (and kept) shows as a change from this one.
+    observe('observer, no format 10', [])
+    observe('observer after 0x8060 at 0x006 = 0x7FFF, 0x8060 at 0x009 = 0',
+            [f10(0x8060, 0x006, 0x7FFF), f10(0x8060, 0x009, 0x0000)])
+    observe('observer after 0x8060 at 0x008 = 0x7FFF, 0x8060 at 0x009 = 0',
+            [f10(0x8060, 0x008, 0x7FFF), f10(0x8060, 0x009, 0x0000)])
+    for a in (0x006, 0x008, 0x009):
+        observe(f'observer after 0x8060 at {a:#05x} = 0x4000 alone', [f10(0x8060, a, 0x4000)])
+
+    # Part 2: what a program loads from 0x3C0-0x3FF. Each word loaded (kind 4) by a step that writes the product of
+    # the word loaded before it, x 0.5 x 2 (scale 1): the word itself. 0x2F5 and 0x2F3 first, to see the alignment.
+    def area(lo, n):
+        return [0x2F5, 0x2F3] + list(range(lo, lo + n)) + [0x2F6]
+
+    def loads(addrs):
+        program = [load_x(addrs[0])]
+        for k, a in enumerate(addrs[1:]):
+            program += [step(kind=4, addr=a, coef=0x4000, scale=1), store(0x300 + k)]
+        return program
+
+    for lo in (0x3C0, 0x3E0):
+        addrs = area(lo, 32)
+        run(f'{lo:#05x}-{lo + 31:#05x} loaded by a program, after 0x60000000 and 0xC0000000', loads(addrs),
+            len(addrs) - 1, clear=128)
+    addrs = area(0x3D0, 16)
+    run('0x3D0-0x3DF loaded after 0x8060 at 0x006 = 0x7FFF, 0x8060 at 0x009 = 0',
+        [f10(0x8060, 0x006, 0x7FFF), f10(0x8060, 0x009, 0x0000)] + loads(addrs), len(addrs) - 1)
+
+    # Part 3: which value format 10 writes. The observer after format 10 with bits 6-4 = 6 and bit 7 (0x80E0),
+    # 7 (the result), 3 (X); and with bit 8 (0x8100) and bit 9 (0x8200), as 1.07 pairs them.
+    observe('observer after 0x80E0 at 0x009 = 0x4000', [f10(0x80E0, 0x009, 0x4000)])
+    observe('observer after 0x8070 at 0x006 = 0x4000 (bits 6-4 = 7)', [f10(0x8070, 0x006, 0x4000)])
+    observe('observer after 0x8030 at 0x008 = 0x4000 (bits 6-4 = 3)', [f10(0x8030, 0x008, 0x4000)])
+    observe('observer after 0x8100 at 0x008 = 0, 0x8200 at 0x009 = 0',
+            [f10(0x8100, 0x008, 0x0000), f10(0x8200, 0x009, 0x0000)])
+
+    # Part 4: format 11's bit 8 with bits 6-4 = 7 (the result) and 2 (the third register). Per case: a word loaded
+    # and multiplied into the result, X loaded, a plain step, the writer (format 11 at 0x000: code 0, distance 0),
+    # a plain step, then blocks of 0xC000 at codes 2 (= 0), 8 (>= 0) and A (> 0): format 11, a store, a store its
+    # jump skips.
+    plain = step(bit15=False)
+    codes = (0x2, 0x8, 0xA)
+    test_no = [0]
+
+    def cases_test(comment, cases):
+        test_no[0] += 1
+        n = len(cases) * len(codes)
+        program = [step(kind=4, addr=0x2F0 if test_no[0] % 2 else 0x2F6)]
+        k = 0
+        for r_at, r_coef, r_scale, x_at, writer in cases:
+            program += [load_x(r_at), step(coef=r_coef, scale=r_scale), load_x(x_at), plain, (writer, 0x000, 0x1000),
+                        plain]
+            for c in codes:
+                program += [(0xC000, 0x020 | c, 0x0000), store(0x300 + 2 * k), store(0x301 + 2 * k)]
+                k += 1
+        run(comment, program, 2 * n, clear=128)
+
+    # The result -0x08000000 (0x08000000 x -1) or +0x08000000 (x 0.5 x 2), with X 0x08000000, 0x40000000 or 0.
+    neg, pos = (0x2F6, 0x8000, 0), (0x2F6, 0x4000, 1)
+    for writer in (0xC170, 0xC970):
+        cases_test(f'{writer:#06x}: the result -0x08000000 with X 0x08000000, 0x40000000, 0; +0x08000000 with X '
+                   '0x08000000', [(*neg, 0x2F6, writer), (*neg, 0x2F0, writer), (*neg, 0x2F4, writer),
+                                  (*pos, 0x2F6, writer)])
+    # The third register (0 in our tests so far) with X 0x40000000, 0xC0000000, 0.
+    for writer in (0xC120, 0xC920):
+        cases_test(f'{writer:#06x}: the third register with X 0x40000000, 0xC0000000, 0',
+                   [(*pos, x, writer) for x in (0x2F0, 0x2F3, 0x2F4)])
+
+    observe('observer again, at the end, no format 10', [])
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session22():
+    """The twenty-second session, designed from the twenty-first (docs/hardware/wsp.md, "On the chip: probe
+    session 21"): its open ends. What format 10 at 0x008 writes, read directly by a store with bits 12-10 = 2, for
+    each value of bits 6-4 and with bits 7, 8, 9, 11 and 13, and how late a store sees it; whether format 10 at
+    other addresses writes the register; whether format 10 at 0x006 and 0x009 (1.07's pair) writes the ring, which
+    session 21 saw once; the third register read alone around format 11 writers with bits 6-4 = 2 and 7, which
+    disagreed in session 21; and bits 3-0 = 12 and 8 against the second register. Field values from 1.07 as
+    approved on 2026-12-15; the other combinations of bits are our own. Every test clears the program before it
+    fills memory."""
+    marker = 0x005A5A00
+    ring_marker = 0x00C3C300                 # not 0x005A5A00, which a load-and-store of the ring would copy as is
+    lines = ['# WSP probe, session 22 (docs/plans/wsp-probe-session-22.md). Made by scripts/wsp-probe.py session22.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(steps, at=0):
+        for n, (hw0, hw1, hw2) in enumerate(steps):
+            add(f'STEP 1 {at + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, fmt=0, scale=0):
+        return (fmt << 14 | hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        # Bits 12-10 = 1: the result; 2: the second register; 3: the third.
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def fill(start, count, value, fills):
+        for _ in range(fills):
+            add(f'FILL 1 {start:#05x} {count:#x} {value:#010x}')
+            add('SPIN 2000')
+
+    def run(comment, program, count, ring=False):
+        # Clear the program, mark the results' words (and the ring), run, read three times: for the ring, the
+        # third read 100 ms after the second, long enough for the moving base to go round it.
+        assert len(program) <= 128
+        new_mark(comment)
+        add('CLEAR 1 0 128')
+        if ring:
+            fill(0x000, 0x200, ring_marker, 3)
+        fill(0x300, count, marker, 2)
+        put(program)
+        add('WAIT 10')
+        for k in range(3):
+            add(f'READMEM 1 0x300 {count}')
+            if ring:
+                add(f'READDIFF 1 0 0x200 {ring_marker:#010x}')
+            if k < 2:
+                add('WAIT 100' if ring and k == 1 else 'SPIN 2000')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(4):
+        add('READMEM 1 0x2f0 7')
+
+    def load_x(a):
+        return step(kind=4, addr=a, bit15=False)
+
+    plain = step(bit15=False)                # writes nothing, leaves the registers alone
+    base = step(coef=0x4000)                 # X x 0.5: the result 0x30000000 after X = 0x60000000
+
+    def preset(coef):                        # bits 6-4 = 6: the second register takes the coefficient << 16
+        return step(hw0=0x0060, coef=coef, bit15=False)
+
+    clear2 = step(hw0=0x2000, bit15=False)   # bit 13: the second register takes 0
+
+    # Part 1: what format 10 at 0x008 writes, read by a store with 2. Per block: X reloaded (0x60000000), the
+    # second register preset to 0x10000000 (so "left alone" and "0" differ), a plain step, format 10, a plain step,
+    # the store. First the third register (store 3) and the result (store 1) as they stand.
+    def f10_blocks(comment, shapes, lag=False):
+        program = [load_x(0x2F5), base, store(0x300, 3), store(0x301, 1)]
+        k = 2
+        for shape in shapes:
+            program += [load_x(0x2F5), preset(0x1000), plain, shape or plain, plain, store(0x300 + k, 2)]
+            k += 1
+        if lag:                              # the store right after format 10, then one step later
+            program += [load_x(0x2F5), preset(0x1000), plain, (0x8060, 0x008, 0x4000), store(0x300 + k, 2),
+                        store(0x301 + k, 2)]
+            k += 2
+        run(comment, program, k)
+
+    f10_blocks('format 10 at 0x008, bits 6-4 = 0 to 7 and bit 7: none, 0x8060 = 0x4000, 0x7FFF, 0, then 0x8000, '
+               '0x8010, 0x8020, 0x8030, 0x8040, 0x8050, 0x8070, 0x80E0 = 0x4000; store 2 after each',
+               [None, (0x8060, 0x008, 0x4000), (0x8060, 0x008, 0x7FFF), (0x8060, 0x008, 0x0000)]
+               + [(hw0, 0x008, 0x4000) for hw0 in (0x8000, 0x8010, 0x8020, 0x8030, 0x8040, 0x8050, 0x8070, 0x80E0)])
+    f10_blocks('format 10 at 0x008, bits 8, 11, 9, 13: 0x8100 = 0, 0x8900 = 0, 0x8800 = 0, 0x8160 = 0x1000, '
+               '0x8960 = 0x1000, 0x8200 = 0, 0xA060 = 0x4000; then 0x8060 = 0x4000 with store 2 at once and a step '
+               'later',
+               [(0x8100, 0x008, 0x0000), (0x8900, 0x008, 0x0000), (0x8800, 0x008, 0x0000), (0x8160, 0x008, 0x1000),
+                (0x8960, 0x008, 0x1000), (0x8200, 0x008, 0x0000), (0xA060, 0x008, 0x4000)], lag=True)
+
+    # Part 2: the third register alone (store 3) before and after format 11 writers with bits 6-4 = 2 and 7, with
+    # and without bits 8 and 11, X 0x40000000 then 0. The result is 0x30000000 throughout. Per block: X loaded, a
+    # plain step, the writer (format 11 at 0x000: code 0, distance 0), a plain step, store 2, store 3.
+    writers = (0xC020, 0xC120, 0xC920, 0xC820, 0xC070, 0xC170, 0xC970)
+
+    def third_register(comment):
+        program = [load_x(0x2F5), base, store(0x300, 3)]
+        k = 1
+        for x in (0x2F0, 0x2F4):
+            for w in writers:
+                program += [load_x(x), plain, (w, 0x000, 0x1000), plain, store(0x300 + k, 2), store(0x301 + k, 3)]
+                k += 2
+        run(comment, program, k)
+
+    third_register('the third register: store 3, then 0xC020, 0xC120, 0xC920, 0xC820, 0xC070, 0xC170, 0xC970 with '
+                   'X 0x40000000, then with X 0; store 2 and store 3 after each')
+
+    # Part 3: bits 3-0 = 12 and 8 against the second register (0, 0x40000000, 0xC0000000), with X 0x60000000, then
+    # 0x08000000. Per block: X loaded, the register set, a plain step, the step with 12 and its store, the step
+    # with 8 and its store, store 2. Store 3 at the end.
+    program = []
+    k = 0
+    for x in (0x2F5, 0x2F6):
+        for setter in (clear2, preset(0x4000), preset(0xC000)):
+            program += [load_x(x), setter, plain, step(coef=0x1000, hw0=12), store(0x300 + k),
+                        step(coef=0x1000, hw0=8), store(0x301 + k), store(0x302 + k, 2)]
+            k += 3
+    program.append(store(0x300 + k, 3))
+    run('bits 3-0 = 12 and 8 (coefficient 0x1000) with the second register 0, 0x40000000, 0xC0000000; X 0x60000000, '
+        'then 0x08000000', program, k + 1)
+
+    # Part 4: format 10 at 0x006 and 0x009 with the ring watched. The ring filled with its own marker; X, the
+    # result and the second register set; the format 10 steps; stores 3, 2 and 1; then ring words 0x000-0x00B
+    # (from the moving base) loaded and stored, after 0x2F5 and 0x2F3 for the alignment. READDIFF shows any ring
+    # word written, at 10 ms and 100 ms.
+    ring_words = [0x2F5, 0x2F3] + list(range(0x000, 0x00C)) + [0x2F6]
+
+    def ring_test(comment, f10s):
+        program = [load_x(0x2F5), base, preset(0x1000), plain] + f10s
+        program += [plain, store(0x300, 3), store(0x301, 2), store(0x302, 1), load_x(ring_words[0])]
+        for k, a in enumerate(ring_words[1:]):
+            program += [step(kind=4, addr=a, coef=0x4000, scale=1), store(0x303 + k)]
+        run(comment, program, 3 + len(ring_words) - 1, ring=True)
+
+    pair6, pair8 = (0x8060, 0x006, 0x7FFF), (0x8060, 0x008, 0x7FFF)
+    zero9 = (0x8060, 0x009, 0x0000)
+    ring_test('the ring: no format 10', [])
+    ring_test('the ring: 0x8060 at 0x006 = 0x7FFF, then 0x8060 at 0x009 = 0 (session 21, mark 4)', [pair6, zero9])
+    ring_test('the ring: 0x8060 at 0x006 = 0x7FFF alone', [pair6])
+    ring_test('the ring: 0x8060 at 0x009 = 0 alone', [zero9])
+    ring_test('the ring: 0x8060 at 0x009 = 0, then 0x8060 at 0x006 = 0x7FFF', [zero9, pair6])
+    ring_test('the ring: 0x8060 at 0x008 = 0x7FFF, then 0x8060 at 0x009 = 0 (session 21, mark 5)', [pair8, zero9])
+
+    # Part 5: format 10 0x8060 = 0x4000 at other addresses, stores 2 and 3 after each (the second register preset to
+    # 0x10000000 before each). Last, as these may set state 1.07 never sets.
+    program = [load_x(0x2F5), base]
+    k = 0
+    for a in (0x000, 0x004, 0x007, 0x00A, 0x00F, 0x018, 0x108):
+        program += [load_x(0x2F5), preset(0x1000), plain, (0x8060, a, 0x4000), plain, store(0x300 + k, 2),
+                    store(0x301 + k, 3)]
+        k += 2
+    run('format 10 0x8060 = 0x4000 at 0x000, 0x004, 0x007, 0x00A, 0x00F, 0x018, 0x108; store 2 and store 3 after each',
+        program, k)
+
+    third_register('the third register again, at the end')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session23():
+    """The twenty-third session, for the WSP run milestone (docs/plans/wsp-run-milestone.md): the fields 1.07's
+    Filter+Drive uses that sessions 1-22 never measured, each in the combinations Filter+Drive gives it (counted by
+    scripts/wsp-fields.py, not copied): kinds 5, 6 and 7; bits 1-0 of the first halfword; format 00's bits 7, 8, 9
+    and 12; the K input; and whether format 10's code 6 is an overflow. One full observer per variant: X, the
+    result and the second register set, the step under test once, then the result, the second and third registers,
+    X, the operand word and every data-memory word that changed. The combinations of bits are our own; no new field
+    value is copied from 1.07."""
+    marker = 0x005A5A00
+    ring_marker = 0x00C3C300
+    operand = 0x20000000                     # at 0x2F7, the step under test's operand in the banks
+    lines = ['# WSP probe, session 23 (docs/plans/wsp-probe-session-23.md). Made by scripts/wsp-probe.py session23.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000,
+             0x2F7: operand}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000, '
+             '0x2F7 = 0x20000000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 8')
+
+    load_x = step(kind=4, addr=0x2F5, bit15=False)            # X = 0x60000000
+    plain = step(bit15=False)
+
+    def observe(comment, under_test, start=None):
+        # Clear; the ring and 0x200-0x2EF marked; 0x2F7 put back (a step under test may store there); the results
+        # marked. Then X, the result 0x30000000 (or `start`'s), the second register 0x10000000, the step under
+        # test, and stores 1, 2, 3, then X x 1 stored. Read 0x2F0-0x303 and every marked word that changed.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        for _ in range(2):
+            add(f'FILL 1 0 0x2f0 {ring_marker:#010x}')
+            add('SPIN 2000')
+        for _ in range(2):
+            add(f'FILL 1 0x2f7 1 {operand:#010x}')
+            add(f'FILL 1 0x300 4 {marker:#010x}')
+            add('SPIN 2000')
+        program = [load_x, start or step(coef=0x4000), step(hw0=0x0060, coef=0x1000, bit15=False), plain,
+                   under_test, plain, store(0x300, 1), store(0x301, 2), store(0x302, 3),
+                   step(coef=0x4000, scale=1), store(0x303, 1)]
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        add('WAIT 10')
+        for _ in range(3):
+            add('READMEM 1 0x2f0 20')
+            add('SPIN 2000')
+        add(f'READDIFF 1 0 0x2f0 {ring_marker:#010x}')   # once: every word may differ, and the results must fit
+
+    # Part 1: kinds 5, 6 and 7, against kind 4 (a load), in Filter+Drive's commonest shapes: bits 6-4 = 7 with
+    # bit 15 clear and coefficient 0; bit 15 set with a coefficient; and at a ring address.
+    observe('control: a plain step', plain)
+    for k in (4, 5, 6, 7):
+        observe(f'kind {k} at 0x2F7, bits 6-4 = 7, bit 15 clear, coefficient 0',
+                step(kind=k, addr=0x2F7, hw0=0x0070, bit15=False, coef=0))
+    for k in (5, 6, 7):
+        observe(f'kind {k} at 0x2F7, bit 15 set, coefficient 0x4000',
+                step(kind=k, addr=0x2F7, coef=0x4000))
+    for k in (5, 6, 7):
+        observe(f'kind {k} at ring 0x010, bit 15 clear, coefficient 0',
+                step(kind=k, addr=0x010, bit15=False, coef=0))
+
+    # Part 2: bits 1-0 of the first halfword, with the inputs Filter+Drive gives them (bits 3-2 = 2: the second
+    # register, 1: K, 0: X), bit 15 clear and coefficient 0, kind 0 unless said.
+    for hw0, kind, what in ((0x0009, 0, 'bits 1-0 = 1, the second register'),
+                            (0x0009, 2, 'bits 1-0 = 1, the second register, kind 2 at 0x2F7'),
+                            (0x000B, 3, 'bits 1-0 = 3, the second register, kind 3 at 0x2F7'),
+                            (0x0005, 0, 'bits 1-0 = 1, K'),
+                            (0x0072, 0, 'bits 1-0 = 2, X, bits 6-4 = 7'),
+                            (0x0002, 0, 'bits 1-0 = 2, X')):
+        observe(f'{what} ({hw0:#06x}), bit 15 clear, coefficient 0',
+                step(kind=kind, addr=0x2F7, hw0=hw0, bit15=False, coef=0))
+
+    # Part 3: format 00's bits 8, 9, 12 and 7, alone with bits 6-4 = 7 (bit 15 clear, coefficient 0), and bits 8
+    # and 9 with the result as the input (bits 3-2 = 3), bit 15 set, as Filter+Drive pairs them.
+    for hw0, what in ((0x0170, 'bit 8'), (0x0270, 'bit 9'), (0x1070, 'bit 12'), (0x00F0, 'bit 7')):
+        observe(f'{what} with bits 6-4 = 7 ({hw0:#06x}), bit 15 clear, coefficient 0',
+                step(hw0=hw0, bit15=False, coef=0))
+    for hw0, what in ((0x010C, 'bit 8'), (0x030C, 'bits 9 and 8'), (0x020C, 'bit 9')):
+        observe(f'{what}, the result as input ({hw0:#06x}), bit 15 set, coefficient 0x4000',
+                step(hw0=hw0, coef=0x4000))
+    observe('bit 12, the second register as input, bits 6-4 = 7 (0x1078), bit 15 set, coefficient 0x4000',
+            step(hw0=0x1078, coef=0x4000))
+
+    # Part 4: the K input with bits 6-4 = 7 and bit 15 set, and the store of the second register (kind 2), as
+    # Filter+Drive writes it.
+    observe('K as input, bits 6-4 = 7 (0x0074), bit 15 set, coefficient 0x4000, kind 2 at 0x2F7',
+            step(kind=2, addr=0x2F7, hw0=0x0074, coef=0x4000))
+
+    # Part 5: is code 6 an overflow? The result made by a product that saturates (0x60000000 x 0.5 x 16), or one
+    # that doesn't, then format 10 0x8060 at 0x006 = 0x4000: does the second register take 0x40000000?
+    saturating = step(coef=0x4000, scale=3)
+    observe('format 10 0x8060 at 0x006 = 0x4000, after a product that saturates', (0x8060, 0x006, 0x4000),
+            start=saturating)
+    observe('format 10 0x8060 at 0x006 = 0x4000, after one that does not', (0x8060, 0x006, 0x4000))
+    observe('format 10 0x8060 at 0x00E = 0x4000 (code E), after a product that saturates', (0x8060, 0x00E, 0x4000),
+            start=saturating)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session24():
+    """The twenty-fourth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md): the three readings
+    the core model (crates/four0four-next-machine/src/wsp_core.rs) still guesses for 1.07's Filter+Drive. Which data
+    word R is (the word the R input, the coefficient V of bits 1-0 and bit 9 read; session 23's ring held one value
+    throughout), against loads of the ring at the step's address and 128, 256 and 384 words on, in the same pass;
+    what kinds 5-7 do: most of Filter+Drive's point at 0x0C0-0x0FF, which suggests the working RAM (0x3000-0x30BF,
+    three blocks of 64), so each is run with the working RAM marked and read back; and whether code 6 holds after
+    the second register's arithmetic saturates. Our own combinations of bits."""
+    marker = 0x005A5A00
+    quarters = (0x01000000, 0x02000000, 0x03000000, 0x04000000)   # ring 0x000-0x07F, 0x080-0x0FF, ... (absolute)
+    banks = 0x05000000                                             # 0x244-0x2EF
+    lines = ['# WSP probe, session 24 (docs/plans/wsp-probe-session-24.md). Made by scripts/wsp-probe.py session24.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F4: 0x00000000, 0x2F5: 0x60000000, 0x2F6: 0x08000000,
+             0x2F7: 0x20000000, 0x2F8: 0x12340000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F4 = 0, 0x2F5 = 0x60000000, 0x2F6 = 0x08000000, '
+             '0x2F7 = 0x20000000, 0x2F8 = 0x12340000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 9')
+
+    load = lambda a: step(kind=4, addr=a, bit15=False)
+    plain = step(bit15=False)
+    copy = step(scale=1)                      # X x 0.5 x 2: X itself, as the result
+
+    def run(comment, program, count, iram=False):
+        # Clear; the ring in four quarters and 0x244-0x2EF filled; the results marked (and, with iram, the working
+        # RAM: each block of 64 filled, and the words at 0x03 and 0x23 of each marked); run; read three times (and
+        # the working RAM once).
+        assert len(program) <= 64
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        for _ in range(2):
+            for q, v in enumerate(quarters):
+                add(f'FILL 1 {0x80 * q:#05x} 0x80 {v:#010x}')
+            add(f'FILL 1 0x244 0xac {banks:#010x}')
+            add(f'FILL 1 0x300 {count:#x} {marker:#010x}')
+            add('SPIN 2000')
+        if iram:   # once: 1.07's driver writes the working RAM once
+            for b in range(3):
+                add(f'FILL 1 {0x3000 + 0x40 * b:#06x} 0x40 {0x0A000000 + b * 0x01000000:#010x}')
+                for o in (0x03, 0x23):
+                    add(f'MEM 1 {0x3000 + 0x40 * b + o:#06x} {0x0A000000 + b * 0x01000000 + o * 0x10000:#010x}')
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        add('WAIT 10')
+        for _ in range(3):
+            add(f'READMEM 1 0x300 {count}')
+            add('SPIN 2000')
+        if iram:
+            add('READMEM 1 0x3000 192')
+
+    # Part 1: which word R is. In one pass: the ring words at 0x010, 0x090, 0x110 and 0x190 loaded and stored (one
+    # in each quarter, whatever the base); then R x 1 at 0x010, at 0x010 with coefficient 0x4080 (low bits 0x080,
+    # in case the coefficient addresses it), at 0x2F7 (0x20000000, or the ring's 0x0F7) and at 0x2F8; the second
+    # register (0x40000000) x V at 0x010; and bit 9's write (0 + R) at 0x010, stored with 2.
+    def r_test(comment):
+        program = [load(0x2F0), step(hw0=0x0060, coef=0x4000, bit15=False), plain]
+        k = 0
+        for a in (0x010, 0x090, 0x110, 0x190):
+            program += [load(a), plain, copy, store(0x300 + k)]
+            k += 1
+        for addr, coef in ((0x010, 0x4000), (0x010, 0x4080), (0x2F7, 0x4000), (0x2F8, 0x4000)):
+            program += [step(hw0=0x0004, addr=addr, coef=coef, scale=1), store(0x300 + k)]
+            k += 1
+        program += [step(hw0=0x0009, addr=0x010, coef=0, bit15=False), store(0x300 + k),
+                    step(hw0=0x0200, addr=0x010, coef=0, bit15=False), plain, store(0x301 + k, 2)]
+        run(comment, program, k + 2)
+
+    r_test('R: ring words 0x010, 0x090, 0x110, 0x190 loaded; R x 1 at 0x010, at 0x010 with coefficient 0x4080, '
+           'at 0x2F7, at 0x2F8; the second register x V at 0x010; bit 9 at 0x010')
+
+    # Part 2: kinds 5-7, with the working RAM marked (blocks 0x0A000000, 0x0B000000, 0x0C000000; words 0x03 and
+    # 0x23 of each 0x0Abb0000 + offset << 16). X 0x60000000, the result 0x30000000, the second register 0x10000000;
+    # the step under test; then the result, the second and third registers, X, R x 1 at the step's address and
+    # bit 9's write there, stored; and the working RAM read. A store into it shows which register and which word;
+    # a load shows in X, R or the registers.
+    def kind(comment, *under_test):
+        program = [load(0x2F5), step(coef=0x4000), step(hw0=0x0060, coef=0x1000, bit15=False), plain,
+                   *under_test, plain, plain, store(0x300), store(0x301, 2), store(0x302, 3), copy, store(0x303)]
+        a = under_test[-1][1] & 0x3FF
+        program += [step(hw0=0x0004, addr=a, coef=0x4000, scale=1), store(0x304),
+                    step(hw0=0x0200, addr=a, coef=0, bit15=False), plain, store(0x305, 2)]
+        run(comment, program, 6, iram=True)
+
+    k = lambda kind_, addr=0x0C3, hw0=0, bit15=False, coef=0: step(kind=kind_, addr=addr, hw0=hw0, bit15=bit15,
+                                                                    coef=coef)
+    kind('control: a plain step, the working RAM marked', plain)
+    for n in (5, 6, 7):
+        kind(f'kind {n} at 0x0C3', k(n))
+    for n in (5, 6, 7):
+        kind(f'kind {n} at 0x0C3 with first-halfword bit 10', k(n, hw0=0x0400))
+    kind('kind 7 at 0x0C3, bit 15 set, coefficient 0x4000 (X x 0.5)', k(7, bit15=True, coef=0x4000))
+    kind('kind 4 (load X) at 0x0C3: the ring or the working RAM?', k(4))
+    kind('kind 7 at 0x0E3', k(7, addr=0x0E3))
+    kind('kind 6 at 0x0E3 with bit 10', k(6, addr=0x0E3, hw0=0x0400))
+    kind('kind 7, then kind 5 three steps on, both at 0x0C3 with bit 10', k(7, hw0=0x0400), plain, plain,
+         k(5, hw0=0x0400))
+    kind('kind 7 at ring 0x020', k(7, addr=0x020))
+
+    # Part 3: code 6 after the second register's arithmetic saturates (0x30000000 + 0x60000000, bit 8), or doesn't
+    # (+ 0x08000000); and code E after it saturates. Format 10 0x8060 = 0x4000: does the register take 0x40000000?
+    def code(comment, x_at, f10_addr):
+        program = [load(0x2F5), step(coef=0x4000), load(x_at), plain, step(hw0=0x0170, coef=0, bit15=False),
+                   plain, (0x8060, f10_addr, 0x4000), plain, store(0x300, 2)]
+        run(comment, program, 1)
+
+    code('code 6 (0x8060 at 0x006) after 0x30000000 + 0x60000000, saturated', 0x2F5, 0x006)
+    code('code 6 after 0x30000000 + 0x08000000, not saturated', 0x2F6, 0x006)
+    code('code E (0x8060 at 0x00E) after 0x30000000 + 0x60000000, saturated', 0x2F5, 0x00E)
+
+    r_test('R again, at the end')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session25():
+    """The twenty-fifth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md). Session 24 found R and
+    B to be latches that kind 5-7 steps set; this asks from which word, and whether at once, with the ring filled in
+    sixteen blocks of distinct values and each address the step uses loaded in the same pass. And first-halfword bit
+    10, which 1.07's Filter+Drive sets in 56 steps and no session had measured: with R and B set to known values, its
+    part in the register write. Each part also reads the whole ring, for any word a step writes. Our own
+    combinations of bits."""
+    lines = ['# WSP probe, session 25 (docs/plans/wsp-probe-session-25.md). Made by scripts/wsp-probe.py session25.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x40000000, 0x2F3: 0xC0000000, 0x2F5: 0x60000000, 0x2F8: 0x12340000}
+    new_mark('0x2F0 = 0x40000000, 0x2F3 = 0xC0000000, 0x2F5 = 0x60000000, 0x2F8 = 0x12340000; read back')
+    for _ in range(12):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 9')
+
+    load = lambda a: step(kind=4, addr=a, bit15=False)
+    plain = step(bit15=False)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    r_read = step(hw0=0x0004, scale=1)                     # R x 0.5 x 2: R, as the result
+    b_read = step(hw0=0x0200, coef=0, bit15=False)         # the second register = 0 + B
+    block = lambda i: (i + 1) * 0x00110000                 # the ring's absolute block i of 32 words
+
+    def part(comment, under_test, loads=(), latches=False):
+        # The ring in sixteen blocks, 0x244-0x2EF and the results marked. In one pass: R and B read (0x300, 0x301);
+        # the words at `loads` loaded and stored (0x302-); with `latches`, R set from 0x0C3 (kind 7) and B from
+        # 0x0E3 (kind 5); X 0x60000000, the result 0x30000000, the second register 0x10000000; the steps under test;
+        # then the result, the second and third registers, X, R and B stored. Read twice, and the ring once.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        for i in range(16):
+            add(f'FILL 1 {0x20 * i:#05x} 0x20 {block(i):#010x}')
+        add('FILL 1 0x244 0xac 0x05000000')
+        add('FILL 1 0x300 0x10 0x005a5a00')
+        add('SPIN 2000')
+        program = [load(0x2F5), step(coef=0x4000), plain, r_read, store(0x300), b_read, plain, store(0x301, 2)]
+        k = 2
+        for a in loads:
+            program += [load(a), plain, copy, store(0x300 + k)]
+            k += 1
+        if latches:
+            program += [step(kind=7, addr=0x0C3, bit15=False, coef=0), step(kind=5, addr=0x0E3, bit15=False, coef=0)]
+        program += [load(0x2F5), step(coef=0x4000), step(hw0=0x0060, coef=0x1000, bit15=False), plain,
+                    *under_test,
+                    store(0x300 + k), store(0x301 + k, 2), store(0x302 + k, 3), copy, store(0x303 + k),
+                    r_read, store(0x304 + k), b_read, plain, store(0x305 + k, 2)]
+        assert len(program) <= 64, len(program)
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x300 {k + 6}')
+            add('SPIN 2000')
+        add('READMEM 1 0 0x200')
+
+    k = lambda kind, addr, hw0=0: step(kind=kind, addr=addr, hw0=hw0, bit15=False, coef=0)
+    # The latches: which word, and when.
+    part('kind 5 at 0x0C3', [k(5, 0x0C3)], loads=[0x0C3])
+    part('kind 6 at 0x0C3', [k(6, 0x0C3)], loads=[0x0C3])
+    part('kind 7 at 0x0C3', [k(7, 0x0C3)], loads=[0x0C3])
+    part('kind 7 at 0x0E3', [k(7, 0x0E3)], loads=[0x0E3])
+    part('kind 6 at ring 0x020', [k(6, 0x020)], loads=[0x020])
+    part('kind 7 at 0x2F8 (0x12340000)', [k(7, 0x2F8)], loads=[0x2F8])
+    part('kind 6 with bit 10 at 0x0C3', [k(6, 0x0C3, 0x0400)], loads=[0x0C3])
+    part('kind 7 at 0x0E3, R read at the very next step', [k(7, 0x0E3), r_read], loads=[0x0E3])
+    # Bit 10, with R from 0x0C3 and B from 0x0E3 (both loaded too): the result 0x30000000, X 0x60000000.
+    lat = dict(loads=[0x0C3, 0x0E3], latches=True)
+    part('bit 10 with bits 6-4 = 7 (0x0470)', [step(hw0=0x0470, coef=0, bit15=False)], **lat)
+    part('bit 10 alone (0x0400)', [step(hw0=0x0400, coef=0, bit15=False)], **lat)
+    part('bits 10 and 8 (0x0570)', [step(hw0=0x0570, coef=0, bit15=False)], **lat)
+    part('bits 10 and 11 (0x0C70)', [step(hw0=0x0C70, coef=0, bit15=False)], **lat)
+    part('bit 10, bits 6-4 = 7, kind 7 at 0x0103: the old R or the new?', [k(7, 0x103, 0x0470)],
+         loads=[0x0C3, 0x0E3, 0x103], latches=True)
+    part('bits 1-0 = 2 with X (0x0002), R and B apart', [step(hw0=0x0002, coef=0, bit15=False)], **lat)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session26():
+    """The twenty-sixth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md). Session 25 left two
+    things open on Filter+Drive's path. Values 3, 6 and 7 of bits 10-8, the register write's addend: measured here with
+    R, B and C each set to a different known word, alone, added to the result, and with the kinds and bits 1.07 pairs
+    them with. And kind 7's change to R: three steps keep the third register counting up by 0x100 a sample and store
+    it in ring word 0, so the ring holds a ramp whose every word differs, and a ring word R takes tells its relative
+    address. Our own combinations of bits."""
+    lines = ['# WSP probe, session 26 (docs/plans/wsp-probe-session-26.md). Made by scripts/wsp-probe.py session26.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, at):
+        for n, (hw0, hw1, hw2) in enumerate(program, at):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F1: 0x02000000, 0x2F2: 0x04000000, 0x2F3: 0x00330000, 0x2F4: 0x00880000, 0x2F5: 0x60000000,
+             0x2F6: 0x08000000, 0x2F8: 0x12340000, 0x2F9: 0x00ABC000, 0x2FA: 0x00DEF000}
+    new_mark('0x2F1-0x2FA set (R, B, C sources, X, test words); read back')
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 11')
+
+    plain = step(bit15=False)
+    # The ramp: the third register = 0x100 x coefficient + itself (bits 6-4 = 4, bits 10-8 = 5, bit 12), then stored
+    # in ring word 0. The ring base goes down by one a sample, so relative word a holds the count of a samples ago.
+    new_mark('the third register set to 0; then steps 0-2 count it up 0x100 a sample into ring word 0; the ring read')
+    put([(0x1000, 0x0000, 0x0000)], 0)
+    add('WAIT 10')
+    put([step(hw0=0x1540, coef=0x0001, bit15=False), plain, store(0x000, 3)], 0)
+    add('WAIT 50')
+    for _ in range(2):
+        add('READMEM 1 0 0x200')
+        add('SPIN 2000')
+
+    load = lambda a: step(kind=4, addr=a, bit15=False)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    r_read = step(hw0=0x0004, scale=1)                     # R x 0.5 x 2: R, as the result
+    b_read = step(hw0=0x0200, coef=0, bit15=False)         # the second register = 0 + B
+    v_read = step(hw0=0x0001, coef=0)                      # X x V, as the result
+    k = lambda kind, addr, hw0=0, coef=0: step(kind=kind, addr=addr, hw0=hw0, bit15=False, coef=coef)
+
+    def part(comment, under_test, loads=(), latches=(), ring=False):
+        # Steps 0-2 (the ramp) stay. From step 3, each result stored in its own word from 0x300, named in the
+        # comment line: the count, R and B at the start of the pass; the ring words at `loads`; X 0x60000000, the
+        # result 0x30000000, the second register 0x10000000; `latches`; the steps under test, where 'R' reads R
+        # there; then the result, the second and third registers, X, R, X x V and B. Read twice.
+        new_mark(comment)
+        add('CLEAR 1 3 61')
+        add('FILL 1 0x300 0x20 0x005a5a00')
+        add('SPIN 2000')
+        names, program = [], []
+
+        def keep(name, *steps, f=1):
+            program.extend(steps)
+            program.append(store(0x300 + len(names), f))
+            names.append(name)
+
+        keep('count', f=3)
+        keep('R before', r_read)
+        keep('B before', b_read, plain, f=2)
+        for a in loads:
+            keep(f'ring {a:#05x}', load(a), plain, copy)
+        program.extend([load(0x2F5), step(coef=0x4000), step(hw0=0x0060, coef=0x1000, bit15=False), plain])
+        program.extend(latches)
+        for s in under_test:
+            if s == 'R':
+                keep('R here', r_read)
+            else:
+                program.append(s)
+        keep('result')
+        keep('second', f=2)
+        keep('third', f=3)
+        keep('X', copy)
+        keep('R', r_read)
+        keep('X x V', v_read)
+        keep('B', b_read, plain, f=2)
+        assert len(program) <= 61 and len(names) <= 0x20, (len(program), len(names))
+        add(f'# 0x300-: {", ".join(names)}')
+        put(program, 3)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x300 {len(names)}')
+            add('SPIN 2000')
+        if ring:
+            add('READMEM 1 0 0x200')
+
+    # Kind 7 and R. The ring is a ramp, so any ring word R takes names its relative address.
+    r_known = k(6, 0x2F1)                                  # R = 0x02000000 first
+    part('kind 7 at ring 0x0C3, as session 25', [k(7, 0x0C3)], loads=[0x0C3, 0x080], ring=True)
+    part('kind 7 at ring 0x0E3, as session 25', [k(7, 0x0E3)], loads=[0x0E3, 0x080])
+    part('R = 0x02000000, then kind 7 at ring 0x0C3', [r_known, k(7, 0x0C3)], loads=[0x0C3, 0x080])
+    part('R = 0x02000000, then kind 7 at 0x2F3 (0x00330000)', [r_known, k(7, 0x2F3)], loads=[0x080])
+    part('R = 0x02000000, then kind 7 at 0x2F4 (0x00880000)', [r_known, k(7, 0x2F4)], loads=[0x080])
+    part('R = 0x02000000, then kind 7 at 0x2F8 (0x12340000)', [r_known, k(7, 0x2F8)], loads=[0x080])
+    part('R = 0x02000000, kind 7 at 0x2F3, kind 5 at 0x2F2', [r_known, k(7, 0x2F3), k(5, 0x2F2)], loads=[0x080])
+    part('R = 0x02000000, kind 7 at 0x2F3, kind 7 at 0x2F4', [r_known, k(7, 0x2F3), k(7, 0x2F4)], loads=[0x080])
+    part('R = 0x02000000, kind 7 at 0x2F3, R read at once and two steps on', [r_known, k(7, 0x2F3), 'R', plain, 'R'],
+         loads=[0x080])
+
+    # Bits 10-8 = 3, 6 and 7, with C 0x08000000, R 0x02000000 and B 0x04000000 set in that order each pass, X
+    # 0x60000000, the result 0x30000000, the second register 0x10000000, the third the count, and the word at the
+    # step's address 0x00ABC000. Each result is one of these, or a sum, and says which.
+    lat = dict(latches=[k(7, 0x2F6), k(6, 0x2F1), k(5, 0x2F2)])
+    t = lambda hw0, kind=0, addr=0x2F9, coef=0, bit15=False: [step(kind, bit15, addr, coef, hw0)]
+    part('bits 10-8 = 3 alone (0x0300)', t(0x0300), **lat)
+    part('bits 10-8 = 6 alone (0x0600)', t(0x0600), **lat)
+    part('bits 10-8 = 7 alone (0x0700)', t(0x0700), **lat)
+    part('3 with the result (0x0370)', t(0x0370), **lat)
+    part('6 with the result (0x0670)', t(0x0670), **lat)
+    part('7 with the result (0x0770)', t(0x0770), **lat)
+    part('3 taken from the result (0x0B70)', t(0x0B70), **lat)
+    part('3 with a kind 4 load at 0x2FA (0x00DEF000)', t(0x0300, kind=4, addr=0x2FA), **lat)
+    part('3 with the result and a kind 5 at 0x2FA', t(0x0370, kind=5, addr=0x2FA), **lat)
+    part('6 with a kind 4 load at 0x2FA', t(0x0600, kind=4, addr=0x2FA), **lat)
+    part('7 with an unwritten product, coefficient 0x2000', t(0x0700, coef=0x2000), **lat)
+    part('7 with bits 1-0 = 2, product written (0x0702)', t(0x0702, bit15=True), **lat)
+    part('3 with the result times 0.5 written (0x030C)', t(0x030C, coef=0x4000, bit15=True), **lat)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session27():
+    """The twenty-seventh session, for the WSP run milestone (docs/plans/wsp-run-milestone.md). Session 26 found
+    that bits 1-0 = 1 with the X input take C's low half, where sessions 23 and 25 fit its top half with other inputs
+    and with bits 1-0 = 2. This sets C to words whose halves differ (and differ in sign), and runs every bits 1-0
+    mode with every input 1.07's Filter+Drive uses, and bits 1-0 = 2 with bit 15 and a coefficient, each product
+    stored. Our own combinations of bits."""
+    lines = ['# WSP probe, session 27 (docs/plans/wsp-probe-session-27.md). Made by scripts/wsp-probe.py session27.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    # C sources: top half 0.125, low half 0xC000; top 0.75, low 0x2000; top -0.5, low 0x4000; and 0.
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x1000C000, 0x2F4: 0x60002000,
+             0x2F5: 0x60000000, 0x2F6: 0xC0004000}
+    new_mark('0x2F0-0x2F6 set (C sources, R 0x40000000, B 0x04000000, X); read back')
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 7')
+
+    plain = step(bit15=False)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    r_read = step(hw0=0x0004, scale=1)                     # R x 0.5 x 2: R, as the result
+    b_read = step(hw0=0x0200, coef=0, bit15=False)         # the second register = 0 + B
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    # (name, hw0, bit 15, coefficient): the result-input one first, while the result is 0x30000000.
+    tests = [('1 result in', 0x000D, False, 0), ('1 X in', 0x0001, False, 0), ('1 R in', 0x0005, False, 0),
+             ('1 second in', 0x0009, False, 0), ('1 X in b15 0.5', 0x0001, True, 0x4000),
+             ('2 X in', 0x0002, False, 0), ('2 second in', 0x000A, False, 0),
+             ('2 X in b15 0.5', 0x0002, True, 0x4000), ('2 X in b15 0.25', 0x0002, True, 0x2000),
+             ('2 second in b15 0.5', 0x000A, True, 0x4000), ('3 second in', 0x000B, False, 0),
+             ('3 X in', 0x0003, False, 0)]
+
+    def part(comment, c_from, ring_fill=None):
+        # X 0x60000000, the result 0x30000000, the second register 0x10000000, the third 0x08000000; C from
+        # `c_from`, R 0x40000000, B 0x04000000; then each test, its result stored in its own word from 0x300;
+        # then the second and third registers, X, R and B. Read twice.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        if ring_fill is not None:
+            for i in range(16):
+                add(f'FILL 1 {0x20 * i:#05x} 0x20 {ring_fill:#010x}')
+        add('FILL 1 0x300 0x20 0x005a5a00')
+        add('SPIN 2000')
+        names, program = [], []
+
+        def keep(name, *steps, f=1):
+            program.extend(steps)
+            program.append(store(0x300 + len(names), f))
+            names.append(name)
+
+        program.extend([step(kind=4, addr=0x2F5, bit15=False), step(coef=0x4000),
+                        step(hw0=0x0060, coef=0x1000, bit15=False), step(hw0=0x1060, coef=0x0800, bit15=False),
+                        k(7, c_from), k(6, 0x2F1), k(5, 0x2F2), plain, plain])
+        for name, hw0, bit15, coef in tests:
+            keep(name, step(hw0=hw0, bit15=bit15, coef=coef))
+        keep('second', plain, f=2)
+        keep('third', f=3)
+        keep('X', copy)
+        keep('R', r_read)
+        keep('B', b_read, plain, f=2)
+        assert len(program) <= 64 and len(names) <= 0x20, (len(program), len(names))
+        add(f'# 0x300-: {", ".join(names)}')
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x300 {len(names)}')
+            add('SPIN 2000')
+
+    part('C = 0x1000C000 (top 0.125, low 0xC000) from 0x2F3', 0x2F3)
+    part('C = 0x60002000 (top 0.75, low 0x2000) from 0x2F4', 0x2F4)
+    part('C = 0xC0004000 (top -0.5, low 0x4000) from 0x2F6', 0x2F6)
+    part('C = 0 from 0x2F0', 0x2F0)
+    part('C = 0x1000C000 from ring 0x0C3, the ring filled with it', 0x0C3, ring_fill=0x1000C000)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def session28():
+    """The twenty-eighth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 7). 1.07's Isolator
+    leans on three step forms no session has measured: bits 6-4 = 1 with an addend (taken as the register itself,
+    so the bands add), bits 1-0 = 3 with bit 15 (bit 15 changes what 2 does), and bits 1-0 = 1 with bit 15 at scale
+    x4 with a register write. This runs each, with C set to words whose halves differ, and steps shaped like
+    Isolator's (in kinds of step, not copied). Our own combinations of bits."""
+    lines = ['# WSP probe, session 28 (docs/plans/wsp-probe-session-28.md). Made by scripts/wsp-probe.py session28.',
+             '# Outputs unplugged. Core 1 is written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    # C sources: top 0.125, low 1/16; top 0.25, low 1/32; top 0.125, low 0.75 (as session 27).
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x10001000, 0x2F4: 0x20000800,
+             0x2F5: 0x60000000, 0x2F6: 0x1000C000}
+    new_mark('0x2F0-0x2F6 set (C sources, R 0x40000000, B 0x04000000, X); read back')
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 7')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    second_preset = step(hw0=0x0060, coef=0x1000, bit15=False)          # the second register = 0x10000000
+    third_preset = step(hw0=0x1060, coef=0x0800, bit15=False)           # the third register = 0x08000000
+
+    def part(comment, c_from, body):
+        # X 0x60000000, the result 0x30000000, the second register 0x10000000, the third 0x08000000; C from
+        # `c_from`, R 0x40000000, B 0x04000000; then `body(keep, slot)`, each result in its own word from 0x300.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('FILL 1 0x300 0x20 0x005a5a00')
+        add('SPIN 2000')
+        names, program = [], []
+
+        def keep(name, *steps, f=1):
+            program.extend(steps)
+            program.append(store(0x300 + len(names), f))
+            names.append(name)
+
+        def slot(name):
+            names.append(name)
+            return 0x300 + len(names) - 1
+
+        program.extend([step(kind=4, addr=0x2F5, bit15=False), step(coef=0x4000), second_preset, third_preset,
+                        k(7, c_from), k(6, 0x2F1), k(5, 0x2F2), plain, plain])
+        body(keep, slot, program)
+        assert len(program) <= 64 and len(names) <= 0x20, (len(program), len(names))
+        add(f'# 0x300-: {", ".join(names)}')
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x300 {len(names)}')
+            add('SPIN 2000')
+
+    def products(keep, slot, program):
+        for name, hw0, bit15, coef, scale in [
+                ('1 X b15 x4', 0x0001, True, 0, 2), ('1 X x4', 0x0001, False, 0, 2),
+                ('3 X b15 0.5', 0x0003, True, 0x4000, 0), ('3 X b15 0.25', 0x0003, True, 0x2000, 0),
+                ('3 X b15 x4', 0x0003, True, 0, 2), ('3 second b15 0.5', 0x000B, True, 0x4000, 0),
+                ('3 X x4', 0x0003, False, 0, 2)]:
+            keep(name, step(hw0=hw0, bit15=bit15, coef=coef, scale=scale))
+        # Isolator-shaped: bits 1-0 = 1, bit 15, x4, the second register = the result, a kind 5 in the step; then
+        # bits 1-0 = 3, bit 15, x4, the third register = the result, a kind 2 store of the second register.
+        keep('I1 result', step(hw0=0x0071, kind=5, addr=0x2F2, coef=0, scale=2))
+        keep('I1 second', plain, f=2)
+        program.append(step(hw0=0x1073, kind=2, addr=slot('I2 its store'), coef=0, scale=2))
+        keep('I2 result')
+        keep('I2 third', plain, f=3)
+        keep('B', step(hw0=0x0200, coef=0, bit15=False), plain, f=2)
+
+    part('C = 0x10001000 (top 0.125, low 1/16) from 0x2F3', 0x2F3, products)
+    part('C = 0x20000800 (top 0.25, low 1/32) from 0x2F4', 0x2F4, products)
+    part('C = 0x1000C000 (top 0.125, low 0.75) from 0x2F6', 0x2F6, products)
+
+    def accumulate(keep, slot, program):
+        # Bits 6-4 = 1 with an addend, from the second register 0x10000000 (the third 0x08000000) each time.
+        for name, hw0 in [('0x0110 +X', 0x0110), ('0x0210 +B', 0x0210), ('0x0310 +R', 0x0310),
+                          ('0x0410 +second', 0x0410), ('0x0910 -X', 0x0910), ('0x0010 alone', 0x0010)]:
+            program.extend([second_preset, plain, step(hw0=hw0, coef=0, bit15=False), plain])
+            keep(f'{name}: second', f=2)
+        for name, hw0 in [('0x1110 third +X', 0x1110), ('0x1510 third +third', 0x1510)]:
+            program.extend([second_preset, third_preset, plain, step(hw0=hw0, coef=0, bit15=False), plain])
+            keep(f'{name}: third', f=3)
+            keep(f'{name}: second', f=2)
+
+    part('bits 6-4 = 1 with an addend', 0x2F3, accumulate)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('asm', help='text to PROBE.IN')
+    a.add_argument('text')
+    a.add_argument('-o', default='PROBE.IN')
+    s = sub.add_parser('show', help='PROBE.OUT, readable')
+    s.add_argument('results')
+    g = sub.add_parser('session1', help="the first session's experiments, as text")
+    g.add_argument('-o', help='file to write (default: standard output)')
+    g.add_argument('--asm', help='also write them as an experiment file here')
+    g2 = sub.add_parser('session2', help="the second session's experiments, as text")
+    g2.add_argument('-o', help='file to write (default: standard output)')
+    g2.add_argument('--asm', help='also write them as an experiment file here')
+    g3 = sub.add_parser('session3', help="the third session's experiments, as text")
+    g3.add_argument('-o', help='file to write (default: standard output)')
+    g3.add_argument('--asm', help='also write them as an experiment file here')
+    g4 = sub.add_parser('session4', help="the fourth session's experiments, as text")
+    g4.add_argument('-o', help='file to write (default: standard output)')
+    g4.add_argument('--asm', help='also write them as an experiment file here')
+    g5 = sub.add_parser('session5', help="the fifth session's experiments, as text")
+    g5.add_argument('-o', help='file to write (default: standard output)')
+    g5.add_argument('--asm', help='also write them as an experiment file here')
+    g6 = sub.add_parser('session6', help="the sixth session's experiments, as text")
+    g6.add_argument('-o', help='file to write (default: standard output)')
+    g6.add_argument('--asm', help='also write them as an experiment file here')
+    g7 = sub.add_parser('session7', help="the seventh session's experiments, as text")
+    g7.add_argument('-o', help='file to write (default: standard output)')
+    g7.add_argument('--asm', help='also write them as an experiment file here')
+    g8 = sub.add_parser('session8', help="the eighth session's experiments, as text")
+    g8.add_argument('-o', help='file to write (default: standard output)')
+    g8.add_argument('--asm', help='also write them as an experiment file here')
+    g9 = sub.add_parser('session9', help="the ninth session's experiments, as text")
+    g9.add_argument('-o', help='file to write (default: standard output)')
+    g9.add_argument('--asm', help='also write them as an experiment file here')
+    g10 = sub.add_parser('session10', help="the tenth session's experiments, as text")
+    g10.add_argument('-o', help='file to write (default: standard output)')
+    g10.add_argument('--asm', help='also write them as an experiment file here')
+    g11 = sub.add_parser('session11', help="the eleventh session's experiments, as text")
+    g11.add_argument('-o', help='file to write (default: standard output)')
+    g11.add_argument('--asm', help='also write them as an experiment file here')
+    g12 = sub.add_parser('session12', help="the twelfth session's experiments, as text")
+    g12.add_argument('-o', help='file to write (default: standard output)')
+    g12.add_argument('--asm', help='also write them as an experiment file here')
+    g13 = sub.add_parser('session13', help="the thirteenth session's experiments, as text")
+    g13.add_argument('-o', help='file to write (default: standard output)')
+    g13.add_argument('--asm', help='also write them as an experiment file here')
+    g14 = sub.add_parser('session14', help="the fourteenth session's experiments, as text")
+    g14.add_argument('-o', help='file to write (default: standard output)')
+    g14.add_argument('--asm', help='also write them as an experiment file here')
+    g15 = sub.add_parser('session15', help="the fifteenth session's experiments, as text")
+    g15.add_argument('-o', help='file to write (default: standard output)')
+    g15.add_argument('--asm', help='also write them as an experiment file here')
+    g16 = sub.add_parser('session16', help="the sixteenth session's experiments, as text")
+    g16.add_argument('-o', help='file to write (default: standard output)')
+    g16.add_argument('--asm', help='also write them as an experiment file here')
+    g17 = sub.add_parser('session17', help="the seventeenth session's experiments, as text")
+    g17.add_argument('-o', help='file to write (default: standard output)')
+    g17.add_argument('--asm', help='also write them as an experiment file here')
+    g18 = sub.add_parser('session18', help="the eighteenth session's experiments, as text")
+    g18.add_argument('-o', help='file to write (default: standard output)')
+    g18.add_argument('--asm', help='also write them as an experiment file here')
+    g19 = sub.add_parser('session19', help="the nineteenth session's experiments, as text")
+    g19.add_argument('-o', help='file to write (default: standard output)')
+    g19.add_argument('--asm', help='also write them as an experiment file here')
+    g20 = sub.add_parser('session20', help="the twentieth session's experiments, as text")
+    g20.add_argument('-o', help='file to write (default: standard output)')
+    g20.add_argument('--asm', help='also write them as an experiment file here')
+    g21 = sub.add_parser('session21', help="the twenty-first session's experiments, as text")
+    g21.add_argument('-o', help='file to write (default: standard output)')
+    g21.add_argument('--asm', help='also write them as an experiment file here')
+    g22 = sub.add_parser('session22', help="the twenty-second session's experiments, as text")
+    g22.add_argument('-o', help='file to write (default: standard output)')
+    g22.add_argument('--asm', help='also write them as an experiment file here')
+    g23 = sub.add_parser('session23', help="the twenty-third session's experiments, as text")
+    g23.add_argument('-o', help='file to write (default: standard output)')
+    g23.add_argument('--asm', help='also write them as an experiment file here')
+    g24 = sub.add_parser('session24', help="the twenty-fourth session's experiments, as text")
+    g24.add_argument('-o', help='file to write (default: standard output)')
+    g24.add_argument('--asm', help='also write them as an experiment file here')
+    g25 = sub.add_parser('session25', help="the twenty-fifth session's experiments, as text")
+    g25.add_argument('-o', help='file to write (default: standard output)')
+    g25.add_argument('--asm', help='also write them as an experiment file here')
+    g26 = sub.add_parser('session26', help="the twenty-sixth session's experiments, as text")
+    g26.add_argument('-o', help='file to write (default: standard output)')
+    g26.add_argument('--asm', help='also write them as an experiment file here')
+    g27 = sub.add_parser('session27', help="the twenty-seventh session's experiments, as text")
+    g27.add_argument('-o', help='file to write (default: standard output)')
+    g27.add_argument('--asm', help='also write them as an experiment file here')
+    g28 = sub.add_parser('session28', help="the twenty-eighth session's experiments, as text")
+    g28.add_argument('-o', help='file to write (default: standard output)')
+    g28.add_argument('--asm', help='also write them as an experiment file here')
+    args = ap.parse_args()
+    if args.cmd == 'asm':
+        data = assemble(open(args.text).read())
+        open(args.o, 'wb').write(data)
+        print(f'wrote {args.o}: {(len(data) - 4) // 16} records')
+        print(f'results: at most {bound(open(args.text).read())} bytes (the probe keeps up to {OUT_MAX})')
+    elif args.cmd == 'show':
+        show(open(args.results, 'rb').read())
+    else:
+        text = {'session1': session1, 'session2': session2, 'session3': session3,
+                'session4': session4, 'session5': session5,
+                'session6': session6, 'session7': session7,
+                'session8': session8, 'session9': session9, 'session10': session10,
+                'session11': session11, 'session12': session12, 'session13': session13,
+                'session14': session14, 'session15': session15, 'session16': session16,
+                'session17': session17, 'session18': session18,
+                'session19': session19, 'session20': session20,
+                'session21': session21, 'session22': session22,
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28}[args.cmd]()
+        if args.o:
+            open(args.o, 'w').write(text)
+        else:
+            sys.stdout.write(text)
+        if args.asm:
+            open(args.asm, 'wb').write(assemble(text))
+        if bound(text) > OUT_MAX:
+            raise SystemExit(f'results may reach {bound(text)} bytes: the probe keeps up to {OUT_MAX}')
+
+
+if __name__ == '__main__':
+    main()
