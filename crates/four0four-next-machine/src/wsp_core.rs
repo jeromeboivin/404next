@@ -1,5 +1,5 @@
 //! One WSP core run as a program, from what the probe measured on the chip (`docs/hardware/wsp.md`,
-//! "On the chip", sessions 1–28). The WSP run milestone (`docs/plans/wsp-run-milestone.md`) uses it
+//! "On the chip", sessions 1–29). The WSP run milestone (`docs/plans/wsp-run-milestone.md`) uses it
 //! offline, beside the bypass stand-in in `wsp.rs`; playback doesn't use it.
 //!
 //! A step is three halfwords. The first halfword's bits 15–14 are the format:
@@ -25,7 +25,9 @@
 //! - **11**: the write, always, and a jump forward by the address's bits 9–4 after one more step,
 //!   when the condition holds (sessions 13, 17–20). Kind 3 ends the pass after one more step
 //!   (session 11).
-//! - **01**: a second operand in the third halfword; not measured beyond loads (session 7).
+//! - **01**: two operands, the kind and address in the second halfword and the same in the third,
+//!   which acts first: loads, stores and latches alike (sessions 7, 21, 29). 0x4000 makes no
+//!   product nor write; 0x4001 the product X × V.
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
 //! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
@@ -39,6 +41,10 @@
 //! - the latches take the word at once;
 //! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
 //! - a low-half product's result written to the second register (not only the third) is >> 15;
+//! - format 01 with two reads (a load and a latch): each takes its own word (session 29 saw the
+//!   latch take another);
+//! - the delay memory: ports 0x308–0x30B write and 0x30C–0x30F read, each at its working-RAM word
+//!   + a pointer that goes down by one a sample (seen for 0x308 to 0x30C only);
 //! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
 //!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
 //!   with X;
@@ -58,6 +64,8 @@ pub const STEPS: usize = 1536;
 pub const WORDS: usize = 1024;
 /// Working RAM words, from index 0x3000.
 pub const RAM_WORDS: usize = 192;
+/// The delay memory's words (8 MB).
+const DELAY_WORDS: usize = 1 << 21;
 
 /// The scale field's factors (second halfword bits 14–13; session 9).
 const SCALE: [i64; 4] = [1, 2, 4, 16];
@@ -104,6 +112,9 @@ pub struct Core {
     pub c: i32,
     /// The second register, carry and overflow as two steps back left them: what conditions test.
     lagged: [(i32, bool, bool); 2],
+    /// The 8 MB delay memory, in words (allocated when first used), and its pointer.
+    pub delay: Vec<u32>,
+    pub delay_pointer: u32,
     unmodelled: BTreeMap<&'static str, u64>,
 }
 
@@ -126,6 +137,8 @@ impl Core {
             b: 0,
             c: 0,
             lagged: [(0, false, false); 2],
+            delay: Vec::new(),
+            delay_pointer: 0,
             unmodelled: BTreeMap::new(),
         }
     }
@@ -329,6 +342,7 @@ impl Core {
             end_after = e;
             pc = next;
         }
+        self.delay_transfers();
         self.base = self.base.wrapping_sub(1) & 0x1FF;
     }
 
@@ -352,7 +366,10 @@ impl Core {
                 }
             }
             1 => {
-                self.guess("format 01");
+                // Sessions 7, 21 and 29 measured 0x4000 and 0x4001, which write no register.
+                if hw0 & 0x3FFE != 0 {
+                    self.guess("format 01 with a register write");
+                }
                 self.register_write(hw0, hw2, 1)
             }
             _ => self.register_write(hw0, hw2, format),
@@ -413,20 +430,22 @@ impl Core {
                 self.result_low = false;
             }
 
-            // The kind: a load, or a store of a register as the step began.
-            match kind {
-                4 => self.x = self.read(addr) as i32,
-                1 => self.write(addr, before.0 as u32),
-                2 => self.write(addr, before.1 as u32),
-                3 if format == 3 => {}
-                3 => self.write(addr, before.2 as u32),
-                5 => self.b = self.read(addr) as i32,
-                6 => self.r = self.read(addr) as i32,
-                7 => self.c = self.read(addr) as i32, // R left alone (session 26)
-                _ => {}
+            // The kind: a load, or a store of a register as the step began. Format 01's third
+            // halfword is a second operand of the same kinds (session 29); it acts first, so when
+            // both load X the first operand's word stays. A latch beside a load read a word with a
+            // low half of 0 there, not its own; Delay needs its own (a coefficient from the ring),
+            // which the model takes, counted.
+            if format == 1 {
+                let (kind2, addr2) = (hw2 >> 10 & 7, hw2 & 0x3FF);
+                if kind2 >= 4 && kind >= 4 && kind2 != kind {
+                    self.guess(
+                        "format 01, a read beside a read: its own word (session 29 disagrees)",
+                    );
+                }
+                self.operand(kind2, addr2, before);
             }
-            if format == 1 && hw2 >> 10 & 7 == 4 {
-                self.x = self.read(hw2 & 0x3FF) as i32; // session 21: the second operand loads
+            if format != 3 || kind != 3 {
+                self.operand(kind, addr, before);
             }
 
             if format == 3 {
@@ -450,6 +469,52 @@ impl Core {
         }
         self.lagged = [self.lagged[1], (self.second, self.carry, self.overflow)];
         (jump, ends)
+    }
+}
+
+impl Core {
+    /// A memory operand: kind 4 loads X, 1–3 store the result, the second or the third register
+    /// as they stood before the step, 5–7 set B, R or C (R left alone by 7: session 26).
+    fn operand(&mut self, kind: u16, addr: u16, before: (i32, i32, i32)) {
+        match kind {
+            4 => self.x = self.read(addr) as i32,
+            1 => self.write(addr, before.0 as u32),
+            2 => self.write(addr, before.1 as u32),
+            3 => self.write(addr, before.2 as u32),
+            5 => self.b = self.read(addr) as i32,
+            6 => self.r = self.read(addr) as i32,
+            7 => self.c = self.read(addr) as i32,
+            _ => {}
+        }
+    }
+
+    /// The delay memory's transfers, once a sample (session 29): with a table in the working RAM
+    /// at 0x3014 (a control word, then one word a port), data words 0x308–0x30B are written to and
+    /// 0x30C–0x30F read from the 8 MB memory at the port's word + a pointer that goes down by one a
+    /// sample, modulo 2^21. Seen: 0x30C reading what 0x308 held 0x15886 samples before, with 1.07's
+    /// Delay table; nothing moving with the table cleared.
+    fn delay_transfers(&mut self) {
+        if self.ram[0x14] == 0 {
+            return;
+        }
+        self.guess("the delay memory: ports 0x308-0x30B write, 0x30C-0x30F read");
+        if self.delay.is_empty() {
+            self.delay = vec![0; DELAY_WORDS];
+        }
+        let p = self.delay_pointer;
+        for i in 0..8 {
+            let entry = self.ram[0x15 + i];
+            if entry == 0 {
+                continue;
+            }
+            let at = (p.wrapping_add(entry) as usize) & (DELAY_WORDS - 1);
+            if i < 4 {
+                self.delay[at] = self.data[0x308 + i];
+            } else {
+                self.data[0x308 + i] = self.delay[at];
+            }
+        }
+        self.delay_pointer = p.wrapping_sub(1);
     }
 }
 
@@ -1123,5 +1188,66 @@ mod tests {
         // With bit 12 the write goes to the third, but A is still the second register.
         assert_eq!(write(0x1110, 3), 0x7000_0000);
         assert_eq!(write(0x1510, 3), 0x1800_0000);
+    }
+
+    #[test]
+    fn format_01_has_a_second_operand_of_every_kind() {
+        // Session 29, marks 3-9 and 13: after session 28's start (C 0x10001000), format 01 with an
+        // empty first operand and a second of each kind; then both loading.
+        let f01 = |kind1: u16, addr1: u16, kind2: u16, addr2: u16| {
+            [0x4000, kind1 << 10 | addr1, kind2 << 10 | addr2]
+        };
+        let run = |test: [u16; 3]| {
+            let mut c = session_28(0x1000_1000, &[test]);
+            for (a, v) in [
+                (0x2F4, 0x2000_0800),
+                (0x2F5, 0x6000_0000),
+                (0x2F6, 0x0C00_0000),
+                (0x2F7, 0x5000_0000),
+            ] {
+                c.data[a] = v;
+            }
+            c.run_sample();
+            c
+        };
+        assert_eq!(run(f01(0, 0x2F0, 1, 0x2E0)).data[0x2E0], 0x3000_0000);
+        assert_eq!(run(f01(0, 0x2F0, 2, 0x2E1)).data[0x2E1], 0x1000_0000);
+        assert_eq!(run(f01(0, 0x2F0, 3, 0x2E2)).data[0x2E2], 0x0800_0000);
+        assert_eq!(run(f01(0, 0x2F0, 4, 0x2F7)).x, 0x5000_0000);
+        assert_eq!(run(f01(0, 0x2F0, 5, 0x2F6)).b, 0x0C00_0000);
+        assert_eq!(run(f01(0, 0x2F0, 6, 0x2F6)).r, 0x0C00_0000);
+        assert_eq!(run(f01(0, 0x2F0, 7, 0x2F4)).c, 0x2000_0800);
+        assert_eq!(run(f01(4, 0x2F5, 4, 0x2F7)).x, 0x6000_0000);
+    }
+
+    #[test]
+    fn the_delay_memory_returns_a_port_word_after_the_tables_distance() {
+        // Session 29, marks 16-18: with 1.07's Delay table, 0x30C read what 0x308 held 0x15886
+        // samples before (0x35886 - 0x220000, modulo 2^21); with the table cleared, nothing moves.
+        let mut c = Core::new();
+        let table = [
+            0x001F_880C,
+            0x0022_0000,
+            0x0023_6000,
+            0x0024_C000,
+            0x0024_E000,
+            0x0003_5886,
+        ];
+        c.ram[0x14..0x1A].copy_from_slice(&table);
+        c.data[0x308] = 0x1234_5600;
+        c.run_sample();
+        c.data[0x308] = 0;
+        for _ in 1..0x15886 {
+            c.run_sample();
+            assert_eq!(c.data[0x30C], 0);
+        }
+        c.run_sample();
+        assert_eq!(c.data[0x30C], 0x1234_5600);
+
+        let mut c = Core::new();
+        c.data[0x308] = 0x1234_5600;
+        c.data[0x30C] = 0x005A_5A00;
+        c.run_sample();
+        assert_eq!(c.data[0x30C], 0x005A_5A00);
     }
 }

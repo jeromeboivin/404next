@@ -199,6 +199,9 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   1.07's Isolator leans on that no session measured (bits 6–4 = 1 with an addend; bits 1–0 = 3 with bit 15; 1 with
   bit 15 at ×4 with a register write). Run 2026-12-16: all 7 marks, no error; findings in `wsp.md` (1.07's
   Isolator on the core model).
+  Session 29 ([checklist](wsp-probe-session-29.md), `session29`): format 01's second operand, and the delay
+  memory's ports at 0x308–0x30F with Delay's working-RAM table. Run 2026-12-16: all 21 marks, no error;
+  findings in `wsp.md` (On the chip: probe session 29).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

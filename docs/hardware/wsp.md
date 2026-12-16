@@ -1693,6 +1693,35 @@ into three bands, scales each by a gain word that eases toward its knob's settin
 With these, Isolator is flat at 0 dB with the knobs at 12 o'clock, left and right alike; each knob removes its
 band at 0 and raises it 12 dB at 1023 (table in `docs/plans/wsp-run-milestone.md`, step 7).
 
+### On the chip: probe session 29 (2026-12-16)
+
+The twenty-ninth run ([checklist](../plans/wsp-probe-session-29.md)): all 21 marks, no error; core 1's program and
+working RAM read back at the end as at boot. Words the probe writes to 0x200–0x37F reach one of the two banks (session
+3), so only words a program stored (both banks) are read below.
+
+- **Format 01 has two memory operands of the same kinds,** the second halfword's and the third's: with an empty
+  first operand, the second stored the result, the second or the third register (kinds 1–3), loaded X (4) and set
+  B, R or C (5–7), as the first operand does. With two stores both landed; with two loads X held the first operand's
+  word. 0x4000 alone changed no register; 0x4001 wrote the product X × V, with X and C as they stood before.
+- **One read beside another took another word.** A load of 0x50000000 by the first operand beside a kind 7 at
+  0x2F4 (0x20000800) by the second left C with a low half of 0, as if the latch took the load's word, or a ring word
+  (0x2F4 & 0x1FF). 1.07's Delay pairs a load from a delay port with a kind 7 at a ring word and multiplies the two,
+  which only makes sense if the latch takes its own word; untested.
+- **The delay memory moves words on its own, once a sample.** With core 1's working RAM at 0x3014–0x301C as 1.07's
+  Delay leaves it (a control word; 0x220000, 0x236000, 0x24C000, 0x24E000; 0x35886 twice, 0x4B886 twice), a counter
+  stored at 0x308 came back at 0x30C and 0x30D about 88,200 samples later: 0x35886 − 0x20000 (0x220000 modulo 2^21)
+  = 0x15886 = 88,198, so each port reads or writes the 8 MB memory at its table word plus a pointer that goes down
+  by one a sample, as the ring's base does. The transfers ran with no program step at the ports (a stopped program's
+  last word at 0x308 kept arriving), plain loads read the ports as format 01 does, and a port's word changed during
+  a pass (a later load saw the next sample's). With the table cleared nothing moved. 0x30E and 0x30F (0x4B886,
+  0x15886 after 0x309's 0x36000) read nothing: no part stored at 0x309. Stores at 0x30A and 0x30B came back nowhere
+  in the session.
+- **On the model** (`wsp_core.rs`): format 01's second operand, and the delay memory as above (counted as a guess
+  beyond 0x308 to 0x30C). 1.07's Delay then echoes at 2.000 s and 4.000 s, the second half as loud; but its TIME
+  knob, synced to the tempo (the display shows note values: `t1`, `t4`, `t8t`, `t32`), changes no table word and only
+  two coefficients slightly, so how the delay time is set is open. Voice Trans still passes its input dry; DJFX
+  Looper (a table of two words, no read port) stays silent.
+
 ### Other Roland firmware
 
 The WSP name is on chips in other Roland instruments from about 2007 to 2011. The GR-55 (2011) has one marked

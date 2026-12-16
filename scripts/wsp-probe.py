@@ -2,7 +2,7 @@
 """The WSP probe's PC side (docs/plans/wsp-probe-milestone.md): writes experiment files and reads results.
 
     python3 scripts/wsp-probe.py session1 -o session1.txt     the first hardware session's experiments, as text
-    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session28: the next)
+    python3 scripts/wsp-probe.py session2 -o session2.txt     the second's (session3 to session29: the next)
     python3 scripts/wsp-probe.py asm session1.txt -o PROBE.IN  text to the probe's experiment file
     python3 scripts/wsp-probe.py show PROBE.OUT                the probe's results, readable
 
@@ -3412,6 +3412,172 @@ def session28():
     return '\n'.join(lines) + '\n'
 
 
+def session29():
+    """The twenty-ninth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 8). Voice Trans,
+    Delay and DJFX Looper run format 01 steps, which pair a memory operand in the second halfword with one in the
+    third; Delay's go through 0x308-0x30F, most likely the ports of the 8 MB delay memory, whose buffers 1.07 sets in
+    core 1's working RAM at 0x3014-0x301C. Part 1: format 01's third-halfword operand for each kind, on data words.
+    Part 2: with the working RAM as Delay leaves it, a counter stored each sample at 0x308, 0x30A or 0x30B (format 01
+    and 00), and 0x30C-0x30F loaded each sample: what comes back, and how many samples later. Part 3: the same with
+    that table cleared. Our own combinations of bits; the table's nine words are 1.07's (approved 2026-12-16)."""
+    lines = ['# WSP probe, session 29 (docs/plans/wsp-probe-session-29.md). Made by scripts/wsp-probe.py session29.',
+             '# Outputs unplugged. Core 1 and its working RAM are written to, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def f01(kind1, addr1, kind2, addr2, hw0=0x4000):
+        # Format 01: an operand in each of the second and third halfwords (bits 12-10 the kind, 9-0 the address).
+        return (hw0, kind1 << 10 | addr1, kind2 << 10 | addr2)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    new_mark("core 1's program cleared")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x10001000, 0x2F4: 0x20000800,
+             0x2F5: 0x60000000, 0x2F6: 0x0C000000, 0x2F7: 0x50000000}
+    new_mark('0x2F0-0x2F7 set (0; R, B and C sources; X 0x60000000; 0x0C000000; 0x50000000); read back')
+    for _ in range(4):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(3):
+        add('READMEM 1 0x2f0 8')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    r_read = step(hw0=0x0004, scale=1)                     # R x 0.5 x 2: R, as the result
+    b_read = step(hw0=0x0200, coef=0, bit15=False)         # the second register = 0 + B
+    v_read = step(hw0=0x0001, coef=0)                      # X x V, as the result
+    out = 0x260                                            # results from here (0x300- may be the delay ports)
+
+    def part(comment, under_test):
+        # X 0x60000000, the result 0x30000000, the second register 0x10000000, the third 0x08000000, C 0x10001000,
+        # R 0x40000000, B 0x04000000; the step under test; then the result, the second and third registers, X, R,
+        # X x V and B, each in its own word from 0x260, and the targets 0x2E0-0x2E3 (filled first). Read twice.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add(f'FILL 1 {out:#05x} 0x10 0x005a5a00')
+        add('FILL 1 0x2e0 4 0x005a5a00')
+        add('SPIN 2000')
+        names, program = [], []
+
+        def keep(name, *steps, f=1):
+            program.extend(steps)
+            program.append(store(out + len(names), f))
+            names.append(name)
+
+        program.extend([step(kind=4, addr=0x2F5, bit15=False), step(coef=0x4000),
+                        step(hw0=0x0060, coef=0x1000, bit15=False), step(hw0=0x1060, coef=0x0800, bit15=False),
+                        k(7, 0x2F3), k(6, 0x2F1), k(5, 0x2F2), plain, plain])
+        program.extend(under_test)
+        keep('result')
+        keep('second', f=2)
+        keep('third', f=3)
+        keep('X', copy)
+        keep('R', r_read)
+        keep('X x V', v_read)
+        keep('B', b_read, plain, f=2)
+        assert len(program) <= 64 and len(names) <= 0x10, (len(program), len(names))
+        add(f'# {out:#05x}-: {", ".join(names)}; then 0x2E0-0x2E3')
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 {out:#05x} {len(names)}')
+            add('READMEM 1 0x2e0 4')
+            add('SPIN 2000')
+
+    # Part 1: the third halfword's kind, the second halfword an empty operand (kind 0 at 0x2F0).
+    part('format 01, third halfword kind 1 (store the result?) at 0x2E0', [f01(0, 0x2F0, 1, 0x2E0)])
+    part('format 01, third halfword kind 2 (store the second register?) at 0x2E1', [f01(0, 0x2F0, 2, 0x2E1)])
+    part('format 01, third halfword kind 3 (store the third register?) at 0x2E2', [f01(0, 0x2F0, 3, 0x2E2)])
+    part('format 01, third halfword kind 4 at 0x2F7 (loads X 0x50000000, session 7)', [f01(0, 0x2F0, 4, 0x2F7)])
+    part('format 01, third halfword kind 5 at 0x2F6 (B = 0x0C000000?)', [f01(0, 0x2F0, 5, 0x2F6)])
+    part('format 01, third halfword kind 6 at 0x2F6 (R = 0x0C000000?)', [f01(0, 0x2F0, 6, 0x2F6)])
+    part('format 01, third halfword kind 7 at 0x2F4 (C = 0x20000800?)', [f01(0, 0x2F0, 7, 0x2F4)])
+    part('format 01, kind 0 in both (does format 01 itself write anything?)', [f01(0, 0x2F0, 0, 0x2F0)])
+    part('format 01, kind 3 at 0x2E2 and kind 3 at 0x2E3: both stored?', [f01(3, 0x2E2, 3, 0x2E3)])
+    part('format 01, kind 2 at 0x2E1 and kind 2 at 0x2E3: both stored?', [f01(2, 0x2E1, 2, 0x2E3)])
+    part('format 01, kind 4 at 0x2F5 and kind 4 at 0x2F7: which X?', [k(4, 0x2F0), f01(4, 0x2F5, 4, 0x2F7)])
+    part('format 01, kind 4 at 0x2F7 and kind 7 at 0x2F4: X and C', [f01(4, 0x2F7, 7, 0x2F4)])
+    part('format 01 with bits 1-0 = 1 (0x4001), kind 4 at 0x2F7 and kind 7 at 0x2F4: a product?',
+         [f01(4, 0x2F7, 7, 0x2F4, hw0=0x4001)])
+
+    # Part 2: the delay memory. Each sample: the third register counts up 0x4000 from `start` (bits 6-4 = 5, so
+    # 4 << 12, + itself, bit 12) and is stored in data word 0x27F; the step under test stores it (or the second
+    # register, set to it); then 0x30C-0x30F are loaded by format 01 and by format 00, each copied to its own word.
+    table = [0x001F880C, 0x00220000, 0x00236000, 0x0024C000, 0x0024E000, 0x00035886, 0x00035886, 0x0004B886,
+             0x0004B886]
+
+    def delay(comment, start, under_test, table_words):
+        new_mark(comment)
+        for i, v in enumerate(table_words):
+            add(f'MEM 1 {0x3014 + i:#06x} {v:#010x}')
+        add('READMEM 1 0x3014 9')
+        add('CLEAR 1 0 64')
+        add('FILL 1 0x260 0x20 0x005a5a00')
+        add('FILL 1 0x2e0 4 0x005a5a00')
+        add('FILL 1 0x300 0x20 0x005a5a00')
+        add('SPIN 2000')
+        # The counter: the third register = start, then counting.
+        put([step(hw0=0x1060, coef=start >> 16, bit15=False)], 0)
+        add('WAIT 10')
+        program = [step(hw0=0x1550, coef=0x0004, bit15=False), plain, store(0x27F, 3),
+                   step(hw0=0x0020, coef=0, bit15=False), plain]  # the second register = the third
+        program.extend(under_test)
+        names = []
+        for a in range(0x30C, 0x310):
+            program.extend([f01(4, a, 0, 0x2F0), plain, copy, store(0x260 + len(names))])
+            names.append(f'{a:#05x} by format 01')
+        for a in range(0x30C, 0x310):
+            program.extend([k(4, a), plain, copy, store(0x260 + len(names))])
+            names.append(f'{a:#05x} by format 00')
+        assert len(program) <= 64, len(program)
+        add(f'# 0x260-: {", ".join(names)}; 0x27F: the count; then 0x2E0-0x2E3, 0x300-0x31F, 0x3014-0x301C')
+        put(program, 1)
+        put([(0, 0, 0)], 0)          # the start step off: the count runs from here
+        for wait in (10, 90, 900):
+            add(f'WAIT {wait}')
+            add('READMEM 1 0x260 0x20')
+            add('READMEM 1 0x2e0 4')
+            add('READMEM 1 0x300 0x20')
+            add('READMEM 1 0x3014 9')
+        add('CLEAR 1 0 64')          # stop writing before the next part
+        add('WAIT 10')
+
+    delay("Delay's table; the count stored by format 01 at 0x2E0 and 0x308 (from 0x00000000)", 0x00000000,
+          [f01(3, 0x2E0, 3, 0x308)], table)
+    delay("Delay's table; the second register stored by format 01 at 0x30A and 0x2E1 (from 0x10000000)", 0x10000000,
+          [f01(2, 0x30A, 2, 0x2E1)], table)
+    delay("Delay's table; the second register stored by format 01 at 0x30B and 0x2E1 (from 0x20000000)", 0x20000000,
+          [f01(2, 0x30B, 2, 0x2E1)], table)
+    delay("Delay's table; the count stored by format 00 at 0x30A and 0x308 (from 0x30000000)", 0x30000000,
+          [store(0x30A, 3), store(0x308, 3)], table)
+    delay("the table cleared; format 01 at 0x308 and 0x30A as in the first two (from 0x40000000)", 0x40000000,
+          [f01(3, 0x2E0, 3, 0x308), f01(2, 0x30A, 2, 0x2E1)], [0] * 9)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -3504,6 +3670,9 @@ def main():
     g28 = sub.add_parser('session28', help="the twenty-eighth session's experiments, as text")
     g28.add_argument('-o', help='file to write (default: standard output)')
     g28.add_argument('--asm', help='also write them as an experiment file here')
+    g29 = sub.add_parser('session29', help="the twenty-ninth session's experiments, as text")
+    g29.add_argument('-o', help='file to write (default: standard output)')
+    g29.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -3522,7 +3691,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

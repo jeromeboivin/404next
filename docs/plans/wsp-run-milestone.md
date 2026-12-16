@@ -261,6 +261,30 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
    was seen for a write to the third register, and Isolator also makes one to the second. Filter+Drive has no
    low-half product, so nothing of it changed.
 
+8. **Voice Trans, Delay and DJFX Looper (FX 2, 3, 5).** *2026-12-16.* All three read their input at 0x201 and
+   0x203 and store their output at 0x210 and 0x212, as Isolator does (Filter+Drive alone uses 0x205/0x207 and
+   0x214/0x216; all five also store at 0x224 and 0x226). On the model, an impulse comes out of Voice Trans as the
+   input plus half the previous sample, with no voice effect, and out of Delay and DJFX Looper not at all. All
+   three run format 01 steps (17, 14 and 2 a sample), which the probe has measured only as loads: each pairs two
+   memory operands, one in the second halfword and one in the third, of every kind (loads, stores, latches). In
+   Delay they load and store words in 0x308–0x30F, which the model leaves at 0. The driver keeps delay-line pointers
+   into the 8 MB delay memory in the working RAM, so these words are most likely the delay memory's ports, which the
+   emulator doesn't have. Next: a probe session on format 01's second operand for each kind, and on whether a word
+   stored at those addresses comes back later, as a delay line would return it.
+
+   Turning Delay on makes the CPU write nine words at 0x3014–0x301C of core 1's working RAM (a control word, four
+   buffer starts in the delay memory, 0x16000 words apart for the first two, and four positions); DJFX Looper writes
+   three there, Filter+Drive none. *Session 29* sets that table and stores a counter through 0x308–0x30B.
+
+   *Session 29* (run 2026-12-16, all 21 marks, no error): format 01's third halfword is a second operand of every
+   kind; and the delay memory moves words by itself each sample, each port at its table word plus a pointer that
+   goes down by one a sample (0x30C read what 0x308 held 0x15886 samples before). With both in the model, Delay
+   echoes at 2.000 s and 4.000 s (feedback 0.5), whatever TIME says: TIME is synced to the tempo and changes no
+   table word, so the delay time comes from something not yet found. Voice Trans still passes its input dry and
+   DJFX Looper stays silent. The model reads its own word for a latch beside a load, which Delay needs but one
+   session 29 test contradicted (`wsp.md`, probe session 29). Next: a session on how the delay time is set
+   (stores at 0x30A and 0x30B, the control word, the tempo), and that contradiction.
+
 ## Exit criteria
 
 - The runner turns a test signal into Filter+Drive's output with no unknown field left unmodelled.
