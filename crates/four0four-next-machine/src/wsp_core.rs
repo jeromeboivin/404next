@@ -27,7 +27,8 @@
 //!   (session 11).
 //! - **01**: two operands, the kind and address in the second halfword and the same in the third,
 //!   which acts first: loads, stores and latches alike (sessions 7, 21, 29). When both reach
-//!   0x200 up, the second takes the first's word; a ring operand beside one takes its own (30).
+//!   0x200 up, the second takes the first's word; a ring operand beside one takes its own (30),
+//!   and two ring operands each take their own (32).
 //!   0x4000 makes no product nor write; 0x4001 the product X × V.
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
@@ -42,9 +43,11 @@
 //! - the latches take the word at once;
 //! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
 //! - a low-half product's result written to the second register (not only the third) is >> 15;
-//! - format 01 with both operands in the ring: each its own word (1.07's Delay needs it);
 //! - the delay memory: ports 0x308–0x30B write and 0x30C–0x30F read, each at its working-RAM word
 //!   + a pointer that goes down by one a sample (seen for 0x308 and 0x309 only);
+//! - a read request (a kind-0 step at 0x20A–0x21F) at any address: session 32 measured one, 0x308's
+//!   word + 2 and half a word; and it reads, as 1.07's programs have it, with no other kind-0 step
+//!   at 0x200–0x2FF just before (on the chip, one or two steps before stopped it);
 //! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
 //!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
 //!   with X;
@@ -461,12 +464,9 @@ impl Core {
             // halfword is a second operand of the same kinds (session 29), acting first. When both
             // reach 0x200 up (the banked half), the second takes the first's word: the word it
             // reads, or the register it stores; a ring operand beside one there takes its own
-            // (session 30).
+            // (session 30), and two ring operands each take their own (session 32).
             if format == 1 {
                 let (kind2, addr2) = (hw2 >> 10 & 7, hw2 & 0x3FF);
-                if kind != 0 && kind2 != 0 && addr < 0x200 && addr2 < 0x200 {
-                    self.guess("format 01 with both operands in the ring: each its own word");
-                }
                 if kind != 0 && kind2 != 0 && addr >= 0x200 && addr2 >= 0x200 {
                     let word = match kind {
                         1 => before.0 as u32,
@@ -488,10 +488,11 @@ impl Core {
             if format != 3 || kind != 3 {
                 self.operand(kind, addr, before);
             }
-            // DJFX Looper: a kind-0 step at 0x200 + a read port, right after the second register
-            // was given an address, before reading that port and the two after it.
+            // A read request (session 32): a kind-0 step at 0x200 + a port takes the second
+            // register as an address for that port and the two after it. DJFX Looper gives the
+            // address just before, and reads the three ports just after.
             if format != 3 && kind == 0 && (0x20A..0x220).contains(&addr) {
-                self.guess("kind 0 at 0x20A-0x21F: the second register as a read address");
+                self.guess("a read request at an address session 32 didn't measure");
                 self.read_address[(addr - 0x200) as usize] = Some(before.1 as u32);
             }
 
@@ -566,12 +567,14 @@ impl Core {
                 self.data[0x308 + i] = self.delay[at];
             }
         }
-        // A read address gives its port the word there, the next port the word after, and the
-        // third the fraction, as V (DJFX Looper reads them as two samples and how far between).
+        // A read address gives its port the word there, the next port the word after (older),
+        // and the third the fraction, 12 bits from bit 19: as a count stored at 0x308 came back
+        // 7 and 8 samples later for 0x308's word + 2 (session 32), one sample more than the
+        // table's read ports take.
         for (port, a) in self.read_address.into_iter().enumerate() {
             let Some(a) = a else { continue };
             let word =
-                |n: u32| (p.wrapping_add(a >> 12).wrapping_add(n + 3) as usize) & (DELAY_WORDS - 1);
+                |n: u32| (p.wrapping_add(a >> 12).wrapping_add(n + 4) as usize) & (DELAY_WORDS - 1);
             let (s0, s1) = (self.delay[word(0)], self.delay[word(1)]);
             let at = 0x300 + port;
             if at + 2 < 0x380 {
@@ -1338,9 +1341,9 @@ mod tests {
 
     #[test]
     fn a_kind_0_step_at_0x20a_sets_a_read_address_for_three_ports() {
-        // DJFX Looper (a guess, counted): the second register 0x20002800 is word 0x20002 (0x308's
-        // buffer at 0x220000, modulo 2^21, + 2) and half a word; at the sample's end 0x30A gets the
-        // word there, 0x30B the next one (older), 0x30C the fraction as V, with Delay's latency.
+        // Session 32: the second register 0x20002800 is word 0x20002 (0x308's buffer at 0x220000,
+        // modulo 2^21, + 2) and half a word; 0x30A then gets the count 0x308 held 7 samples
+        // before (as loaded the next sample), 0x30B 8 samples before, 0x30C the fraction as V.
         let mut c = Core::new();
         c.ram[0x14..0x16].copy_from_slice(&[0x001F_8808, 0x0022_0000]);
         c.program[..5].copy_from_slice(&[
@@ -1354,12 +1357,12 @@ mod tests {
             c.data[0x308] = t << 8;
             c.run_sample();
         }
-        // After sample 19: written at sample t is word 0x20000 - t; read is 0x20002 + 3 - 19.
+        // After sample 19 (stored 19): 0x30A holds 13, read in sample 20 as 7 samples late.
         assert_eq!(c.read_address[0x0A], Some(0x2000_2800));
-        assert_eq!(c.data[0x30A..0x30D], [14 << 8, 13 << 8, 0x4000_0000]);
+        assert_eq!(c.data[0x30A..0x30D], [13 << 8, 12 << 8, 0x4000_0000]);
         assert!(
             c.unmodelled()
-                .contains_key("kind 0 at 0x20A-0x21F: the second register as a read address")
+                .contains_key("a read request at an address session 32 didn't measure")
         );
     }
 }

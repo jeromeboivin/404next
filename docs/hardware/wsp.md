@@ -90,7 +90,7 @@ It has two cores, with their registers at +0x000 and +0x200.
   - The return goes through a 5 Hz high-pass, standing in for the outputs' coupling: Filter+Drive, also the
     program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
     settings).
-  - All five effects make sound; DJFX Looper's reads rest on a guess (see "1.07's DJFX Looper on the core
+  - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans passes its input at about its own level.
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
@@ -1772,15 +1772,46 @@ change only coefficients.
   stays still in the memory as the pointer moves; −1.0 adds two, playing backward; the address jumps back by the
   loop's length when it reaches the end. A third address (0x20D) eases over about a second toward a limit that LEN
   sets.
-- **The model's rule** (`wsp_core.rs`, counted as a guess): a kind-0 step at 0x20A–0x21F takes the second register
-  as that group's read address; at the end of each sample the port gets the delay memory's word at the pointer plus
-  the word address, with Delay's 3-sample read latency, the next port the word after, and the third port the
-  fraction (12 bits, at the top of V). Delay and Voice Trans also have kind-0 steps there, two a sample; Delay's
-  output stays bit for bit the same, Voice Trans's changes but still passes its input at about its own level.
+- **The model's rule** (`wsp_core.rs`; session 32 measured it at one address, so other addresses are counted as a
+  guess): a kind-0 step at 0x20A–0x21F takes the second register as that group's read address; at the end of each
+  sample the port gets the delay memory's word at the pointer plus the word address, with a 4-sample read latency
+  (one more than the table's read ports), the next port the word after, and the third port the fraction (12 bits,
+  at the top of V). Delay and Voice Trans also have kind-0 steps there, two a sample; Delay's output stays bit for
+  bit the same, Voice Trans's changes but still passes its input at about its own level.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
-  same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off,
-  which the unit should confirm. A probe would check the rule: the Looper's table, a count stored at 0x308, the
-  second register set and a kind-0 step at 0x20A, and 0x30A–0x30C read.
+  same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
+  On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 32 (2026-12-17)
+
+The thirty-second run ([checklist](../plans/wsp-probe-session-32.md)): all 15 marks, no error; DJFX LOOPER on, the
+knobs untouched; core 1 read back at the end as at boot. Then a listen with headphones.
+
+- **The Looper on the chip is the emulator's.** Its working RAM to 0x303F and steps 0–127 read back as the emulated
+  1.07 leaves them: the table has two write words and no read word.
+- **A kind-0 step at 0x20A is a read request.** With the Looper's table, a count stored at 0x308 each sample, the
+  second register set to 0x20002800 and the step right after: 0x30A returned the count from 7 samples before, 0x30B
+  from 8 samples before, and 0x30C 0x40000000 (the fraction 0x800, half a word, from bit 19), steady over 0.5 s.
+  0x308's word is 0x20000 (0x220000 modulo 2^21), so the read is 2 words behind it and 5 samples late: one sample
+  more than the table's read ports.
+- **With two other kind-0 steps between, nothing was read.** The same with two of the probe's filler steps (kind 0
+  at 0x2F0, coefficient 0x4000) between the address and the request: the ports kept old words for
+  the whole mark, whatever the address (0x20002000, 0x20002C00, 1000 words further), the port (0x210) or the table
+  (Delay's), and also with no request at all. They changed at the marks' edges, while the probe cleared and wrote
+  the program, with the last address (0x60000000 in the fraction port after 0x20002C00), so the request worked
+  whenever those two steps were gone. Not known: whether any kind-0 step at 0x200–0x2FF just before stops it, how
+  near it must be (one or two steps did, five didn't), or something else in those steps. In 1.07's programs (Voice
+  Trans, Delay, the Looper), the nearest kind-0 step at 0x200–0x2FF before a request is 9 steps away or more.
+- **Format 01 with both operands in the ring: each takes its own word.** With 0x50000000 stored at ring 0x010 and
+  0x20000800 at 0x044 in the same sample, a load from one and a latch (C, or B) from the other gave X = the load's
+  word and the latch the other, in both orders: as the model had it (Delay's last guess on its signal path).
+- **The listen** (DJFX Looper, pad A1): with the loop off, SPEED at 0.0 gave silence and 1.0 the sample. With the
+  loop turned on while A1 played, the sound kept repeating after the pad was let go; turning SPEED to 12 o'clock
+  slowed it down until it stopped; fully left played it backward. All as on the model.
+
+On the model, the read latency became 4 (the model's answers for marks 3–14 were right but one sample early at mark
+9), the ring rule is no longer counted as a guess, and the request still is at other addresses and when other
+kind-0 steps come just before.
 
 ### On the chip: probe session 29 (2026-12-16)
 

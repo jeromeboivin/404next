@@ -3744,6 +3744,151 @@ def session31():
     return '\n'.join(lines) + '\n'
 
 
+
+def session32():
+    """The thirty-second session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 10). Run with
+    DJFX LOOPER on, so core 1's working RAM holds the table 1.07 gives it (two write words, no read word); nothing of
+    it is written here. Mark 1 reads it. Parts L: each sample a count stored at 0x308, an address put in the second
+    register, a kind-0 step at 0x20A (or 0x210), and the three ports from there loaded: does the step ask for a read,
+    and do the ports get two neighbouring words and the fraction? Part D: the same with Delay's table (1.07's nine
+    words, approved 2026-12-16). Parts R: format 01 with both operands in the ring, each ring word stored first with
+    its own value. Our own combinations of bits."""
+    lines = ['# WSP probe, session 32 (docs/plans/wsp-probe-session-32.md). Made by scripts/wsp-probe.py session32.',
+             '# Outputs unplugged; DJFX LOOPER on. Core 1 is written to from MARK 2, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def f01(kind1, addr1, kind2, addr2, hw0=0x4000):
+        return (hw0, kind1 << 10 | addr1, kind2 << 10 | addr2)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    new_mark('watching DJFX Looper: working RAM, the ports 0x300-0x31F, steps 0-127')
+    for _ in range(2):
+        add('WAIT 100')
+        add('READMEM 1 0x3000 0x40')
+        add('READMEM 1 0x300 0x20')
+        add('READSTEP 1 0 128')
+
+    new_mark("core 1's program cleared; the words set (8 times)")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x10001000, 0x2F4: 0x20000800,
+             0x2F5: 0x60000000, 0x2F6: 0x0C000000, 0x2F7: 0x50000000}
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 8')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+
+    def looper(comment, address, port=0x20A, request=True, settle=2, table=None):
+        # Each sample the third register counts up 0x2000 and is stored at 0x308 and 0x27F; the second register is
+        # set to the address (0x0060: bits 31-16; 0x0440: + bits 15-8), then the kind-0 step at the port's 0x2xx;
+        # the port and the next two are loaded and copied to 0x260-0x262.
+        new_mark(comment)
+        if table:
+            for i, v in enumerate(table):
+                add(f'MEM 1 {0x3014 + i:#06x} {v:#010x}')
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        put([step(hw0=0x1060, coef=0, bit15=False)], 0)    # the third register = 0
+        add('WAIT 10')
+        program = [step(hw0=0x1550, coef=0x0002, bit15=False), plain, store(0x308, 3), store(0x27F, 3),
+                   step(hw0=0x0060, coef=address >> 16, bit15=False),
+                   step(hw0=0x0440, coef=(address & 0xFFFF) >> 8, bit15=False)]
+        program += [plain] * settle
+        program.append((0x0000, port, 0x0000) if request else plain)
+        for i in range(3):
+            program.extend([k(4, 0x100 + port + i), plain, copy, store(0x260 + i)])
+        assert len(program) <= 63
+        add(f'# 0x260-0x262: {0x100 + port:#05x}-{0x102 + port:#05x} loaded; 0x27F: the count (0x2000 a sample);'
+            f' the address {address:#010x}')
+        put(program, 1)
+        put([(0, 0, 0)], 0)
+        for wait in (10, 90, 400):
+            add(f'WAIT {wait}')
+            add('READMEM 1 0x260 0x20')
+            add('READMEM 1 0x300 0x20')
+            add('READMEM 1 0x3014 9')
+        add('CLEAR 1 0 64')
+
+    looper("the Looper's table: address 0x20002800 (0x308's word + 2, half a word), the step at 0x20A", 0x20002800)
+    looper('address 0x20002000 (no fraction)', 0x20002000)
+    looper('address 0x20002C00 (three quarters)', 0x20002C00)
+    looper('address 0x203E8000 (1000 words further)', 0x203E8000)
+    looper('address 0x20002800, the step at 0x210 (ports 0x310-0x312)', 0x20002800, port=0x210)
+    looper('address 0x20002800, no kind-0 step', 0x20002800, request=False)
+    looper('address 0x20002800, the step right after the address is set', 0x20002800, settle=0)
+    delay_table = [0x001F880C, 0x00220000, 0x00236000, 0x0024C000, 0x0024E000, 0x00035886, 0x00035886,
+                   0x0004B886, 0x0004B886]
+    looper("Delay's table: address 0x20002800, the step at 0x210", 0x20002800, port=0x210, table=delay_table)
+
+    # Parts R: format 01 with both operands in the ring. 0x2F7 (0x50000000) is stored at ring 0x010 and 0x2F4
+    # (0x20000800) at ring 0x044 first, in the same sample; then session 30's registers, the step, and the registers.
+    r_read = step(hw0=0x0004, scale=1)
+    b_read = step(hw0=0x0200, coef=0, bit15=False)
+    v_top = step(hw0=0x0001, coef=0, bit15=False)
+    v_low = step(hw0=0x0001, coef=0)
+
+    def ring(comment, test):
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        names, program = [], [k(4, 0x2F7), plain, copy, store(0x010), k(4, 0x2F4), plain, copy, store(0x044)]
+
+        def keep(name, *steps, f=1):
+            program.extend(steps)
+            program.append(store(0x260 + len(names), f))
+            names.append(name)
+
+        program.extend([step(kind=4, addr=0x2F5, bit15=False), step(coef=0x4000),
+                        step(hw0=0x0060, coef=0x1000, bit15=False), step(hw0=0x1060, coef=0x0800, bit15=False),
+                        k(7, 0x2F3), k(6, 0x2F1), k(5, 0x2F2), plain, plain, test, plain])
+        keep('result')
+        keep('X', copy)
+        keep('R', r_read)
+        keep('X x V', v_top)
+        keep('X x C low', v_low)
+        keep('B', b_read, plain, f=2)
+        assert len(program) <= 64
+        add(f'# 0x260-: {", ".join(names)}')
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x260 {len(names)}')
+            add('SPIN 2000')
+
+    ring('format 01: load ring 0x010 (0x50000000), then kind 7 at ring 0x044 (0x20000800)', f01(4, 0x010, 7, 0x044))
+    ring('format 01: kind 7 at ring 0x044, then load ring 0x010 (swapped)', f01(7, 0x044, 4, 0x010))
+    ring('format 01: load ring 0x010, then kind 5 at ring 0x044 (B)', f01(4, 0x010, 5, 0x044))
+    ring('format 01: load ring 0x044 (0x20000800), then kind 7 at ring 0x010 (0x50000000)', f01(4, 0x044, 7, 0x010))
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -3845,6 +3990,9 @@ def main():
     g31 = sub.add_parser('session31', help="the thirty-first session's experiments, as text")
     g31.add_argument('-o', help='file to write (default: standard output)')
     g31.add_argument('--asm', help='also write them as an experiment file here')
+    g32 = sub.add_parser('session32', help="the thirty-second session's experiments, as text")
+    g32.add_argument('-o', help='file to write (default: standard output)')
+    g32.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -3863,7 +4011,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

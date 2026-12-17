@@ -322,6 +322,15 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     Delay, Filter+Drive and Isolator are bit for bit unchanged. Open: a probe of the rule on the chip, and whether
     SPEED 0.0 is silent on the unit too.
 
+    *Session 32* ([checklist](wsp-probe-session-32.md)) checks it on the chip, with DJFX LOOPER on so the table is
+    1.07's own: a count stored at 0x308, an address and the kind-0 step, the three ports read back, against the
+    model's answers. It also checks Delay's last guess (both format 01 operands in the ring), and has you listen to
+    the Looper's SPEED and hold. Run 2026-12-17, all 15 marks, no error: the request works as the model had it, one
+    sample later (read latency 4, now in the model), and as 1.07 places it; with two other kind-0 steps just before
+    it, nothing was read, which 1.07's programs never do. Both ring operands take their own word, so Delay's signal
+    path has no guess left. On the unit, SPEED 0.0 is silent, the hold keeps the sound, −1.0 plays backward, as on
+    the model.
+
 ## Exit criteria
 
 - The runner turns a test signal into Filter+Drive's output with no unknown field left unmodelled.

@@ -208,6 +208,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   Session 31 ([checklist](wsp-probe-session-31.md), `session31`): the watch again, with DELAY on. Run 2026-12-16: all
   9 marks, no error; nothing moved while the probe ran, but TIME had set the taps 4132 samples behind; findings in
   `wsp.md` (On the chip: probe session 31).
+  Session 32 ([checklist](wsp-probe-session-32.md), `session32`), with DJFX LOOPER on: the Looper's read request,
+  and format 01 with both operands in the ring. Run 2026-12-17: all 15 marks, no error; the request reads two
+  neighbouring words and the fraction, 7 and 8 samples back for 0x308's word + 2, but not with two kind-0 steps
+  just before it; ring operands each take their own word; findings in `wsp.md` (On the chip: probe session 32).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 
