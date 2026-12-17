@@ -115,6 +115,10 @@ pub struct Core {
     /// The 8 MB delay memory, in words (allocated when first used), and its pointer.
     pub delay: Vec<u32>,
     pub delay_pointer: u32,
+    /// Read addresses a program set for groups of three read ports (by the first port's
+    /// offset from 0x300), as the second register held them: word address above bit 12, fraction
+    /// below.
+    pub read_address: [Option<u32>; 0x20],
     unmodelled: BTreeMap<&'static str, u64>,
 }
 
@@ -139,6 +143,7 @@ impl Core {
             lagged: [(0, false, false); 2],
             delay: Vec::new(),
             delay_pointer: 0,
+            read_address: [None; 0x20],
             unmodelled: BTreeMap::new(),
         }
     }
@@ -483,6 +488,12 @@ impl Core {
             if format != 3 || kind != 3 {
                 self.operand(kind, addr, before);
             }
+            // DJFX Looper: a kind-0 step at 0x200 + a read port, right after the second register
+            // was given an address, before reading that port and the two after it.
+            if format != 3 && kind == 0 && (0x20A..0x220).contains(&addr) {
+                self.guess("kind 0 at 0x20A-0x21F: the second register as a read address");
+                self.read_address[(addr - 0x200) as usize] = Some(before.1 as u32);
+            }
 
             if format == 3 {
                 if kind == 3 {
@@ -553,6 +564,20 @@ impl Core {
                 self.delay[at] = self.data[0x308 + i];
             } else {
                 self.data[0x308 + i] = self.delay[at];
+            }
+        }
+        // A read address gives its port the word there, the next port the word after, and the
+        // third the fraction, as V (DJFX Looper reads them as two samples and how far between).
+        for (port, a) in self.read_address.into_iter().enumerate() {
+            let Some(a) = a else { continue };
+            let word =
+                |n: u32| (p.wrapping_add(a >> 12).wrapping_add(n + 3) as usize) & (DELAY_WORDS - 1);
+            let (s0, s1) = (self.delay[word(0)], self.delay[word(1)]);
+            let at = 0x300 + port;
+            if at + 2 < 0x380 {
+                self.data[at] = s0;
+                self.data[at + 1] = s1;
+                self.data[at + 2] = (a & 0xFFF) << 19;
             }
         }
         self.delay_pointer = p.wrapping_sub(1);
@@ -1309,5 +1334,32 @@ mod tests {
         c.data[0x30C] = 0x005A_5A00;
         c.run_sample();
         assert_eq!(c.data[0x30C], 0x005A_5A00);
+    }
+
+    #[test]
+    fn a_kind_0_step_at_0x20a_sets_a_read_address_for_three_ports() {
+        // DJFX Looper (a guess, counted): the second register 0x20002800 is word 0x20002 (0x308's
+        // buffer at 0x220000, modulo 2^21, + 2) and half a word; at the sample's end 0x30A gets the
+        // word there, 0x30B the next one (older), 0x30C the fraction as V, with Delay's latency.
+        let mut c = Core::new();
+        c.ram[0x14..0x16].copy_from_slice(&[0x001F_8808, 0x0022_0000]);
+        c.program[..5].copy_from_slice(&[
+            [0x0060, 0, 0x2000], // second = 0x2000 << 16
+            [0x0450, 0, 0x0002], // + 0x0002 << 12
+            [0x0440, 0, 0x0008], // + 0x0008 << 8
+            [0, 0x020A, 0],
+            [0xC000, 0x0C00, 0],
+        ]);
+        for t in 0..20u32 {
+            c.data[0x308] = t << 8;
+            c.run_sample();
+        }
+        // After sample 19: written at sample t is word 0x20000 - t; read is 0x20002 + 3 - 19.
+        assert_eq!(c.read_address[0x0A], Some(0x2000_2800));
+        assert_eq!(c.data[0x30A..0x30D], [14 << 8, 13 << 8, 0x4000_0000]);
+        assert!(
+            c.unmodelled()
+                .contains_key("kind 0 at 0x20A-0x21F: the second register as a read address")
+        );
     }
 }

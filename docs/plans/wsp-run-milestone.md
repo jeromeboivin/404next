@@ -314,6 +314,14 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
    (`tests/wsp_effects.rs`). A 5 Hz high-pass on the return removes Filter+Drive's offset with silence in, which
    comes from the model or the chip, not known which. Not modelled: core 0, so whatever it does to the return.
 
+10. **DJFX Looper.** *2026-12-17.* The Looper was silent on the model because its table has write words only.
+    Its program asks for its reads another way: an address in the second register, then a kind-0 step at 0x200 plus
+    the port, then three reads (two neighbouring words and the fraction between them). With that read as a guess,
+    counted in `wsp-run`'s list ([wsp.md](../hardware/wsp.md), "1.07's DJFX Looper on the core model"), the loop
+    holds a tone after the pad stops in the emulator, SPEED 0.0 freezes the read point and −1.0 plays backward.
+    Delay, Filter+Drive and Isolator are bit for bit unchanged. Open: a probe of the rule on the chip, and whether
+    SPEED 0.0 is silent on the unit too.
+
 ## Exit criteria
 
 - The runner turns a test signal into Filter+Drive's output with no unknown field left unmodelled.

@@ -90,6 +90,8 @@ It has two cores, with their registers at +0x000 and +0x200.
   - The return goes through a 5 Hz high-pass, standing in for the outputs' coupling: Filter+Drive, also the
     program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
     settings).
+  - All five effects make sound; DJFX Looper's reads rest on a guess (see "1.07's DJFX Looper on the core
+    model"), and Voice Trans passes its input at about its own level.
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
@@ -1753,6 +1755,32 @@ into three bands, scales each by a gain word that eases toward its knob's settin
 
 With these, Isolator is flat at 0 dB with the knobs at 12 o'clock, left and right alike; each knob removes its
 band at 0 and raises it 12 dB at 1023 (table in `docs/plans/wsp-run-milestone.md`, step 7).
+
+### 1.07's DJFX Looper on the core model (2026-12-17)
+
+DJFX Looper (FX 5) reads its input at 0x201 and 0x203 and stores its output at 0x210 and 0x212, as Isolator does.
+Its table in working RAM has the control word (0x1F8808; Delay's ends in C) and two write words, 0x220000 for 0x308
+and 0x222800 for 0x309, 10,240 words apart; it has no read word, which is why the model gave silence. The knobs
+change only coefficients.
+
+- **How it reads.** Four times a sample the program puts an address in the second register (word address from bit
+  12 up, a fraction below), then a kind-0 step at 0x200 plus a port (0x20A, 0x210, 0x20D, 0x213), then reads that
+  port and the next two as C, X and B (latches). Kind 0 does nothing else in the model, so the step looks like the
+  read's request; the two words and the fraction make sense as two neighbouring samples and how far between them.
+- **What the addresses do** (on the model, with the rule below). With the loop off and SPEED 1.0, the address stays
+  2 words past 0x308's write word: the live signal. With the loop on, SPEED 0.0 adds one word a sample, so the read
+  stays still in the memory as the pointer moves; −1.0 adds two, playing backward; the address jumps back by the
+  loop's length when it reaches the end. A third address (0x20D) eases over about a second toward a limit that LEN
+  sets.
+- **The model's rule** (`wsp_core.rs`, counted as a guess): a kind-0 step at 0x20A–0x21F takes the second register
+  as that group's read address; at the end of each sample the port gets the delay memory's word at the pointer plus
+  the word address, with Delay's 3-sample read latency, the next port the word after, and the third port the
+  fraction (12 bits, at the top of V). Delay and Voice Trans also have kind-0 steps there, two a sample; Delay's
+  output stays bit for bit the same, Voice Trans's changes but still passes its input at about its own level.
+- **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
+  same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off,
+  which the unit should confirm. A probe would check the rule: the Looper's table, a count stored at 0x308, the
+  second register set and a kind-0 step at 0x20A, and 0x30A–0x30C read.
 
 ### On the chip: probe session 29 (2026-12-16)
 

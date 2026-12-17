@@ -119,3 +119,29 @@ fn a_copy_of_the_machine_plays_the_effect_as_the_original_does() {
     }
     assert_eq!(m.bus.wsp.take_output(), copy.bus.wsp.take_output());
 }
+
+#[test]
+fn djfx_looper_holds_the_tone_after_the_pad_stops() {
+    let Some(stock) = stock() else { return };
+    let mut m = with_tone(&stock);
+    tap(&mut m, b("FX 5")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    // LEN short, SPEED 1.0, the loop off; each knob turned away and back.
+    for (k, p) in [(0, 1023), (1, 1023), (2, 0)] {
+        m.bus.knob(k, if p < 512 { 1023 } else { 0 });
+        wait(&mut m, ms(150)).unwrap();
+        m.bus.knob(k, p);
+        wait(&mut m, ms(300)).unwrap();
+    }
+    m.bus.wsp.take_output();
+    m.bus.button(b("1"), true);
+    wait(&mut m, ms(600)).unwrap();
+    m.bus.knob(2, 1023); // the loop on while the tone plays
+    wait(&mut m, ms(200)).unwrap();
+    m.bus.button(b("1"), false);
+    wait(&mut m, ms(1000)).unwrap();
+    let o = m.bus.wsp.take_output();
+    // The pad stopped at 0.8 s (silent from about 0.9 s without the effect); the loop goes on.
+    let held = level(&o, 52_920, 70_560);
+    assert!(held > 1000.0, "1.2-1.6 s: {held}");
+}
