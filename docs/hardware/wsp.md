@@ -91,7 +91,8 @@ It has two cores, with their registers at +0x000 and +0x200.
     program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
     settings).
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
-    model"), and Voice Trans passes its input at about its own level.
+    model"), and Voice Trans passes its input at about its own level, its formant unchanged (see "Voice Trans on
+    the core model").
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
@@ -1781,6 +1782,44 @@ change only coefficients.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 33 (2026-12-17)
+
+The thirty-third run ([checklist](../plans/wsp-probe-session-33.md)): all 17 marks, no error; no effect on; core 1
+read back at the end as at boot.
+
+- **Format 01 writes a register as format 00 does.** The six forms Voice Trans uses (first halfwords 0x5170,
+  0x4270, 0x41F0, 0x44F0, 0x6470, 0x4070), each from session 30's registers, with no memory operand and with the
+  operands 1.07 gives it, left every register as the model had predicted: bit 12 sends the write to the third
+  register, bits 10–8 add X, B or the second register, bit 7 negates the result, bit 13 drops the second register,
+  the sum saturates (0x30000000 + 0x60000000 gave 0x7FFFFFFF), and X is the one from before the step's own load
+  (0x41F0 with 0x0C000000 loaded gave −0x30000000 + 0x60000000). 0x5170's two stores of the second register
+  both landed in the ring (0x10000000 at 0x010 and 0x044).
+- **Format 11 0xC400 writes nothing visible and jumps as modelled.** With the addend 4 (the second register) and
+  select 0, the second register was unchanged; with its condition false all nine steps after it ran, with condition
+  15 only the one after the jump.
+
+So the model's answers were right for every mark, and these forms are no longer counted as guesses. On the model,
+Voice Trans now leans on no guess but its two read requests.
+
+### Voice Trans on the core model (2026-12-17)
+
+Voice Trans (FX 2) changes a voice's formant (the manual: FORMANT, EFFECT LEVEL, DIRECT LEVEL); it isn't a pitch
+shifter. It reads its input at 0x201 and 0x203 and stores its output at 0x210 and 0x212; its working-RAM table is the
+Looper's (0x308 writes at 0x220000, 0x309 at 0x222800, no read word). On the model its effect sound has the input's
+spectrum at every FORMANT setting, so the formant doesn't move. What the model shows:
+
+- **How it reads.** Each sample it stores the input at 0x308 and asks for two reads (0x20A and 0x20D), at
+  0x20000000 plus a phase × 0x80, the phases kept in ring words. FORMANT sets how far a phase moves each sample
+  (the coefficients of steps 329 and 337: 0.5, 0 or −1 from left to right).
+- **The phase stops.** Steps 324–331 reset a phase to 0 unless a length (ring word 0x052) grew since the sample
+  before; otherwise they add FORMANT's step. The length adds up a counter (steps 262–268) that adds 0x03000000 each
+  sample and saturates after 43 samples, so the length saturates within 100 samples, and from then on the
+  phase is reset every sample (step 330 ran on 37 samples of 2000). The counter's steps don't depend on the input,
+  nothing else in the program stores that word, and 1.07 writes nothing to core 1 while the effect runs (2 s watched
+  in the emulator). So with every step as measured, the counter has no reset on the model. Something the probes
+  haven't seen resets it on the chip: a step form read wrongly elsewhere, core 0, or the effect really saturating
+  and working another way.
 
 ### On the chip: probe session 32 (2026-12-17)
 

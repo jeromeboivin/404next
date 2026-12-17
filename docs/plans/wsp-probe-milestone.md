@@ -212,6 +212,9 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   and format 01 with both operands in the ring. Run 2026-12-17: all 15 marks, no error; the request reads two
   neighbouring words and the fraction, 7 and 8 samples back for 0x308's word + 2, but not with two kind-0 steps
   just before it; ring operands each take their own word; findings in `wsp.md` (On the chip: probe session 32).
+  Session 33 ([checklist](wsp-probe-session-33.md), `session33`): format 01 steps that write a register, and format
+  11 with an addend, as Voice Trans has them. Run 2026-12-17: all 17 marks, no error; every register as the model
+  predicted; findings in `wsp.md` (On the chip: probe session 33).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

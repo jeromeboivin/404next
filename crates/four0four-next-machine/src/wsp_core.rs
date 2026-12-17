@@ -29,7 +29,8 @@
 //!   which acts first: loads, stores and latches alike (sessions 7, 21, 29). When both reach
 //!   0x200 up, the second takes the first's word; a ring operand beside one takes its own (30),
 //!   and two ring operands each take their own (32).
-//!   0x4000 makes no product nor write; 0x4001 the product X × V.
+//!   0x4000 makes no product nor write; 0x4001 the product X × V. Bits 13–4 write a register as
+//!   in format 00, with X and the rest as they stood before the step's operands (session 33).
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
 //! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
@@ -51,13 +52,19 @@
 //! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
 //!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
 //!   with X;
-//! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00;
+//! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
+//!   format 11 with the addend 4);
+//! - format 01's register write in forms other than the six session 33 measured (those 1.07 uses);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - the 16-bit area and the two moving constants do nothing but count.
 //!   (Session 23's one unexplained write, the third register taking X after an R-input step with
 //!   kind 2, isn't modelled.)
 
 use std::collections::BTreeMap;
+
+/// Format 01 first halfwords (bits 13–0) whose register write session 33 measured: as format 00's,
+/// with the registers (X included) as they stood before the step's own memory operands.
+const MEASURED_01: [u16; 6] = [0x1170, 0x0270, 0x01F0, 0x04F0, 0x2470, 0x0070];
 
 use crate::wsp::Memories;
 
@@ -260,7 +267,14 @@ impl Core {
         if !writes {
             return None;
         }
-        if format != 0 && (addend >= 2 || third) {
+        // Session 33 measured 1.07's format 01 forms with a register write, and format 11 with
+        // the addend 4 (the second register): as in format 00.
+        let measured = match format {
+            1 => MEASURED_01.contains(&(hw0 & 0x3FFF)),
+            3 => hw0 & 0x3FFF == 0x0400,
+            _ => false,
+        };
+        if format != 0 && (addend >= 2 || third) && !measured {
             self.guess("bits 10-8 above 1, or bit 12, in format 10/11");
         }
         let c = coef as i16 as i32;
@@ -397,7 +411,7 @@ impl Core {
             }
             1 => {
                 // Sessions 7, 21 and 29 measured 0x4000 and 0x4001, which write no register.
-                if hw0 & 0x3FFE != 0 {
+                if hw0 & 0x3FFE != 0 && !MEASURED_01.contains(&(hw0 & 0x3FFF)) {
                     self.guess("format 01 with a register write");
                 }
                 self.register_write(hw0, hw2, 1)

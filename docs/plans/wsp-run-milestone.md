@@ -331,6 +331,20 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     path has no guess left. On the unit, SPEED 0.0 is silent, the hold keeps the sound, −1.0 plays backward, as on
     the model.
 
+11. **Voice Trans.** *2026-12-17.* Voice Trans (FX 2) changes a voice's formant (the manual: FORMANT, EFFECT
+    LEVEL, DIRECT LEVEL), so its output keeping the input's pitch is right; but on the model its formant doesn't
+    move either: the wet signal's spectrum is the input's at every FORMANT. Its program writes the input to the delay
+    memory at 0x308 and reads it back through two read requests (0x20A and 0x20D), at 0x20000000 plus a phase × 0x80;
+    FORMANT sets how fast the phase moves (0.5, 0 or −1 a sample, steps 329 and 337), and the phase is compared with
+    a length. On the model a counter that feeds that length (step 267) climbs 0x03000000 a sample and saturates
+    after 43 samples, the length saturates too, and the phase stays at 0. Step 267 is a format 01 step that also
+    writes a register, a form the probe hasn't measured; Voice Trans has six such forms, and two format 11 steps with
+    an addend, the model's only guesses there. *Session 33* ([checklist](wsp-probe-session-33.md)) measures them.
+    Run 2026-12-17, all 17 marks, no error: every register as the model had it, so those forms aren't guesses any
+    more, and they don't explain Voice Trans. Its counter's steps don't depend on the input, nothing else in the
+    program stores that word, and 1.07 writes nothing to core 1 while it runs; on the model it can't reset. Open:
+    what resets it on the chip ([wsp.md](../hardware/wsp.md), "Voice Trans on the core model").
+
 ## Exit criteria
 
 - The runner turns a test signal into Filter+Drive's output with no unknown field left unmodelled.
