@@ -145,3 +145,39 @@ fn djfx_looper_holds_the_tone_after_the_pad_stops() {
     let held = level(&o, 52_920, 70_560);
     assert!(held > 1000.0, "1.2-1.6 s: {held}");
 }
+
+#[test]
+fn voice_trans_changes_the_tone_with_formant() {
+    // Session 34: Voice Trans's read phases move (its length wraps), so FORMANT changes the effect
+    // sound; with sums that saturate, its phases stayed at 0 and FORMANT changed nothing.
+    let Some(stock) = stock() else { return };
+    let wet = |formant: u16| {
+        let mut m = with_tone(&stock);
+        tap(&mut m, b("FX 2")).unwrap();
+        wait(&mut m, ms(300)).unwrap();
+        // EFFECT LEVEL up, DIRECT LEVEL down, each turned away and back.
+        for (k, p) in [(1, 1023), (2, 0)] {
+            m.bus.knob(k, if p < 512 { 1023 } else { 0 });
+            wait(&mut m, ms(150)).unwrap();
+            m.bus.knob(k, p);
+            wait(&mut m, ms(300)).unwrap();
+        }
+        m.bus.knob(0, if formant < 512 { 1023 } else { 0 });
+        wait(&mut m, ms(150)).unwrap();
+        m.bus.knob(0, formant);
+        wait(&mut m, ms(400)).unwrap();
+        through(&mut m, None, formant)
+    };
+    let (left, middle) = (wet(0), wet(512));
+    let diff: Vec<[i16; 2]> = left
+        .iter()
+        .zip(&middle)
+        .map(|(a, b)| [a[0].saturating_sub(b[0]), 0])
+        .collect();
+    let (l, d) = (level(&middle, 4410, 8820), level(&diff, 4410, 8820));
+    assert!(l > 300.0, "the effect sound: {l}");
+    assert!(
+        d > l / 4.0,
+        "FORMANT fully left vs 12 o'clock: difference {d}, level {l}"
+    );
+}

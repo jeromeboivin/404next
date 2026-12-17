@@ -215,6 +215,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   Session 33 ([checklist](wsp-probe-session-33.md), `session33`): format 01 steps that write a register, and format
   11 with an addend, as Voice Trans has them. Run 2026-12-17: all 17 marks, no error; every register as the model
   predicted; findings in `wsp.md` (On the chip: probe session 33).
+  Session 34 ([checklist](wsp-probe-session-34.md), `session34`), with VOICE TRANS on: 1.07's program run on the
+  chip with our steps copying its counter, length and phases out. Run 2026-12-17: all 6 marks, no error; the counter
+  saturates as on the model, but the length wraps (bit 13) and the phases move; findings in `wsp.md` (On the chip:
+  probe session 34).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

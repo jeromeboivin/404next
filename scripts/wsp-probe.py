@@ -4006,6 +4006,78 @@ def session33():
     return '\n'.join(lines) + '\n'
 
 
+
+def session34():
+    """The thirty-fourth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 11). Run with VOICE
+    TRANS on (FORMANT fully left, EFFECT LEVEL fully right, DIRECT LEVEL fully left). On the model, a counter in its
+    program (stored each sample at ring 0x04F) saturates, a length built from it (ring 0x052) stops growing, and the
+    read phases (ring 0x056 and 0x058) stay at 0. 1.07's program is left as it is, except that its last step (1073,
+    the end) moves to 1105 and our own steps fill 1073-1104: they copy those ring words, and the counter's other
+    words, to 0x2E0-0x2E7 at the end of each pass. Read every 50 ms for 3 s, with no input (1.07 plays no pad while
+    the probe runs; the counter's steps don't use the input). Our own steps and words; 1.07's program comes back with
+    RESTORE."""
+    lines = ['# WSP probe, session 34 (docs/plans/wsp-probe-session-34.md). Made by scripts/wsp-probe.py session34.',
+             '# Outputs unplugged; VOICE TRANS on. Steps 1073-1105 of core 1 are written, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    end = (0xC000, 3 << 10 | 0x3F1, 0x0000)                # as the boot programs end
+
+    new_mark('Voice Trans as 1.07 runs it: working RAM, the ports, 0x2E0-0x2E7, steps 1060-1110')
+    add('WAIT 100')
+    add('READMEM 1 0x3000 0x40')
+    add('READMEM 1 0x300 0x20')
+    add('READMEM 1 0x2e0 8')
+    add('READSTEP 1 1060 50')
+
+    watched = [(0x04F, 'the counter, as stored this sample'), (0x050, 'the counter, last sample'),
+               (0x052, 'the length, this sample'), (0x053, 'the length, last sample'),
+               (0x056, 'phase 1, this sample'), (0x058, 'phase 2, this sample'),
+               (0x073, 'the word step 285 latches'), (0x04B, 'what step 262 stores')]
+    new_mark('our copy steps written at 1073-1104, the end moved to 1105 (written last to first)')
+    program = []
+    for i, (a, _) in enumerate(watched):
+        program += [k(4, a), plain, copy, store(0x2E0 + i)]
+    program.append(end)
+    assert len(program) == 33
+    add('# 0x2E0-: ' + '; '.join(f'ring {a:#05x}, {what}' for a, what in watched))
+    for n in reversed(range(len(program))):
+        hw0, hw1, hw2 = program[n]
+        add(f'STEP 1 {1073 + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+    add('WAIT 20')
+    add('READSTEP 1 1060 50')
+
+    def watch(comment, seconds):
+        new_mark(comment)
+        for _ in range(20 * seconds):
+            add('WAIT 50')
+            add('READMEM 1 0x2e0 8')
+            add('READMEM 1 0x308 8')
+
+    for n in range(3):
+        watch(f'watching ({n + 1} of 3, 1 s each)', 1)
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4113,6 +4185,9 @@ def main():
     g33 = sub.add_parser('session33', help="the thirty-third session's experiments, as text")
     g33.add_argument('-o', help='file to write (default: standard output)')
     g33.add_argument('--asm', help='also write them as an experiment file here')
+    g34 = sub.add_parser('session34', help="the thirty-fourth session's experiments, as text")
+    g34.add_argument('-o', help='file to write (default: standard output)')
+    g34.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4131,7 +4206,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

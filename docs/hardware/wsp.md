@@ -91,8 +91,8 @@ It has two cores, with their registers at +0x000 and +0x200.
     program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
     settings).
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
-    model"), and Voice Trans passes its input at about its own level, its formant unchanged (see "Voice Trans on
-    the core model").
+    model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
+    model").
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
@@ -1783,6 +1783,23 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 34 (2026-12-17)
+
+The thirty-fourth run ([checklist](../plans/wsp-probe-session-34.md)): all 6 marks, no error; VOICE TRANS on, FORMANT
+fully left, EFFECT LEVEL fully right, DIRECT LEVEL fully left; core 1 read back at the end as at boot. 1.07's Voice
+Trans ran on the chip with its end step moved from 1073 to 1105 and our own steps in 1073–1104 copying eight ring
+words to 0x2E0–0x2E7 each sample, read 60 times over 3 s.
+
+- **The program on the chip is the emulator's** at steps 1060–1109, ending at 1073, and its working RAM to 0x303F.
+- **The counter saturates, as on the model:** 0x7FFFFFFF this sample and last, at every read; the word step 285
+  latches, 0x1FFFFFFF.
+- **The length doesn't: it wraps.** This sample's length minus last sample's was 0x03FFE000 at nearly every read
+  (0x571D4000 and 0x531D6000), the values all over the 32-bit range from one read to the next: a sum that wraps.
+  The model saturated it at 0x7FFFFFFF. Its step (288) has first-halfword bit 13 set, which no session had tried
+  with a sum that overflows; with bit 13 the model now wraps (counted as a guess), and the copies follow the chip's.
+- **The phases move**, between 0 and 0x01F80000, the second 0x01000000 from the first (the model's were stuck at 0).
+- **What step 262 stores is 0x00300000** on the chip at every read; 0 on the model.
+
 ### On the chip: probe session 33 (2026-12-17)
 
 The thirty-third run ([checklist](../plans/wsp-probe-session-33.md)): all 17 marks, no error; no effect on; core 1
@@ -1791,7 +1808,7 @@ read back at the end as at boot.
 - **Format 01 writes a register as format 00 does.** The six forms Voice Trans uses (first halfwords 0x5170,
   0x4270, 0x41F0, 0x44F0, 0x6470, 0x4070), each from session 30's registers, with no memory operand and with the
   operands 1.07 gives it, left every register as the model had predicted: bit 12 sends the write to the third
-  register, bits 10–8 add X, B or the second register, bit 7 negates the result, bit 13 drops the second register,
+  register, bits 10–8 add X, B or the second register, bit 7 negates the result, bit 13 changes nothing here,
   the sum saturates (0x30000000 + 0x60000000 gave 0x7FFFFFFF), and X is the one from before the step's own load
   (0x41F0 with 0x0C000000 loaded gave −0x30000000 + 0x60000000). 0x5170's two stores of the second register
   both landed in the ring (0x10000000 at 0x010 and 0x044).
@@ -1817,9 +1834,18 @@ spectrum at every FORMANT setting, so the formant doesn't move. What the model s
   sample and saturates after 43 samples, so the length saturates within 100 samples, and from then on the
   phase is reset every sample (step 330 ran on 37 samples of 2000). The counter's steps don't depend on the input,
   nothing else in the program stores that word, and 1.07 writes nothing to core 1 while the effect runs (2 s watched
-  in the emulator). So with every step as measured, the counter has no reset on the model. Something the probes
-  haven't seen resets it on the chip: a step form read wrongly elsewhere, core 0, or the effect really saturating
-  and working another way.
+  in the emulator).
+- **On the chip (session 34) the counter saturates too, but the length wraps.** The step that writes it (288) has
+  first-halfword bit 13, and with bit 13 the sum wraps instead of saturating: the length is a sawtooth that grows by
+  0x03FFE000 a sample (the saturated counter's share) and repeats every 64 samples, and the phases move. With that in
+  the model, its copies of those words follow the chip's: the length's step, the phases' 0x80000 a sample within
+  0–0x01F80000, the second head 0x01000000 from the first.
+- **The sound.** FORMANT now changes the effect sound on the model (`tests/wsp_effects.rs`); with a vowel-like input
+  (a 140 Hz pulse through 700 and 1200 Hz resonances) the effect sound's spectrum spreads, its centroid about
+  1400 Hz at 12 o'clock, 1600 Hz fully left and 2100 Hz fully right. The program reads with two heads a few words
+  apart, the grain 64 samples long, so its formant change is not a clean shift of the envelope; whether the model
+  sounds as the unit does isn't checked. One word still differs: what step 262 stores was 0x00300000 on the chip, 0
+  on the model (the second register after a format 11 jump at 255 and its next step, 256).
 
 ### On the chip: probe session 32 (2026-12-17)
 

@@ -344,6 +344,13 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     more, and they don't explain Voice Trans. Its counter's steps don't depend on the input, nothing else in the
     program stores that word, and 1.07 writes nothing to core 1 while it runs; on the model it can't reset. Open:
     what resets it on the chip ([wsp.md](../hardware/wsp.md), "Voice Trans on the core model").
+    *Session 34* ([checklist](wsp-probe-session-34.md)) lets 1.07's Voice Trans run on the chip with our own steps
+    after it copying the counter, the length and the phases out each sample. Run 2026-12-17, all 6 marks, no error:
+    the counter saturates on the chip too, but the length, written by a step with first-halfword bit 13, wraps
+    where the model saturated it. With bit 13 wrapping in the model (counted as a guess), the length and the phases
+    move as on the chip, and FORMANT changes Voice Trans's sound; the other four effects are bit for bit as before.
+    Open: whether it sounds as the unit does, bit 13 measured directly, and one word that differs (step 262's
+    store, after a format 11 jump).
 
 ## Exit criteria
 

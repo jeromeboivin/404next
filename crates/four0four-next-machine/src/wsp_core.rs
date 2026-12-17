@@ -55,6 +55,8 @@
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
 //!   format 11 with the addend 4);
 //! - format 01's register write in forms other than the six session 33 measured (those 1.07 uses);
+//! - bit 13 makes a register write's sum wrap where it would saturate (session 34 saw Voice Trans's
+//!   length, written by a format 00 step with bit 13, wrap on the chip);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - the 16-bit area and the two moving constants do nothing but count.
 //!   (Session 23's one unexplained write, the third register taking X after an R-input step with
@@ -323,7 +325,25 @@ impl Core {
         } else {
             (a.checked_add(y), false, a.checked_add(y).is_none())
         };
-        let v = v.unwrap_or(if (y < 0) != sub { i32::MIN } else { i32::MAX });
+        let v = match v {
+            Some(v) => v,
+            // Session 34: with bit 13 the sum wraps (Voice Trans's phase accumulators).
+            None if clear => {
+                self.guess("bit 13: the sum wraps");
+                if sub {
+                    a.wrapping_sub(y)
+                } else {
+                    a.wrapping_add(y)
+                }
+            }
+            None => {
+                if (y < 0) != sub {
+                    i32::MIN
+                } else {
+                    i32::MAX
+                }
+            }
+        };
         Some((v, carry, overflow || over, third))
     }
 
@@ -963,6 +983,8 @@ mod tests {
             (c.data[0x301], c.data[0x302])
         };
         assert_eq!(regs(0x0170), (0x7FFF_FFFF, 0)); // + X, saturated
+        // Session 34 (seen in Voice Trans's length on the chip): with bit 13 the sum wraps.
+        assert_eq!(regs(0x2170), (0x9000_0000, 0));
         assert_eq!(regs(0x0270), (0x30C3_C300, 0)); // + R
         assert_eq!(regs(0x1070), (0x1000_0000, 0x3000_0000)); // into the third register
         assert_eq!(regs(0x00F0), (0xD000_0000, 0)); // negated
