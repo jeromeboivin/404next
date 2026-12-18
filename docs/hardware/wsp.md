@@ -93,7 +93,7 @@ It has two cores, with their registers at +0x000 and +0x200.
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
     model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
-    several knob settings). Of the 24 MFX, 18 meet none either since session 45, and 6 still do (see "1.07's 29
+    several knob settings). Of the 24 MFX, 20 meet none either since session 46, and 4 still do (see "1.07's 29
     effects on the core model").
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled. Its 16-bit area
     (its levels) is set through the area's register pair as on the chip (session 40). The effect's input goes in at
@@ -1691,7 +1691,8 @@ it reads 0x200–0x37F.
   register.** 3 is that register × V. 2 with bit 15 is that register × the coefficient (B × 0.5, B × 0.25, the third
   register × 0.5). 2 without bit 15 is B × V with its sign bit set: −0.875, −0.25, −0.5 and −1.0 here, which is V −
   1.0 for V ≥ 0 (session 25's case). With the second register's input and no bit 15 it gave 0x01000000 whatever C
-  held, which nothing above explains; 1.07's Filter+Drive doesn't use it.
+  held, which nothing above explains; 1.07's Filter+Drive doesn't use it. (Session 46: it is the third register ×
+  0.125.)
 
 
 
@@ -1793,6 +1794,30 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 46 (2026-12-18)
+
+The forty-sixth run ([checklist](../plans/wsp-probe-session-46.md)): all 16 marks, no error; no effect on. Three of
+the guesses MFX 2, 16 and 19 made, in our own program on core 1. X 0x60000000, the result 0x30000000, the second
+register 0x10000000, the third 0x08000000, R 0x40000000, B 0x04000000 and C 0x1000C000 unless said otherwise.
+
+- **Bits 1–0 = 1 with bit 15 take C's low half with every input** (marks 2, 3), as session 27 saw with X: with a low
+  half of 0.75, the result, R, second-register and X inputs gave 0x24000000, 0x30000000, 0x0C000000 and 0x48000000;
+  with 0.125, 0x06000000, 0x08000000, 0x02000000 and 0x0C000000. MFX 2's 0x0079 too.
+- **Bits 1–0 = 2 with the second register's input and no bit 15: the third register × 0.125** (marks 4–7). 0x000A
+  gave 0x01000000 with the third 0x08000000, as in session 27, and 0x04000000 with 0x20000000; the same with the
+  coefficient 0 or 0x2000, B 0x04000000 or 0x10000000, and C 0x1000C000 or 0x20000000. MFX 16's 0x006A the same,
+  with its register write (the second = 0x20000000) as format 00's. Only a positive third register was tried.
+- **Format 10's condition tests the third register when it was the last written** (marks 8–15), two steps before,
+  as session 35 saw once: 0x8100 with codes 9 and 10, 0x9060 with code 8 and 0x90E0 with code 9 each followed the
+  third register's sign, not the second's, with the two of each sign in turn. 0x90E0 writes the third register as
+  format 00's 0x10E0 would (−0x12340000).
+- The read after core 1 was put back is the same as session 45's.
+
+On the model: C's low half with any input, the third register × 0.125, and format 10's condition on the last write
+are no longer guesses (format 11's after a third-register write, and the product with a negative third register,
+still are), and 0x90E0 joins format 10's measured forms. Of the 29 effects, 25 now meet no guess (see "1.07's 29
+effects on the core model").
+
 ### On the chip: probe session 45 (2026-12-18)
 
 The forty-fifth run ([checklist](../plans/wsp-probe-session-45.md)): all 13 marks, no error; no effect on. The ten
@@ -1851,6 +1876,10 @@ register write), are made during start-up before any effect is chosen, in every 
   register; the second-register input with bits 1–0 = 2 and no bit 15; format 10/11 bits 10–8 or 12), 19 RING MOD (a
   condition after a write to the third register), and 20 CHROMATIC PS and 21 PITCH (read requests at ports not
   measured).
+- **After session 46: 25 of 29 meet no guess.** MFX 2 and 19 no longer meet any. Four still do: MFX 11 OCTAVE
+  (format 10/11 bits 10–8 above 1, or bit 12), 16 VINYL SIM (its product of the third register × 0.125, when the
+  third register is negative: session 46 measured it positive), and 20 CHROMATIC PS and 21 PITCH (read requests at
+  ports not measured).
 
 ### On the chip: probe session 44 (2026-12-18)
 

@@ -461,6 +461,12 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     ×1, with the operand kinds 1.07 gives them, against the model's format 00 reading. Run 2026-12-18, all 13 marks,
     no error: every word as the model had it. The forms join the measured list; 23 of the 29 effects now meet no
     guess, and MFX 2, 11, 16, 19, 20 and 21 still meet five kinds.
+24. **Three guesses of MFX 2, 16 and 19.** *2026-12-18.* Probe session 46 ([checklist](wsp-probe-session-46.md)):
+    bits 1–0 = 1 with bit 15 and the result, R and second-register inputs; bits 1–0 = 2 with the second register's
+    input and no bit 15, with the third register, B, C and the coefficient changed; format 10 conditions two steps
+    after a write to the third register. Run 2026-12-18, all 16 marks, no error: the low half and the conditions as
+    the model had them, and the second product the third register × 0.125, which the model now takes. 25 of the 29
+    effects meet no guess; MFX 11, 16 (a negative third register), 20 and 21 still do.
 
 ## Exit criteria
 

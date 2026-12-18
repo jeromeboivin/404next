@@ -274,6 +274,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   register write that 1.07's MFX use and the probe hadn't measured, each as session 42 measured core 0's. Run
   2026-12-18: all 13 marks, no error, every word as the model had it. Findings in `wsp.md` (On the chip: probe
   session 45).
+  Session 46 ([checklist](wsp-probe-session-46.md), `session46`), no effect on: C's low half with inputs other
+  than X, bits 1–0 = 2 with the second register's input and no bit 15, and format 10 conditions right after a write
+  to the third register, as MFX 2, 16 and 19 use them. Run 2026-12-18: all 16 marks, no error. The low half and
+  the conditions as the model had them; the second-register input with bits 1–0 = 2 and no bit 15 is the third
+  register × 0.125. Findings in `wsp.md` (On the chip: probe session 46).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

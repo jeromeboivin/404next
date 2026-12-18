@@ -49,20 +49,19 @@
 //! - stores write the registers as they stood before the step's own writes;
 //! - the multiplier's second-register and result inputs see the step before (no lag);
 //! - format 10's condition sees the last write two steps back, as format 11's does;
-//! - a condition tests the last register write when it went to the third register: session 35
-//!   saw it once (format 10, code 9);
+//! - format 11's condition tests the last register write when it went to the third register, as
+//!   format 10's does (sessions 35 and 46);
 //! - the latches take the word at once;
-//! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
 //! - a read request (a kind-0 step at 0x20A–0x21F) at a port other than 0x20A, 0x20D, 0x210 and
 //!   0x213 (sessions 32, 35); and the requests read whatever comes before them (session 35: with
 //!   one step between, of three kinds; session 32's two steps between, which read nothing, aren't
 //!   modelled);
 //! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
-//!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
-//!   with X;
+//!   second-register input and no bit 15 takes a negative third register × 0.125 as a positive
+//!   one (session 46 measured it positive);
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
 //!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460, session 41 format 10
-//!   0x8200, 0x8400 and 0x9060);
+//!   0x8200, 0x8400 and 0x9060, session 46 0x90E0);
 //! - format 01's register write in forms other than those sessions 33, 42 and 45 measured (those
 //!   1.07's effects, core 0 and the MFX use);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
@@ -263,11 +262,12 @@ impl Core {
     /// Whether condition `code` holds, on the last register write and the carry two steps back
     /// (sessions 17–20). The last write, to the second register or the third: session 35's format
     /// 10 with code 9 didn't write after the second register was set negative and the third
-    /// positive.
+    /// positive, and session 46's format 10 with codes 8, 9 and 10 followed the third register
+    /// written two steps before, of either sign, against the second.
     fn holds(&mut self, code: u16, format10: bool) -> bool {
         let (written, second, carry, overflow) = self.lagged[0];
         let on = Self::condition(code, format10, written, carry, overflow);
-        if on != Self::condition(code, format10, second, carry, overflow) {
+        if !format10 && on != Self::condition(code, format10, second, carry, overflow) {
             self.guess("a condition after a write to the third register");
         }
         on
@@ -312,10 +312,11 @@ impl Core {
         }
         // Sessions 33, 42 and 45 measured the format 01 forms with a register write, 33 format 11 with
         // the addend 4 (the second register), session 35 its format 10 0x9100 and 0xA460, session
-        // 41 core 0's format 10 0x8200, 0x8400 and 0x9060: as in format 00.
+        // 41 core 0's format 10 0x8200, 0x8400 and 0x9060, session 46 MFX 16's 0x90E0: as in
+        // format 00.
         let measured = match format {
             1 => MEASURED_01.contains(&(hw0 & 0x3FFF)),
-            2 => [0x1100, 0x2460, 0x0200, 0x0400, 0x1060].contains(&(hw0 & 0x3FFF)), // sessions 35, 41
+            2 => [0x1100, 0x2460, 0x0200, 0x0400, 0x1060, 0x10E0].contains(&(hw0 & 0x3FFF)), // 35, 41, 46
             3 => hw0 & 0x3FFF == 0x0400,
             _ => false,
         };
@@ -487,14 +488,9 @@ impl Core {
             let (input, coef, shift) = match hw0 & 3 {
                 0 => (self.input(hw0) as i64, coef, 15),
                 // Session 27: the input × V; with bit 15, × C's low half as an unsigned
-                // fraction, the coefficient unused (seen with X).
+                // fraction, the coefficient unused (seen with X; session 46 with every input).
                 1 if hw1 & 0x8000 == 0 => (self.input(hw0) as i64, self.v(), 15),
-                1 => {
-                    if hw0 >> 2 & 3 != 0 {
-                        self.guess("bits 1-0 = 1 with bit 15 and an input other than X");
-                    }
-                    (self.input(hw0) as i64, self.c_low(), 16)
-                }
+                1 => (self.input(hw0) as i64, self.c_low(), 16),
                 // Session 27: bits 1–0 = 2 and 3 take B for the X input and the third register
                 // for the second register's. 2: × the coefficient with bit 15, else × V with its
                 // sign bit set (V − 1.0 for V ≥ 0); 3: × V.
@@ -509,15 +505,18 @@ impl Core {
                     } as i64;
                     let (coef, shift) = match (mode, hw1 & 0x8000 != 0) {
                         (2, true) => (coef, 15),
-                        (2, false) => {
-                            if hw0 >> 2 & 3 == 2 {
-                                // Session 27 read 0x01000000 here whatever C held.
+                        // Sessions 27, 46: with the second register's input, the third register
+                        // × 0.125, whatever the coefficient, B and C (seen with it positive).
+                        (2, false) if hw0 >> 2 & 3 == 2 => {
+                            if input < 0 {
                                 self.guess(
-                                    "bits 1-0 = 2 with the second-register input, no bit 15",
+                                    "bits 1-0 = 2 with the second-register input, no bit 15, \
+                                     a negative third register",
                                 );
                             }
-                            ((self.v() as u16 | 0x8000) as i16 as i64, 15)
+                            (0x1000, 15)
                         }
+                        (2, false) => ((self.v() as u16 | 0x8000) as i16 as i64, 15),
                         // Session 28: 3 with bit 15 takes C's low half, as 1 does.
                         (_, true) => (self.c_low(), 16),
                         (_, false) => (self.v(), 15),
@@ -1934,6 +1933,113 @@ mod tests {
         c.program[start.len()..start.len() + body.len()].copy_from_slice(body);
         c.run_sample();
         c
+    }
+
+    #[test]
+    fn session_46_low_half_inputs_third_by_an_eighth_and_conditions() {
+        // Session 46: X 0x60000000, the result 0x30000000, the second register 0x10000000, the
+        // third 0x08000000 (or as given), R 0x40000000, B 0x04000000 (or as given), C from 0x2F3.
+        let set = |third: u16, second: u16, c_word: u32, b_word: u32, steps: &[[u16; 3]]| {
+            let mut program = vec![
+                load(0x2F5),
+                product(0x4000),
+                op(0, false, 0x2F0, third, 0x1060, 0),
+                op(0, false, 0x2F0, second, 0x0060, 0),
+                op(7, false, 0x2F3, 0, 0, 0),
+                op(6, false, 0x2F1, 0, 0, 0),
+                op(5, false, 0x2F2, 0, 0, 0),
+                PLAIN,
+                PLAIN,
+            ];
+            program.extend_from_slice(steps);
+            program.extend_from_slice(&[PLAIN, PLAIN, PLAIN, store(0x300, 1)]);
+            program.extend_from_slice(&[store(0x301, 2), store(0x302, 3)]);
+            let mut c = run(&program, 0);
+            for (a, v) in [(0x2F1, 0x4000_0000), (0x2F2, b_word), (0x2F3, c_word)] {
+                c.data[a] = v;
+            }
+            c.run_sample();
+            c.run_sample();
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+            [c.data[0x300], c.data[0x301], c.data[0x302]]
+        };
+        let product = |hw0: u16, c_word: u32| {
+            set(0x0800, 0x1000, c_word, 0x0400_0000, &[[hw0, 0x82F0, 0]])[0]
+        };
+        // Bits 1–0 = 1 with bit 15: C's low half (0.75, then 0.125) with every input.
+        for (c_word, want) in [
+            (
+                0x1000_C000,
+                [0x2400_0000u32, 0x3000_0000, 0x0C00_0000, 0x4800_0000],
+            ),
+            (
+                0x6000_2000,
+                [0x0600_0000, 0x0800_0000, 0x0200_0000, 0x0C00_0000],
+            ),
+        ] {
+            assert_eq!(
+                [0x000D, 0x0005, 0x0009, 0x0001].map(|h| product(h, c_word)),
+                want
+            );
+        }
+        // Bits 1–0 = 2, the second register's input, no bit 15: the third register × 0.125.
+        for (third, c_word, b_word, want) in [
+            (0x0800, 0x1000_C000, 0x0400_0000, 0x0100_0000u32),
+            (0x2000, 0x1000_C000, 0x0400_0000, 0x0400_0000),
+            (0x0800, 0x1000_C000, 0x1000_0000, 0x0100_0000),
+            (0x0800, 0x2000_0000, 0x0400_0000, 0x0100_0000),
+        ] {
+            for coef in [0, 0x2000] {
+                let r = set(third, 0x1000, c_word, b_word, &[[0x000A, 0x02F0, coef]]);
+                assert_eq!(r[0], want);
+            }
+            let r = set(third, 0x1000, c_word, b_word, &[[0x006A, 0x02F0, 0x2000]]);
+            assert_eq!(r, [want, 0x2000_0000, u32::from(third) << 16]);
+        }
+        // Format 10 two steps after a write to the third register: the condition tests it.
+        for (hw0, code, plus_minus, minus_plus) in [
+            (
+                0x8100u16,
+                9u16,
+                [0x6000_0000u32, 0x9000_0000],
+                [0xA000_0000, 0x0800_0000],
+            ),
+            (
+                0x8100,
+                0xA,
+                [0x1000_0000, 0x9000_0000],
+                [0x6000_0000, 0x0800_0000],
+            ),
+            (
+                0x9060,
+                8,
+                [0x1000_0000, 0x9000_0000],
+                [0xA000_0000, 0x1234_0000],
+            ),
+            (
+                0x90E0,
+                9,
+                [0x1000_0000, 0xEDCC_0000],
+                [0xA000_0000, 0x0800_0000],
+            ),
+        ] {
+            for (second, third, want) in
+                [(0x1000, 0x9000, plus_minus), (0xA000, 0x0800, minus_plus)]
+            {
+                let r = set(
+                    0x0400,
+                    second,
+                    0x1000_C000,
+                    0x0400_0000,
+                    &[
+                        op(0, false, 0x2F0, third, 0x1060, 0),
+                        [0; 3],
+                        [hw0, code, 0x1234],
+                    ],
+                );
+                assert_eq!([r[1], r[2]], want, "{hw0:#06x} code {code}");
+            }
+        }
     }
 
     #[test]
