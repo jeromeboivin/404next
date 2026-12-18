@@ -4525,6 +4525,119 @@ def session39():
     return '\n'.join(lines) + '\n'
 
 
+# The 16-bit area's words for session 40, written through the 32-bit register: (index, value).
+SESSION40_AREA = [(0x380, 0x00004000), (0x381, 0x12345678), (0x382, 0x0000C000), (0x383, 0x00007FFF),
+                  (0x384, 0x00000001), (0x385, 0x00008000)]
+
+
+def session40():
+    """The fortieth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 17): what a program
+    load from the 16-bit area (0x380-0x3BF) gets. Core 0's program (the mixer) loads C from 0x381-0x390 18 times a
+    sample, and 1.07 writes there through core 0's registers +0x04 (n - 0x380) and +0x12C (0x4000 or 0). The CPU reads
+    a word there as its low halfword twice (session 2). Here: the area set through the 32-bit register and through
+    1.07's pair (on core 1), then loaded into X and into C by our own programs, a format 01 step pairing an X load
+    from 0x2F0 with a C load from the area among them. Core 0's area and +0x04 are read once, nothing written to core
+    0. No effect on; core 1's program is cleared and put back at the end. Our own steps and words."""
+    lines = ['# WSP probe, session 40 (docs/plans/wsp-probe-session-40.md). Made by scripts/wsp-probe.py session40.',
+             '# Outputs unplugged; no effect on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    x_once = step(coef=0x4000, scale=1)                     # the result = X x 1.0 (0x4000 at x2)
+    x_by_v = step(hw0=0x0001, bit15=False, coef=0)          # the result = X x V, C's top half (session 27)
+    x_by_c_low = step(hw0=0x0001, coef=0)                   # the result = X x C's low half / 65536 (session 27)
+
+    def run(program, first_store, count):
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 {first_store:#05x} {count}')
+
+    # 0x2F0 is in the banks that swap (session 2): written 8 times, a pause between. The 16-bit area isn't (session
+    # 2: 50 writes at 0x3A0 all read back), written twice all the same.
+    new_mark("core 1's program cleared; 0x2F0 and the area set and read back; core 0's area and +0x04 read")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    for _ in range(8):
+        add('MEM 1 0x2f0 0x10000000')
+        add('SPIN 2000')
+    for _ in range(2):
+        for a, v in SESSION40_AREA:
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 1')
+        add('READMEM 1 0x380 8')
+    add('READMEM 0 0x380 64')
+    add('READREG 0 0x04 2 1')
+
+    new_mark("1.07's pair on core 1: +0x04 = 6, +0x12C = 0x2000; +0x04 = 7, +0x12C = 0x11112222")
+    add('REG 1 0x04 2 0x0006')
+    add('REG 1 0x12c 4 0x00002000')
+    add('REG 1 0x04 2 0x0007')
+    add('REG 1 0x12c 4 0x11112222')
+    add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x380 8')
+    add('READREG 1 0x04 2 1')
+
+    # Each part: the load, two fillers, the product into the result, three fillers, the result stored.
+    new_mark('X loaded from 0x380-0x385, x 1.0, stored at 0x260-0x265')
+    program = []
+    for i, (a, _) in enumerate(SESSION40_AREA):
+        program += [k(4, a), plain, plain, x_once, plain, plain, plain, store(0x260 + i)]
+    add('# 0x260-: X from 0x380 ... 0x385')
+    run(program, 0x260, 6)
+
+    new_mark('C loaded from 0x380-0x383, X = 0x10000000 x V (C top), stored at 0x268-0x26B')
+    program = []
+    for i, a in enumerate((0x380, 0x381, 0x382, 0x383)):
+        program += [k(7, a), k(4, 0x2F0), plain, plain, x_by_v, plain, plain, plain, store(0x268 + i)]
+    add('# 0x268-: X x V with C from 0x380 ... 0x383')
+    run(program, 0x268, 4)
+
+    new_mark("C loaded from 0x380, 0x381, 0x384, 0x385, X = 0x10000000 x C's low half, stored at 0x26C-0x26F")
+    program = []
+    for i, a in enumerate((0x380, 0x381, 0x384, 0x385)):
+        program += [k(7, a), k(4, 0x2F0), plain, plain, x_by_c_low, plain, plain, plain, store(0x26C + i)]
+    add("# 0x26C-: X x C low with C from 0x380, 0x381, 0x384, 0x385")
+    run(program, 0x26C, 4)
+
+    # Format 01 (0x4000: no register write, sessions 7, 21, 29): X from 0x2F0 and C from 0x381 in one step. Both
+    # operands are at 0x200 up, where session 30 found the second takes the first's word.
+    new_mark('format 01: X from 0x2F0 and C from 0x381 in one step; X x V at 0x270, X x 1.0 at 0x271')
+    pair = (0x4000, 4 << 10 | 0x2F0, 7 << 10 | 0x381)
+    program = [pair, plain, plain, x_by_v, plain, plain, plain, store(0x270),
+               x_once, plain, plain, plain, store(0x271)]
+    add('# 0x270-: X x V, X')
+    run(program, 0x270, 2)
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4650,6 +4763,9 @@ def main():
     g39 = sub.add_parser('session39', help="the thirty-ninth session's experiments, as text")
     g39.add_argument('-o', help='file to write (default: standard output)')
     g39.add_argument('--asm', help='also write them as an experiment file here')
+    g40 = sub.add_parser('session40', help="the fortieth session's experiments, as text")
+    g40.add_argument('-o', help='file to write (default: standard output)')
+    g40.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4668,7 +4784,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

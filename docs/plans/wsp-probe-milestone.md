@@ -241,6 +241,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   output words with silence in, against the model's steady offset (0x0044A360, 0x0044A358). Run 2026-12-18: all
   4 marks, no error; the chip's values were 0x0044A370 and 0x0044A358, so the offset is the chip's own. Findings in
   `wsp.md` (On the chip: probe session 39).
+  Session 40 ([checklist](wsp-probe-session-40.md), `session40`), no effect on, core 0 only read: what a program
+  load from the 16-bit area (0x380–0x3BF) gets, where core 0 loads C 18 times a sample, and whether 1.07's
+  register pair (+0x04, +0x12C) writes there. Run 2026-12-18: all 7 marks, no error; a load gets the halfword in
+  the top half, a C load from the area in format 01 takes its own word, and the pair is the area's index and
+  value. Findings in `wsp.md` (On the chip: probe session 40).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

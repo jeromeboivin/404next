@@ -31,13 +31,14 @@
 //! - **01**: two operands, the kind and address in the second halfword and the same in the third,
 //!   which acts first: loads, stores and latches alike (sessions 7, 21, 29). When both reach
 //!   0x200 up, the second takes the first's word; a ring operand beside one takes its own (30),
-//!   and two ring operands each take their own (32).
+//!   and two ring operands each take their own (32), as does a second in the 16-bit area (40).
 //!   0x4000 makes no product nor write; 0x4001 the product X × V. Bits 13–4 write a register as
 //!   in format 00, with X and the rest as they stood before the step's operands (session 33).
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
 //! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
-//! session 4); 0x3C0–0x3DF constants a program reads (session 21); 0x3E0–0x3FF read 0.
+//! session 4); 0x380–0x3BF a halfword a word, which a load gets in its top half (session 40);
+//! 0x3C0–0x3DF constants a program reads (session 21); 0x3E0–0x3FF read 0.
 //!
 //! What the probe hasn't measured is modelled by the nearest reading and counted in
 //! [`Core::unmodelled`], so a run says which guesses it leaned on:
@@ -59,7 +60,8 @@
 //!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460);
 //! - format 01's register write in forms other than the six session 33 measured (those 1.07 uses);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
-//! - the 16-bit area and the two moving constants do nothing but count.
+//! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
+//!   shares its word as at 0x200 up; the two moving constants do nothing but count.
 //!   (Session 23's one unexplained write, the third register taking X after an R-input step with
 //!   kind 2, isn't modelled.)
 
@@ -212,10 +214,8 @@ impl Core {
     /// The word a load from `a` gets.
     pub fn read(&mut self, a: u16) -> u32 {
         match a {
-            0x380..=0x3BF => {
-                self.guess("16-bit area 0x380-0x3BF");
-                self.data[a as usize]
-            }
+            // Session 40: the low halfword, in the top half.
+            0x380..=0x3BF => self.data[a as usize] << 16,
             0x3D8 | 0x3D9 => {
                 self.guess("moving constant 0x3D8/0x3D9");
                 constant(a)
@@ -229,7 +229,7 @@ impl Core {
     pub fn write(&mut self, a: u16, v: u32) {
         match a {
             0x380..=0x3BF => {
-                self.guess("16-bit area 0x380-0x3BF");
+                self.guess("a store to the 16-bit area 0x380-0x3BF");
                 self.data[a as usize] = v;
             }
             0x3C0..=0x3FF => self.guess("store to 0x3C0-0x3FF"),
@@ -529,7 +529,17 @@ impl Core {
             // (session 30), and two ring operands each take their own (session 32).
             if format == 1 {
                 let (kind2, addr2) = (hw2 >> 10 & 7, hw2 & 0x3FF);
-                if kind != 0 && kind2 != 0 && addr >= 0x200 && addr2 >= 0x200 {
+                // Session 40: a second operand in the 16-bit area takes its own word.
+                let area = 0x380..0x3C0;
+                if kind != 0 && kind2 != 0 && area.contains(&addr) && addr2 >= 0x200 {
+                    self.guess("format 01 with a first operand in the 16-bit area");
+                }
+                if kind != 0
+                    && kind2 != 0
+                    && addr >= 0x200
+                    && addr2 >= 0x200
+                    && !area.contains(&addr2)
+                {
                     let word = match kind {
                         1 => before.0 as u32,
                         2 => before.1 as u32,
@@ -832,6 +842,105 @@ mod tests {
                 "{x:#x} × C {c_word:#x}, scale field {scale}"
             );
         }
+    }
+
+    /// The session 40 programs' area: the words the CPU's 32-bit writes left at 0x380–0x385.
+    fn with_area(program: &[[u16; 3]]) -> Core {
+        let mut c = run(program, 0);
+        c.data[0x2F1] = 0x1000_0000;
+        for (i, v) in [0x4000u32, 0x5678, 0xC000, 0x7FFF, 0x0001, 0x8000]
+            .into_iter()
+            .enumerate()
+        {
+            c.data[0x380 + i] = v | v << 16;
+        }
+        c.run_sample();
+        c.run_sample();
+        c
+    }
+
+    #[test]
+    fn a_load_from_the_16_bit_area_gets_the_halfword_on_top() {
+        // Session 40: X from 0x380–0x385, × 1.0.
+        let mut program = Vec::new();
+        for i in 0..6 {
+            program.extend([
+                load(0x380 + i),
+                PLAIN,
+                PLAIN,
+                op(0, true, 0x2F0, 0x4000, 0, 1),
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x260 + i, 1),
+            ]);
+        }
+        let c = with_area(&program);
+        assert_eq!(
+            c.data[0x260..0x266],
+            [
+                0x4000_0000,
+                0x5678_0000,
+                0xC000_0000,
+                0x7FFF_0000,
+                0x0001_0000,
+                0x8000_0000
+            ]
+        );
+        assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+    }
+
+    #[test]
+    fn c_from_the_16_bit_area_has_no_low_half() {
+        // Session 40: C from the area, X = 0x10000000 × V (C's top half), then × C's low half.
+        for (hw0, bit15, from, want) in [
+            (
+                1u16,
+                false,
+                [0x380u16, 0x381, 0x382, 0x383],
+                [0x0800_0000u32, 0x0ACF_0000, 0xF800_0000, 0x0FFF_E000],
+            ),
+            (1, true, [0x380, 0x381, 0x384, 0x385], [0; 4]),
+        ] {
+            let mut program = Vec::new();
+            for (i, a) in from.into_iter().enumerate() {
+                program.extend([
+                    op(7, false, a, 0, 0, 0),
+                    load(0x2F1),
+                    PLAIN,
+                    PLAIN,
+                    op(0, bit15, 0x2F0, 0, hw0, 0),
+                    PLAIN,
+                    PLAIN,
+                    PLAIN,
+                    store(0x268 + i as u16, 1),
+                ]);
+            }
+            let c = with_area(&program);
+            assert_eq!(c.data[0x268..0x26C], want, "bit 15: {bit15}");
+        }
+    }
+
+    #[test]
+    fn format_01_c_from_the_16_bit_area_takes_its_own_word() {
+        // Session 40: X from 0x2F1 and C from 0x381 in one step; X × V, then X × 1.0.
+        let c = with_area(&[
+            [0x4000, 4 << 10 | 0x2F1, 7 << 10 | 0x381],
+            PLAIN,
+            PLAIN,
+            op(0, false, 0x2F0, 0, 1, 0),
+            PLAIN,
+            PLAIN,
+            PLAIN,
+            store(0x270, 1),
+            op(0, true, 0x2F0, 0x4000, 0, 1),
+            PLAIN,
+            PLAIN,
+            PLAIN,
+            store(0x271, 1),
+        ]);
+        assert_eq!(c.data[0x270..0x272], [0x0ACF_0000, 0x1000_0000]);
+        assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
     }
 
     #[test]

@@ -94,7 +94,8 @@ It has two cores, with their registers at +0x000 and +0x200.
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
     model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
     several knob settings).
-  - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
+  - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled. Its 16-bit area
+    (its levels) is set through the area's register pair as on the chip (session 40).
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
   - When the queue is empty after audio has started, the frame is silent and counts as a dropout.
@@ -1783,6 +1784,30 @@ change only coefficients.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 40 (2026-12-18)
+
+The fortieth run ([checklist](../plans/wsp-probe-session-40.md)), the first for core 0: all 7 marks, no error; no
+effect on. Core 0's program (the mixer) loads C from the 16-bit area (0x381–0x390) 18 times a sample. The area was set
+on core 1, through the 32-bit register and through the area's own register pair, and loaded by our own programs.
+Core 0 was only read.
+
+- **A program load from the area gets the halfword in the top half**, the low half 0: the words the CPU wrote as
+  0x00004000, 0x12345678, 0x0000C000, 0x00007FFF, 0x00000001 and 0x00008000 loaded into X as 0x40000000,
+  0x56780000, 0xC0000000, 0x7FFF0000, 0x00010000 and 0x80000000. The CPU reads the same words as the halfword
+  twice (0x40004000, 0x56785678, ..., as session 2 found).
+- **So C from the area is a Q15 coefficient in its top half.** X = 0x10000000 × V (C's top half) gave 0x08000000,
+  0x0ACF0000, 0xF8000000 and 0x0FFFE000 for 0x4000, 0x5678, 0xC000 and 0x7FFF; × C's low half gave 0 for all four.
+- **In format 01, a C load from the area takes its own word.** X from 0x2F0 and C from 0x381 in one step: X ×
+  V gave 0x0ACF0000 (0x381's 0x5678), not the 0x02000000 that C would give with X's word, as at 0x200 up
+  (session 30). X was 0x10000000. Two of core 0's 18 loads take this form.
+- **Registers +0x04 and +0x12C are the area's index and value.** On core 1, +0x04 = 7 and then +0x12C =
+  0x11112222 left 0x22222222 at 0x387: the value's low halfword, at 0x380 + the index. +0x04 reads back the
+  index. Core 0's area read as the 18 writes 1.07 makes there at power-on leave it, and the one it makes later
+  (index 0x10, 0x7FFC): 0x4000 at eight words, 0x7FFC at 0x390, 0 at the rest; +0x04 read 0x0010.
+- **One write didn't land as it was written.** +0x04 = 6 and then +0x12C = 0x2000 left 0x386 at 0x00B8, then
+  0x0114 a read later, rising, as if it moved toward 0x2000 a step at a time. 0x387, written just after, held its
+  value at once. Why is open: a ramp on level changes would fit 0x386, but not 0x387.
 
 ### On the chip: probe session 39 (2026-12-18)
 

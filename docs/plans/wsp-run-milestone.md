@@ -402,6 +402,18 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     read 0x0044A358 and 0x0044A370, the model's right output exactly and 16 above its left. So the offset is the
     chip's own; the high-pass stays, standing in for the outputs' coupling. (The values came in runs across all the
     words, as the banks swap, so the read can't place them at 0x214 and 0x216.)
+17. **Core 0's 16-bit area.** *2026-12-18.* Core 0's program (the mixer, 719 steps) runs on the core model, but
+    meets four unmeasured fields every sample, in 41 steps: the 16-bit area 0x380–0x3BF (18 steps), format 10/11
+    with bits 10–8 above 1 or bit 12 (11), format 01 with a register write (10), and stores to 0x3C0–0x3FF (2). All
+    18 of the first are loads into C, at 0x381–0x390. 1.07 writes there through core 0's +0x04 (the index less
+    0x380) and +0x12C (0x4000 or 0), 18 times at power-on, which the emulator doesn't pass on, so core 0's gains
+    read 0 on the model. Probe session 40 ([checklist](wsp-probe-session-40.md)) sets the area on core 1, through
+    the 32-bit register and through 1.07's pair, and loads it into X and into C.
+    Run 2026-12-18, all 7 marks, no error: a load gets the halfword in the top half (C a Q15 coefficient there,
+    its low half 0), a C load from the area in format 01 takes its own word, and +0x04 and +0x12C are the area's
+    index and value. The core model and the emulator do the same now, and the emulator's core 0 area matches the
+    chip's after power-on. Core 0 meets three guesses left, in 23 steps. Open: one write through the pair (0x386)
+    that rose toward its value instead of landing.
 
 ## Exit criteria
 

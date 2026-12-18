@@ -29,6 +29,9 @@
 //! - **Memories.** Each core's index register (0x0C) and data registers (0x08, 32-bit; 0x0A,
 //!   16-bit) reach its memories: data memory, program, working RAM and tables. What is written
 //!   is kept and read back, and nothing runs on it ([`Memories`]).
+//! - **The 16-bit area's pair.** Register 0x04 takes an index into 0x380–0x3BF (less 0x380), and a
+//!   32-bit write to 0x12C puts its low halfword there: how 1.07 sets the first core's levels
+//!   (session 40).
 //!
 //! The other registers stay stand-ins on the bus.
 
@@ -71,6 +74,12 @@ pub const PROG_INDEX: u32 = 0x000C;
 pub const PROG_DATA: u32 = 0x000A;
 /// The 32-bit data register.
 pub const WORD_DATA: u32 = 0x0008;
+/// The 16-bit area's index (less 0x380) and value registers (session 40).
+pub const AREA_INDEX: u32 = 0x0004;
+pub const AREA_VALUE: u32 = 0x012C;
+/// The 16-bit area of the data memory: a halfword a word (session 2).
+const AREA: u16 = 0x380;
+const AREA_END: u16 = 0x3C0;
 /// The second core's registers start here.
 pub const CORE_1: u32 = 0x0200;
 /// Indexes of the program: step n at 0x1000 + 4n, 1536 steps.
@@ -98,8 +107,7 @@ fn port(o: u32) -> Option<(usize, u32)> {
         _ => return None,
     };
     let r = o & 0x1FF;
-    (WORD_DATA..PROG_INDEX + 2)
-        .contains(&r)
+    ((WORD_DATA..PROG_INDEX + 2).contains(&r) || r == AREA_INDEX || r == AREA_VALUE)
         .then_some((core, r))
 }
 
@@ -142,6 +150,8 @@ pub struct Stats {
 ///   one. A program step n is written as three halfwords from 0x1000 + 4n; its third halfword,
 ///   the coefficient, is also written alone at 0x1003 + 4n, so that index is the same halfword.
 /// - The two registers are kept apart outside the program: nothing seen shows how they overlap.
+/// - 0x380–0x3BF keeps a halfword a word, the low one written, and reads it twice (session 2). The
+///   area's own pair of registers writes there too (session 40).
 #[derive(Clone)]
 pub struct Memories {
     words: Vec<u32>,
@@ -149,6 +159,8 @@ pub struct Memories {
     /// The index register, and where the next 16-bit access goes.
     pub index: u16,
     cursor: u16,
+    /// The 16-bit area's index register (less 0x380).
+    area_index: u16,
 }
 
 impl Default for Memories {
@@ -158,6 +170,7 @@ impl Default for Memories {
             halves: vec![0; 0x1_0000],
             index: 0,
             cursor: 0,
+            area_index: 0,
         }
     }
 }
@@ -172,6 +185,17 @@ impl Memories {
     pub fn step(&self, n: u16) -> [u16; 3] {
         let i = (PROGRAM + 4 * n as u32) as usize;
         [self.halves[i], self.halves[i + 1], self.halves[i + 2]]
+    }
+
+    /// Writes the word at `index` as the 32-bit register does, and returns what it holds.
+    fn set_word(&mut self, index: u16, v: u32) -> u32 {
+        let v = if (AREA..AREA_END).contains(&index) {
+            v & 0xFFFF | v << 16
+        } else {
+            v
+        };
+        self.words[index as usize] = v;
+        v
     }
 
     fn set_index(&mut self, v: u16) {
@@ -470,6 +494,7 @@ impl Wsp {
         match (r, size) {
             (WORD_DATA, 4) => m.words[m.index as usize],
             (PROG_DATA, 2) => m.read_half() as u32,
+            (AREA_INDEX, 2) => m.area_index as u32,
             _ => m.index as u32,
         }
     }
@@ -480,9 +505,18 @@ impl Wsp {
         let m = &mut self.cores[core];
         match (r, size) {
             (WORD_DATA, 4) => {
-                m.words[m.index as usize] = v;
+                let v = m.set_word(m.index, v);
                 if let (1, Some(e)) = (core, &self.effects) {
                     e.word(m.index, v);
+                }
+            }
+            (AREA_INDEX, 2) => m.area_index = v as u16,
+            // 1.07 also writes 0x40 and 0x6000 to the index, with no value after them.
+            (AREA_VALUE, 4) if m.area_index < AREA_END - AREA => {
+                let index = AREA + m.area_index;
+                let v = m.set_word(index, v);
+                if let (1, Some(e)) = (core, &self.effects) {
+                    e.word(index, v);
                 }
             }
             (PROG_DATA, 2) => {

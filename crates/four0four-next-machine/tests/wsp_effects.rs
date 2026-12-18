@@ -197,3 +197,25 @@ fn voice_trans_starts_from_what_the_program_before_it_left() {
     let ring = |a: u16| c.data[((c.base + 1 + a) & 0x1FF) as usize];
     assert_eq!((ring(0x4B), ring(0x4C)), (0x0030_0000, 0x0030_0000));
 }
+
+/// Session 40: 1.07 sets core 0's 16-bit area (its levels) through the area's register pair, and
+/// the emulator keeps what the chip read there 7 s after power-on: nine words set, eight of them
+/// 1.0 (0x4000) twice. Core 0's loads from it then meet no guess on the core model.
+#[test]
+fn core_0_area_is_set_as_on_the_chip() {
+    let Some(stock) = stock() else { return };
+    let mut m = power_on(&stock, None, &[]).unwrap();
+    wait(&mut m, ms(7000)).unwrap();
+    let area: Vec<u32> = (0x380..0x3C0).map(|i| m.bus.wsp.cores[0].word(i)).collect();
+    assert_eq!(area.iter().filter(|&&w| w != 0).count(), 9, "{area:08x?}");
+    assert_eq!(area.iter().filter(|&&w| w == 0x4000_4000).count(), 8, "{area:08x?}");
+    let mut c = four0four_next_machine::wsp_core::Core::from_memories(&m.bus.wsp.cores[0]);
+    for _ in 0..100 {
+        c.run_sample();
+    }
+    assert!(
+        !c.unmodelled().keys().any(|g| g.contains("16-bit area")),
+        "{:?}",
+        c.unmodelled()
+    );
+}
