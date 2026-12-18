@@ -63,8 +63,8 @@
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
 //!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460, session 41 format 10
 //!   0x8200, 0x8400 and 0x9060);
-//! - format 01's register write in forms other than those sessions 33 and 42 measured (those 1.07's
-//!   effects and core 0 use);
+//! - format 01's register write in forms other than those sessions 33, 42 and 45 measured (those
+//!   1.07's effects, core 0 and the MFX use);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
 //!   shares its word as at 0x200 up; the two moving constants do nothing but count.
@@ -75,10 +75,13 @@ use std::collections::BTreeMap;
 
 /// Format 01 first halfwords (bits 13–0) whose register write the probe measured: as format 00's,
 /// with the registers (X included) as they stood before the step's own memory operands. Session
-/// 33: those 1.07's effects use; session 42: core 0's, a product with V beside them.
-const MEASURED_01: [u16; 11] = [
+/// 33: those 1.07's effects use; session 42: core 0's, a product with V beside them; session 45:
+/// the MFX's, bit 15 clear and scale ×1.
+const MEASURED_01: [u16; 21] = [
     0x1170, 0x0270, 0x01F0, 0x04F0, 0x2470, 0x0070, // session 33
     0x0073, 0x0079, 0x007B, 0x017B, 0x0600, // session 42
+    0x0071, 0x0100, 0x0170, 0x0290, 0x0470, 0x0471, 0x04B0, 0x1070, 0x1570,
+    0x2170, // session 45
 ];
 
 use crate::wsp::Memories;
@@ -307,7 +310,7 @@ impl Core {
         if !writes {
             return None;
         }
-        // Sessions 33 and 42 measured the format 01 forms with a register write, 33 format 11 with
+        // Sessions 33, 42 and 45 measured the format 01 forms with a register write, 33 format 11 with
         // the addend 4 (the second register), session 35 its format 10 0x9100 and 0xA460, session
         // 41 core 0's format 10 0x8200, 0x8400 and 0x9060: as in format 00.
         let measured = match format {
@@ -1180,6 +1183,211 @@ mod tests {
                 assert_eq!(c.data[0x266], 0x1800_0000);
             }
             assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
+    }
+
+    #[test]
+    fn the_mfx_format_01_forms_write_as_in_format_00() {
+        // Session 45: the registers set as in session 42, the step (bit 15 clear, scale ×1), then
+        // the result, the second and the third register stored, X × V and X. A store of the second
+        // register by the step itself, in the ring, fills it with the second as it was before.
+        let k = |kind: u16, a: u16| op(kind, false, a, 0, 0, 0);
+        let same = [
+            0x1800_0000u32,
+            0x2800_0000,
+            0x0800_0000,
+            0x0400_0000,
+            0x0200_0000,
+        ];
+        for (hw0, (k1, a1), (k2, a2), want) in [
+            (
+                0x4071u16,
+                (4u16, 0x2F6u16),
+                (7u16, 0x380u16),
+                [
+                    0x0C00_0000u32,
+                    0x1800_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x4100,
+                (4, 0x2F6),
+                (7, 0x380),
+                [
+                    0x1800_0000,
+                    0x3000_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x4170,
+                (7, 0x2F4),
+                (5, 0x381),
+                [
+                    0x1800_0000,
+                    0x4800_0000,
+                    0x0800_0000,
+                    0x3000_0000,
+                    0x2400_0000,
+                ],
+            ),
+            (
+                0x4290,
+                (4, 0x2F6),
+                (2, 0x050),
+                [
+                    0x1800_0000,
+                    0xF123_4567,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0100_0000,
+                ],
+            ),
+            (0x4470, (4, 0x2F6), (7, 0x380), same),
+            (
+                0x4470,
+                (6, 0x2F1),
+                (5, 0x381),
+                [
+                    0x1800_0000,
+                    0x2800_0000,
+                    0x0800_0000,
+                    0x3000_0000,
+                    0x0C00_0000,
+                ],
+            ),
+            (
+                0x4471,
+                (4, 0x2F6),
+                (7, 0x380),
+                [
+                    0x0C00_0000,
+                    0x2800_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x44B0,
+                (4, 0x2F6),
+                (2, 0x050),
+                [
+                    0x1800_0000,
+                    0xE000_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0100_0000,
+                ],
+            ),
+            (
+                0x5070,
+                (2, 0x266),
+                (2, 0x050),
+                [
+                    0x1800_0000,
+                    0x1000_0000,
+                    0x1800_0000,
+                    0x3000_0000,
+                    0x0C00_0000,
+                ],
+            ),
+            (
+                0x5570,
+                (4, 0x2F6),
+                (7, 0x380),
+                [
+                    0x1800_0000,
+                    0x1000_0000,
+                    0x2000_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x6170,
+                (5, 0x2F7),
+                (2, 0x050),
+                [
+                    0x1800_0000,
+                    0x4800_0000,
+                    0x0800_0000,
+                    0x3000_0000,
+                    0x0C00_0000,
+                ],
+            ),
+        ] {
+            let program = [
+                k(4, 0x2F5),
+                product(0x4000),
+                op(0, false, 0x2F0, 0x0800, 0x1060, 0),
+                op(0, false, 0x2F0, 0x1000, 0x0060, 0),
+                k(7, 0x2F3),
+                k(6, 0x2F1),
+                k(5, 0x2F2),
+                PLAIN,
+                PLAIN,
+                [hw0, k1 << 10 | a1, k2 << 10 | a2],
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x260, 1),
+                store(0x261, 2),
+                store(0x262, 3),
+                op(0, false, 0x2F0, 0, 0x0001, 0),
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x264, 1),
+                op(0, true, 0x2F0, 0x4000, 0, 1),
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x263, 1),
+            ];
+            let mut c = run(&program, 0);
+            for (a, v) in [
+                (0x2F1, 0x4000_0000u32),
+                (0x2F2, 0x0123_4567),
+                (0x2F3, 0x2000_0000),
+                (0x2F4, 0x6000_0000),
+                (0x2F5, 0x3000_0000),
+                (0x2F6, 0x0400_0000),
+                (0x2F7, 0x00AB_CDEF),
+                (0x266, 0x5A5A_5A5A),
+                (0x380, 0x4000_4000),
+                (0x381, 0x0800_0800),
+            ] {
+                c.data[a] = v;
+            }
+            c.data[..0x200].fill(0x5A5A_5A5A);
+            for _ in 0..600 {
+                c.run_sample();
+            }
+            assert_eq!(
+                c.data[0x260..0x265],
+                want,
+                "{hw0:#06x}, operands {k1} and {k2}"
+            );
+            if k2 == 2 {
+                assert!(
+                    c.data[..0x200].iter().all(|&w| w == 0x1000_0000),
+                    "{hw0:#06x}: the ring"
+                );
+            }
+            if a1 == 0x266 {
+                assert_eq!(c.data[0x266], 0x1000_0000);
+            }
+            assert!(
+                c.unmodelled().is_empty(),
+                "{hw0:#06x}: {:?}",
+                c.unmodelled()
+            );
         }
     }
 

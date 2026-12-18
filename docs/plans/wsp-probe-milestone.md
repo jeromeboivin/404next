@@ -270,6 +270,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   2026-12-18: all 5 marks, no error. The pattern reached core 0 (its ring, and the way back to the CPU through a
   high-pass near 1 Hz); core 1 read 0 at 0x3E0–0x3FF throughout. Findings in `wsp.md` (On the chip: probe session
   44).
+  Session 45 ([checklist](wsp-probe-session-45.md), `session45`), no effect on: the ten format 01 forms with a
+  register write that 1.07's MFX use and the probe hadn't measured, each as session 42 measured core 0's. Run
+  2026-12-18: all 13 marks, no error, every word as the model had it. Findings in `wsp.md` (On the chip: probe
+  session 45).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

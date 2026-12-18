@@ -4974,6 +4974,110 @@ def session44():
     return '\n'.join(lines) + '\n'
 
 
+SESSION45_WORDS = dict(SESSION42_WORDS)
+SESSION45_AREA = dict(SESSION42_AREA)
+SESSION45_RING_MARK = 0x5A5A5A5A
+# (comment, first halfword, first operand (kind, address), second operand (kind, address)). Loads come from 0x2F0 up
+# and the 16-bit area (a second operand there takes its own word: session 40); a store of the second register goes
+# to the ring (a ring operand beside one from 0x200 up takes its own: session 30), where it fills every word.
+SESSION45_FORMS = [
+    ('0x4071 (X x V; the second = the result); X from 0x2F6, C from 0x380', 0x4071, (4, 0x2F6), (7, 0x380)),
+    ('0x4100 (the second = X); X from 0x2F6, C from 0x380', 0x4100, (4, 0x2F6), (7, 0x380)),
+    ('0x4170 (the second = the result + X); C from 0x2F4, B from 0x381', 0x4170, (7, 0x2F4), (5, 0x381)),
+    ('0x4290; X from 0x2F6, the second stored in the ring', 0x4290, (4, 0x2F6), (2, 0x050)),
+    ('0x4470; X from 0x2F6, C from 0x380', 0x4470, (4, 0x2F6), (7, 0x380)),
+    ('0x4470; R from 0x2F1, B from 0x381', 0x4470, (6, 0x2F1), (5, 0x381)),
+    ('0x4471 (X x V); X from 0x2F6, C from 0x380', 0x4471, (4, 0x2F6), (7, 0x380)),
+    ('0x44B0; X from 0x2F6, the second stored in the ring', 0x44B0, (4, 0x2F6), (2, 0x050)),
+    ('0x5070; the second stored at 0x266 and in the ring', 0x5070, (2, 0x266), (2, 0x050)),
+    ('0x5570; X from 0x2F6, C from 0x380', 0x5570, (4, 0x2F6), (7, 0x380)),
+    ('0x6170; B from 0x2F7, the second stored in the ring', 0x6170, (5, 0x2F7), (2, 0x050)),
+]
+
+
+def session45():
+    """The forty-fifth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 23): the ten format 01
+    forms with a register write that 1.07's MFX use and the probe hasn't measured (0x4071, 0x4100, 0x4170, 0x4290,
+    0x4470, 0x4471, 0x44B0, 0x5070, 0x5570, 0x6170: 29 steps in MFX 1, 11, 14, 15, 16, 18, 19 and 22), each with bit
+    15 clear and scale x1 as there, and with operands of the kinds those steps use. As in session 42, each part sets
+    the registers apart, runs the step, and stores the result, the second and the third register, then X x V and X;
+    a store of the second register by the step itself fills the ring, which is read too. No effect on; core 1's
+    program is cleared and put back at the end. Our own steps and words."""
+    lines = ['# WSP probe, session 45 (docs/plans/wsp-probe-session-45.md). Made by scripts/wsp-probe.py session45.',
+             '# Outputs unplugged; no effect on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    x_once = step(coef=0x4000, scale=1)                     # the result = X x 1.0
+    x_by_v = step(hw0=0x0001, bit15=False, coef=0)          # the result = X x V
+
+    new_mark("core 1's program cleared; the words set (8 times) and read back")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    for _ in range(8):
+        for a, v in sorted(SESSION45_WORDS.items()):
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        for a, v in sorted(SESSION45_AREA.items()):
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 8')
+        add('READMEM 1 0x266 1')
+        add('READMEM 1 0x380 2')
+
+    for comment, hw0, (k1, a1), (k2, a2) in SESSION45_FORMS:
+        # As in session 42: X 0x30000000, the result 0x18000000, the third register 0x08000000, the second
+        # 0x10000000, C 0x20000000 (V 0.25), R 0x40000000, B 0x01234567; two fillers, the step under test, a filler;
+        # the result, the second and the third register stored at 0x260-0x262; then X x V at 0x264 and X at 0x263.
+        new_mark('format 01 ' + comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        ring = k2 == 2
+        if ring:
+            for _ in range(2):
+                add(f'FILL 1 0x000 0x200 {SESSION45_RING_MARK:#010x}')
+                add('SPIN 2000')
+        test = (hw0, k1 << 10 | a1, k2 << 10 | a2)
+        program = [k(4, 0x2F5), step(coef=0x4000), step(hw0=0x1060, coef=0x0800, bit15=False),
+                   step(hw0=0x0060, coef=0x1000, bit15=False), k(7, 0x2F3), k(6, 0x2F1), k(5, 0x2F2), plain, plain,
+                   test, plain, plain, plain, store(0x260), store(0x261, 2), store(0x262, 3),
+                   x_by_v, plain, plain, plain, store(0x264), x_once, plain, plain, plain, store(0x263)]
+        assert len(program) <= 64, len(program)
+        add('# 0x260-: result, second, third, X, X x V' + (', and 0x266' if a1 == 0x266 else '')
+            + ('; the ring' if ring else ''))
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x260 {7 if a1 == 0x266 else 5}')
+            if ring:
+                add('READMEM 1 0x000 8')
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -5114,6 +5218,9 @@ def main():
     g44 = sub.add_parser('session44', help="the forty-fourth session's experiments, as text")
     g44.add_argument('-o', help='file to write (default: standard output)')
     g44.add_argument('--asm', help='also write them as an experiment file here')
+    g45 = sub.add_parser('session45', help="the forty-fifth session's experiments, as text")
+    g45.add_argument('-o', help='file to write (default: standard output)')
+    g45.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -5132,7 +5239,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

@@ -451,6 +451,16 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     0x3E0–0x3FF throughout, so the inputs, if core 0 reads them at 0x3F0–0x3F7 (four pairs, left into X, right into
     B), are its own. The model's core 0, fed the pattern there, doesn't give the chip's ring values yet; a changing
     pattern, a channel at a time, is next.
+22. **All 29 effects on the model.** *Done 2026-12-18.* Each of the five buttons and MFX 1–24 chosen in the emulator
+    as the manual says, a tone played through it at three knob settings, and the model's guesses counted (`wsp.md`,
+    "1.07's 29 effects on the core model"). 18 meet no guess: FX 1–5 and 13 MFX, COMP among them, though it is
+    silent in the emulator (it takes a second feed from core 0 at 0x20D/0x20F). 11 MFX still meet guesses of six
+    kinds; ten format 01 forms not measured, in 8 of them, are the most common.
+23. **The MFX's format 01 forms.** *2026-12-18.* Probe session 45 ([checklist](wsp-probe-session-45.md)) measures the
+    ten forms (0x4071, 0x4100, 0x4170, 0x4290, 0x4470, 0x4471, 0x44B0, 0x5070, 0x5570, 0x6170), bit 15 clear and scale
+    ×1, with the operand kinds 1.07 gives them, against the model's format 00 reading. Run 2026-12-18, all 13 marks,
+    no error: every word as the model had it. The forms join the measured list; 23 of the 29 effects now meet no
+    guess, and MFX 2, 11, 16, 19, 20 and 21 still meet five kinds.
 
 ## Exit criteria
 

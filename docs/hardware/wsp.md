@@ -93,7 +93,8 @@ It has two cores, with their registers at +0x000 and +0x200.
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
     model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
-    several knob settings).
+    several knob settings). Of the 24 MFX, 18 meet none either since session 45, and 6 still do (see "1.07's 29
+    effects on the core model").
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled. Its 16-bit area
     (its levels) is set through the area's register pair as on the chip (session 40). The effect's input goes in at
     the words core 1 loads and its output is taken one word above where it is stored, where core 0 loads it from
@@ -1791,6 +1792,65 @@ change only coefficients.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 45 (2026-12-18)
+
+The forty-fifth run ([checklist](../plans/wsp-probe-session-45.md)): all 13 marks, no error; no effect on. The ten
+format 01 forms with a register write that 1.07's MFX use and the probe hadn't measured (0x4071, 0x4100, 0x4170,
+0x4290, 0x4470, 0x4471, 0x44B0, 0x5070, 0x5570, 0x6170), each with bit 15 clear and scale ×1 and operands of the kinds
+the MFX give them, in our own program on core 1, set up as session 42's. Every word read was the model's.
+
+- **These forms write the registers as format 00's bits say**, with X, the result and the others as they stood
+  before the step (session 33's rule). With X 0x30000000, the result 0x18000000, the second 0x10000000, the third
+  0x08000000 and B 0x01234567: 0x4071 and 0x4471 put X × V (0x0C000000) in the result; the second register read
+  0x18000000 after 0x4071, 0x30000000 after 0x4100, 0x48000000 after 0x4170 and 0x6170, 0xF1234567 after 0x4290,
+  0x28000000 after 0x4470 and 0x4471, and 0xE0000000 after 0x44B0; 0x5070 and 0x5570 left it and wrote the third
+  register (0x18000000 and 0x20000000).
+- **A store of the second register beside them takes the second as it stood before the step** (0x10000000 in every
+  ring word, and at 0x266 with 0x5070), as session 42 found for the result.
+- The read after core 1 was put back is the same as session 44's.
+
+On the model the ten forms join the measured list, and no longer count as guesses. Of the 29 effects, 23 now meet
+no guess (see "1.07's 29 effects on the core model").
+
+### 1.07's 29 effects on the core model (2026-12-18)
+
+The SP-404A has 29 effects (the manual): the five buttons (FX 1–5), and MFX 1–24, chosen by holding MFX and pressing
+pad 1–12 (with DJFX LOOPER, FX 5, held too for 13–24). In the emulator, each was chosen that way, a test tone played
+through it at three knob settings (all three knobs at 0, at the middle and at full), and the guesses the core model
+made were counted. Each choice put a different program in core 1. About 48,000 guesses, all of one kind (a format 01
+register write), are made during start-up before any effect is chosen, in every run alike; they are left out here.
+
+- **No guess (18 of 29):** FX 1–5, and MFX 3 CHORUS, 4 FLANGER, 5 PHASER, 6 TREMOLO/PAN, 7 DISTORTION, 8 OVERDRIVE,
+  9 FUZZ, 10 WAH, 12 COMP, 13 EQUALIZER, 17 RADIO TUNING, 23 SUBSONIC and 24 BPM LOOPER. That they use only forms the
+  probe measured doesn't make them exact: none is compared with the unit.
+- **COMP (MFX 12) is silent in the emulator.** It is the only effect that loads more than its two input words: it
+  loads 0x20D and 0x20F as well, and stores at its input words 0x201 and 0x203. Core 0 stores 0x20C and 0x20E, which
+  no other program loads (session 43's ring: they arrive at 0x20D and 0x20F a sample later), so COMP most likely
+  takes a second feed from core 0, which the emulator doesn't give it.
+- **Every program's input and output words are the same:** 0x201/0x203 in, 0x210/0x212 out, and 0x224/0x226 stored,
+  except Filter+Drive's (0x205/0x207 in, 0x214/0x216 out).
+- **With guesses (11):**
+
+  | Effect | What the model guesses |
+  |---|---|
+  | MFX 1 REVERB, 14 BIT CRASH, 15 NOISE GEN, 18 SLICER+FLG, 22 C.CANCELER | format 01 register writes the probe hasn't measured |
+  | MFX 2 TAPE ECHO | bits 1–0 = 1 with bit 15 and an input other than X |
+  | MFX 11 OCTAVE | format 01 register writes; format 10/11 with bits 10–8 above 1, or bit 12 |
+  | MFX 16 VINYL SIM | a condition after a write to the third register; bits 1–0 = 2 with the second-register input and no bit 15; format 10/11 with bits 10–8 above 1, or bit 12; format 01 register writes |
+  | MFX 19 RING MOD | a condition after a write to the third register; format 01 register writes |
+  | MFX 20 CHROMATIC PS, 21 PITCH | read requests at ports sessions 32 and 35 didn't measure |
+
+- **The format 01 forms not measured were ten,** in 29 steps of 8 effects, every one with bit 15 clear and scale ×1:
+  0x4071 (MFX 1, 15, 16), 0x4100 (MFX 1), 0x4170 (MFX 14), 0x4290 (MFX 18), 0x4470 (MFX 14, 16, 19), 0x4471 (MFX 16),
+  0x44B0 (MFX 16), 0x5070 (MFX 22), 0x5570 (MFX 11) and 0x6170 (MFX 16). Their operands load X, B, R or C, or store
+  the second register; all but one are in the ring. Session 45 measured them all (below).
+- **After session 45: 23 of 29 meet no guess.** Counted from each effect's choice on (the start-up guesses left out),
+  MFX 1, 14, 15, 18 and 22 no longer meet any. Six still do: MFX 2 TAPE ECHO (C's low half with an input other than
+  X), 11 OCTAVE (format 10/11 bits 10–8 above 1, or bit 12), 16 VINYL SIM (a condition after a write to the third
+  register; the second-register input with bits 1–0 = 2 and no bit 15; format 10/11 bits 10–8 or 12), 19 RING MOD (a
+  condition after a write to the third register), and 20 CHROMATIC PS and 21 PITCH (read requests at ports not
+  measured).
 
 ### On the chip: probe session 44 (2026-12-18)
 
