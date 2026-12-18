@@ -89,7 +89,7 @@ It has two cores, with their registers at +0x000 and +0x200.
   - The mix comes out one block (32 frames) later, so the thread works while the CPU makes the next block.
   - The return goes through a 5 Hz high-pass, standing in for the outputs' coupling: Filter+Drive, also the
     program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
-    settings).
+    settings), on the chip too (session 39).
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
     model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
@@ -1783,6 +1783,24 @@ change only coefficients.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 39 (2026-12-18)
+
+The thirty-ninth run ([checklist](../plans/wsp-probe-session-39.md)): all 4 marks, no error; no effect on, nothing
+playing; nothing written. Core 1's program and working RAM read once, its words 0x200–0x21F every 50 ms for 3 s.
+
+- **The program was the emulator's Filter+Drive at its stored settings**, every step.
+- **Its output with silence in carries the model's offset.** The words read only two values besides 0: 0x0044A358
+  (173 times), the model's right output (0x216) exactly, and 0x0044A370 (79 times), 16 above the model's left
+  (0x214, 0x0044A360). So the offset is the chip's own, not a misreading of the model's; 16 in a 32-bit word is
+  far below anything audible. The 5 Hz high-pass in the emulator stays, standing in for the outputs' coupling.
+- **Where they read is the banks' doing.** The values came in runs of about seven reads, across any of the 32 words,
+  between runs of 0, as the CPU's side of the banks swaps every seven reads or so (sessions 4–7): one side read 0
+  throughout (the area core 0 writes, silent here), the other Filter+Drive's values at words it doesn't store, each
+  run starting with 0x0044A370 and going on with 0x0044A358. So this read can't place the two values at 0x214 and
+  0x216; the model's values make the left one 0x0044A370.
+- **The input words** read 0 whenever the zero side was read; on the other side they read the same two values, so
+  they can't be told apart from the output there.
 
 ### On the chip: probe session 38 (2026-12-18)
 

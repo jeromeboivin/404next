@@ -4495,6 +4495,36 @@ def session38():
     return '\n'.join(lines) + '\n'
 
 
+def session39():
+    """The thirty-ninth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 16): Filter+Drive's
+    output with silence in. Core 1 runs Filter+Drive with no effect on too. On the core model its output words (0x214
+    and 0x216) hold a steady offset with silence in, 0x0044A360 and 0x0044A358 (about 0.2% of full scale), which the
+    emulator takes out with a 5 Hz high-pass. Run with no effect on and nothing playing. Nothing is written: core 1's
+    program and working RAM are read once, and its words 0x200-0x21F (the input words 0x205 and 0x207, the output
+    words 0x214 and 0x216) every 50 ms for 3 s."""
+    lines = ['# WSP probe, session 39 (docs/plans/wsp-probe-session-39.md). Made by scripts/wsp-probe.py session39.',
+             '# Outputs unplugged; no effect on. Nothing is written.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    new_mark("Filter+Drive as 1.07 runs it with no effect on: core 1's program, working RAM, words 0x200-0x21F")
+    add('WAIT 100')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    add('READMEM 1 0x200 0x20')
+    for n in range(3):
+        new_mark(f'0x200-0x21F every 50 ms ({n + 1} of 3, 1 s each)')
+        for _ in range(20):
+            add('WAIT 50')
+            add('READMEM 1 0x200 0x20')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4617,6 +4647,9 @@ def main():
     g38 = sub.add_parser('session38', help="the thirty-eighth session's experiments, as text")
     g38.add_argument('-o', help='file to write (default: standard output)')
     g38.add_argument('--asm', help='also write them as an experiment file here')
+    g39 = sub.add_parser('session39', help="the thirty-ninth session's experiments, as text")
+    g39.add_argument('-o', help='file to write (default: standard output)')
+    g39.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4635,7 +4668,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

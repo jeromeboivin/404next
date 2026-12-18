@@ -13,10 +13,10 @@
 //!   order with the blocks. CPU reads still see the emulator's memories: what the program itself
 //!   stores isn't read back.
 //! - **No DC.** Filter+Drive, which is also the program core 1 runs with no effect on, puts out
-//!   an offset with silence in (0.002 of full scale at 1.07's stored settings, 0.37 at full drive),
-//!   which the mixer's gain would turn into clipping. The unit's outputs are AC-coupled, so the
-//!   return goes through a high-pass at 5 Hz, as through a coupling capacitor. Whether the chip's
-//!   program makes the offset at all, or the model misreads a field there, is open.
+//!   an offset with silence in (0.002 of full scale at 1.07's stored settings, nearly 0 with CTRL 3
+//!   fully right), which the mixer's gain would turn into clipping. The unit's outputs are AC-coupled, so the
+//!   return goes through a high-pass at 5 Hz, as through a coupling capacitor. The chip's program
+//!   makes the same offset (session 39: within 16 in the 32-bit word).
 //! - **One block late.** A block's output is taken when the next block is sent, so the thread
 //!   works while the CPU makes the next block; what comes out depends only on what went in, as the
 //!   emulator's runs must.

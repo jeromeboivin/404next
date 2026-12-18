@@ -393,6 +393,15 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     too. One surprise: 0x12345679 × a low half of 0x0001 × 4 gave 0, so C's lowest 8 bits take no part; the model
     now leaves them out. All five effects are bit for bit as before, and **none meets a counted guess** on a
     sweep at several knob settings. Open: how the effects sound against the unit, and core 0.
+16. **Filter+Drive's offset.** *2026-12-18.* With silence in and no effect on, Filter+Drive's output words hold
+    0x0044A360 and 0x0044A358 on the model (about 0.2% of full scale; nearly 0 with CTRL 3 fully right; the 0.37
+    in step 3 was an early version of the model). The emulator takes it out with a 5 Hz high-pass. Probe session
+    39 ([checklist](wsp-probe-session-39.md)) reads those words, the input words and the program on the chip,
+    writing nothing.
+    Run 2026-12-18, all 4 marks, no error: the program was the emulator's at its stored settings, and the words
+    read 0x0044A358 and 0x0044A370, the model's right output exactly and 16 above its left. So the offset is the
+    chip's own; the high-pass stays, standing in for the outputs' coupling. (The values came in runs across all the
+    words, as the banks swap, so the read can't place them at 0x214 and 0x216.)
 
 ## Exit criteria
 
