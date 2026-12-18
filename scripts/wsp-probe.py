@@ -4638,6 +4638,94 @@ def session40():
     return '\n'.join(lines) + '\n'
 
 
+SESSION41_WORDS = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x01234567, 0x2F3: 0x10001000, 0x2F5: 0x30000000,
+                   0x264: 0x5A5A5A5A, 0x265: 0x5A5A5A5A}
+
+
+def session41():
+    """The forty-first session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 18): the three
+    format 10 forms core 0 (the mixer) uses that the probe hasn't measured, each a register write made when its
+    condition holds: 0x8200 (the second register = 0 + B) and 0x9060 (the third = the coefficient << 16) under
+    condition 8 (not negative), 0x8400 (the second = 0 + the second) under condition 1 (always). Each with its
+    condition holding and not, and 0x8400 with the address bits format 11 jumps by. No effect on; core 1's program is
+    cleared and put back at the end. Our own steps and words."""
+    lines = ['# WSP probe, session 41 (docs/plans/wsp-probe-session-41.md). Made by scripts/wsp-probe.py session41.',
+             '# Outputs unplugged; no effect on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+
+    # Words in 0x200-0x37F are in two banks that swap (session 2): each is written 8 times, a pause between, so
+    # both banks hold it.
+    new_mark("core 1's program cleared; the words set (8 times) and read back")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    for _ in range(8):
+        for a, v in sorted(SESSION41_WORDS.items()):
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 6')
+        add('READMEM 1 0x264 2')
+
+    def part(comment, test, after=(), second=0x1000, reads=4):
+        # X 0x30000000, the result X x 0.5, the third register 0x08000000, then the second `second` << 16 (the last
+        # register write, which the condition tests), C 0x10001000, R 0x40000000, B 0x01234567; two fillers, the step
+        # under test (and what follows it), a filler; the result, the second and the third register stored at
+        # 0x260-0x262.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        program = [k(4, 0x2F5), step(coef=0x4000), step(hw0=0x1060, coef=0x0800, bit15=False),
+                   step(hw0=0x0060, coef=second, bit15=False), k(7, 0x2F3), k(6, 0x2F1), k(5, 0x2F2), plain, plain,
+                   test, *after, plain, store(0x260), store(0x261, 2), store(0x262, 3)]
+        assert len(program) <= 64, len(program)
+        add('# 0x260-: result, second, third' + (', and 0x264-0x265' if reads > 3 else ''))
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add('READMEM 1 0x260 3')
+            if reads > 3:
+                add('READMEM 1 0x264 2')
+
+    part('format 10 0x8200 (the second = 0 + B), condition 8, the second register 0x10000000',
+         (0x8200, 0x0008, 0x0000), reads=3)
+    part('format 10 0x8200, condition 8, the second register 0xA0000000 (negative)',
+         (0x8200, 0x0008, 0x0000), second=0xA000, reads=3)
+    part('format 10 0x8400 (the second = 0 + the second), condition 1', (0x8400, 0x0001, 0x0000), reads=3)
+    # Format 11 with these address bits (3) would run one more step, then skip two: the stores at 0x264 and 0x265.
+    part('format 10 0x8400, condition 1, address bits 9-4 = 3; the second stored at 0x264 and 0x265 just after',
+         (0x8400, 0x0031, 0x0000), after=[plain, store(0x264, 2), store(0x265, 2)])
+    part('format 10 0x9060 (the third = 0x1234 << 16), condition 8, the second register 0x10000000',
+         (0x9060, 0x0008, 0x1234), reads=3)
+    part('format 10 0x9060, condition 8, the second register 0xA0000000 (negative)',
+         (0x9060, 0x0008, 0x1234), second=0xA000, reads=3)
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4766,6 +4854,9 @@ def main():
     g40 = sub.add_parser('session40', help="the fortieth session's experiments, as text")
     g40.add_argument('-o', help='file to write (default: standard output)')
     g40.add_argument('--asm', help='also write them as an experiment file here')
+    g41 = sub.add_parser('session41', help="the forty-first session's experiments, as text")
+    g41.add_argument('-o', help='file to write (default: standard output)')
+    g41.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4784,7 +4875,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

@@ -23,7 +23,7 @@
 //!   (1, 2, 3) at the address (bits 9–0), or sets a latch to the word there (5, 6, 7), touching
 //!   no data word nor the working RAM (sessions 23–25).
 //! - **10**: the second register's write alone, made only when the condition in the address's bits
-//!   3–0 holds; no product (sessions 6, 22). A condition tests the value the last register write
+//!   3–0 holds; no product (sessions 6, 22). Bits 9–4 don't jump, as they do in format 11 (41). A condition tests the value the last register write
 //!   gave, to the second register or the third (session 35), as it stood two steps back.
 //! - **11**: the write, always, and a jump forward by the address's bits 9–4 after one more step,
 //!   when the condition holds (sessions 13, 17–20). Kind 3 ends the pass after one more step
@@ -57,7 +57,8 @@
 //!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
 //!   with X;
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
-//!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460);
+//!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460, session 41 format 10
+//!   0x8200, 0x8400 and 0x9060);
 //! - format 01's register write in forms other than the six session 33 measured (those 1.07 uses);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
@@ -296,15 +297,16 @@ impl Core {
             return None;
         }
         // Session 33 measured 1.07's format 01 forms with a register write, and format 11 with
-        // the addend 4 (the second register), session 35 its format 10 0x9100 and 0xA460: as in
-        // format 00.
+        // the addend 4 (the second register), session 35 its format 10 0x9100 and 0xA460, session
+        // 41 core 0's format 10 0x8200, 0x8400 and 0x9060: as in format 00.
         let measured = match format {
             1 => MEASURED_01.contains(&(hw0 & 0x3FFF)),
-            2 => [0x1100, 0x2460].contains(&(hw0 & 0x3FFF)), // session 35
+            2 => [0x1100, 0x2460, 0x0200, 0x0400, 0x1060].contains(&(hw0 & 0x3FFF)), // sessions 35, 41
             3 => hw0 & 0x3FFF == 0x0400,
             _ => false,
         };
-        if format != 0 && (addend >= 2 || third) && !measured {
+        // Format 01's own forms count as "format 01 with a register write".
+        if format >= 2 && (addend >= 2 || third) && !measured {
             self.guess("bits 10-8 above 1, or bit 12, in format 10/11");
         }
         let c = coef as i16 as i32;
@@ -941,6 +943,90 @@ mod tests {
         ]);
         assert_eq!(c.data[0x270..0x272], [0x0ACF_0000, 0x1000_0000]);
         assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+    }
+
+    #[test]
+    fn core_0_format_10_forms_write_as_in_format_00() {
+        // Session 41: X 0x30000000, the result X × 0.5, the third register 0x08000000, the second
+        // `second` << 16, C, R and B 0x01234567; the format 10 step; the result, the second and
+        // the third register stored, and the second two and three steps after the step at 0x264.
+        let k = |kind: u16, a: u16| op(kind, false, a, 0, 0, 0);
+        for (test, second, want, after) in [
+            (
+                [0x8200, 0x0008, 0],
+                0x1000,
+                [0x0123_4567u32, 0x0800_0000],
+                0x5A5A_5A5A,
+            ),
+            (
+                [0x8200, 0x0008, 0],
+                0xA000,
+                [0xA000_0000, 0x0800_0000],
+                0x5A5A_5A5A,
+            ),
+            (
+                [0x8400, 0x0001, 0],
+                0x1000,
+                [0x1000_0000, 0x0800_0000],
+                0x5A5A_5A5A,
+            ),
+            (
+                [0x8400, 0x0031, 0],
+                0x1000,
+                [0x1000_0000, 0x0800_0000],
+                0x1000_0000,
+            ),
+            (
+                [0x9060, 0x0008, 0x1234],
+                0x1000,
+                [0x1000_0000, 0x1234_0000],
+                0x5A5A_5A5A,
+            ),
+            (
+                [0x9060, 0x0008, 0x1234],
+                0xA000,
+                [0xA000_0000, 0x0800_0000],
+                0x5A5A_5A5A,
+            ),
+        ] {
+            let mut program = vec![
+                k(4, 0x2F5),
+                product(0x4000),
+                op(0, false, 0x2F0, 0x0800, 0x1060, 0),
+                op(0, false, 0x2F0, second, 0x0060, 0),
+                k(7, 0x2F3),
+                k(6, 0x2F1),
+                k(5, 0x2F2),
+                PLAIN,
+                PLAIN,
+                test,
+            ];
+            if test[1] == 0x0031 {
+                program.extend([PLAIN, store(0x264, 2), store(0x265, 2)]);
+            }
+            program.extend([PLAIN, store(0x260, 1), store(0x261, 2), store(0x262, 3)]);
+            let mut c = run(&program, 0);
+            for (a, v) in [
+                (0x2F1, 0x4000_0000u32),
+                (0x2F2, 0x0123_4567),
+                (0x2F3, 0x1000_1000),
+                (0x2F5, 0x3000_0000),
+                (0x264, 0x5A5A_5A5A),
+                (0x265, 0x5A5A_5A5A),
+            ] {
+                c.data[a] = v;
+            }
+            c.run_sample();
+            c.run_sample();
+            assert_eq!(c.data[0x260], 0x1800_0000, "{test:04x?}");
+            assert_eq!(
+                c.data[0x261..0x263],
+                want,
+                "{test:04x?}, the second {second:#x}"
+            );
+            assert_eq!(c.data[0x264..0x266], [after; 2], "{test:04x?}");
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
     }
 
     #[test]

@@ -246,6 +246,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   register pair (+0x04, +0x12C) writes there. Run 2026-12-18: all 7 marks, no error; a load gets the halfword in
   the top half, a C load from the area in format 01 takes its own word, and the pair is the area's index and
   value. Findings in `wsp.md` (On the chip: probe session 40).
+  Session 41 ([checklist](wsp-probe-session-41.md), `session41`), no effect on: core 0's three format 10 forms the
+  probe hasn't measured (0x8200, 0x8400, 0x9060), each with its condition holding and not. Run 2026-12-18: all 8
+  marks, no error, every word as the model had it; format 10's address bits 9–4 don't jump. Findings in `wsp.md`
+  (On the chip: probe session 41).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

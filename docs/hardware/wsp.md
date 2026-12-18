@@ -1785,6 +1785,24 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 41 (2026-12-18)
+
+The forty-first run ([checklist](../plans/wsp-probe-session-41.md)), the second for core 0: all 8 marks, no error;
+no effect on. Core 0's three format 10 forms the probe hadn't measured, each in our own program on core 1, with the
+last register write (the second register) positive and negative. Every word read was the model's.
+
+- **0x8200, condition 8: the second register = B** (0x01234567) when the second was 0x10000000; it stayed
+  0xA0000000 when it was negative.
+- **0x8400, condition 1: the second register stays as it was** (0x10000000): 0 plus the second register, as in
+  format 00.
+- **0x9060, condition 8: the third register = the coefficient << 16** (0x12340000) when the second was positive; it
+  stayed 0x08000000 when the second was negative.
+- **Format 10 doesn't jump.** 0x8400 with the address bits 9–4 = 3, which in format 11 skip the two steps after the
+  next, ran both: the second register was stored at 0x264 and 0x265.
+- So bits 10–8 and 12 mean in these forms of format 10 what they mean in format 00. With them, core 0 meets no
+  format 10 or 11 guess on the model; two guesses are left, in 12 steps: format 01 with a register write (10) and
+  stores to 0x3C0–0x3FF (2).
+
 ### On the chip: probe session 40 (2026-12-18)
 
 The fortieth run ([checklist](../plans/wsp-probe-session-40.md)), the first for core 0: all 7 marks, no error; no

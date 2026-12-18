@@ -414,6 +414,15 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     index and value. The core model and the emulator do the same now, and the emulator's core 0 area matches the
     chip's after power-on. Core 0 meets three guesses left, in 23 steps. Open: one write through the pair (0x386)
     that rose toward its value instead of landing.
+18. **Core 0's format 10 forms.** *2026-12-18.* Core 0's biggest guess left: three format 10 forms in 10 steps,
+    with bits 10–8 above 1 or bit 12 — 0x8200 (the second register = B) and 0x9060 (the third = the coefficient <<
+    16) under condition 8, and 0x8400 (the second = itself) under condition 1. Probe session 41
+    ([checklist](wsp-probe-session-41.md)) runs each on core 1 with its condition holding and not, and 0x8400 with
+    the address bits format 11 jumps by.
+    Run 2026-12-18, all 8 marks, no error: every word as the model had it, so the three forms are measured, and
+    format 10's address bits 9–4 don't jump. The guess also counted three format 01 steps that the format 01 guess
+    counts already; it now counts formats 10 and 11 only. Core 0 meets two guesses left, in 12 steps: format 01
+    with a register write (10) and stores to 0x3C0–0x3FF (2).
 
 ## Exit criteria
 
