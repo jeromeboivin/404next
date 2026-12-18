@@ -5,7 +5,8 @@
 //! A step is three halfwords. The first halfword's bits 15–14 are the format:
 //! - **00**: a product and a register write. The multiplier takes the input bits 3–2 pick (X, R,
 //!   the second register, the result) × the coefficient (third halfword, signed Q15) × the scale
-//!   (second halfword bits 14–13: ×1, ×2, ×4, ×16), saturated; with second-halfword bit 15 set it
+//!   (second halfword bits 14–13: ×1, ×2, ×4, ×16), shifted right after the scale, rounding down
+//!   (session 37), and saturated; with second-halfword bit 15 set it
 //!   becomes the result. R, B and C are latches that kinds 6, 5 and 7 set (sessions 24–26); V is
 //!   C's top half, signed. Bits 1–0 = 1 swap the coefficient for V (with bit 15, for C's low half
 //!   as an unsigned fraction); 2 and 3 take B for the X input and the third register for the
@@ -45,6 +46,8 @@
 //! - format 10's condition sees the last write two steps back, as format 11's does;
 //! - a condition tests the last register write when it went to the third register: session 35
 //!   saw it once (format 10, code 9);
+//! - a product with C's low half (shift 16) and a scale other than ×1 scales before the shift, as
+//!   session 37 measured with Q15 coefficients;
 //! - the latches take the word at once;
 //! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
 //! - a read request (a kind-0 step at 0x20A–0x21F) at a port other than 0x20A, 0x20D, 0x210 and
@@ -502,7 +505,12 @@ impl Core {
                     (input, coef, shift)
                 }
             };
-            let p = ((input * coef) >> shift) * SCALE[(hw1 >> 13 & 3) as usize];
+            // Session 37: the scale applies before the shift, which rounds down.
+            let scale = SCALE[(hw1 >> 13 & 3) as usize];
+            if shift == 16 && scale != 1 {
+                self.guess("a product with C's low half and a scale: the scale before the shift");
+            }
+            let p = (input * coef * scale) >> shift;
             let product = p.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
             if hw1 & 0x8000 != 0 || hw0 & 3 != 0 {
                 self.result = product;
@@ -750,6 +758,43 @@ mod tests {
         assert_eq!(c.data[0x301], 0xA000_0000);
         assert_eq!(c.data[0x302], 0x5FFF_4000);
         assert_eq!(c.data[0x303], 0x7FFF_FFFF);
+    }
+
+    #[test]
+    fn a_product_is_scaled_before_its_low_bits_drop() {
+        // Session 37: X × the coefficient × the scale, shifted right by 15 after the scale and
+        // rounded down; each result as the chip stored it.
+        for (x, coef, scale, want) in [
+            (3u32, 0x4000u16, 0u16, 1u32),
+            (5, 0x4000, 0, 2),
+            (0xFFFF_FFFD, 0x4000, 0, 0xFFFF_FFFE),
+            (3, 0xC000, 0, 0xFFFF_FFFE),
+            (3, 0x4000, 1, 3),
+            (3, 0x4000, 3, 24),
+            (0x7FFF_FFFF, 0x4000, 1, 0x7FFF_FFFF),
+            (0x4000, 0x0001, 1, 1),
+            (0xFFFF_FFFF, 0x0001, 0, 0xFFFF_FFFF),
+            (0x1234_5679, 0x4000, 0, 0x091A_2B3C),
+        ] {
+            let mut c = run(
+                &[
+                    load(0x2F9),
+                    PLAIN,
+                    PLAIN,
+                    op(0, true, 0x2F0, coef, 0, scale),
+                    PLAIN,
+                    store(0x260, 1),
+                ],
+                0,
+            );
+            c.data[0x2F9] = x;
+            c.run_sample();
+            c.run_sample();
+            assert_eq!(
+                c.data[0x260], want,
+                "{x:#x} × {coef:#x}, scale field {scale}"
+            );
+        }
     }
 
     #[test]
@@ -1005,7 +1050,11 @@ mod tests {
         let third = |write_third: bool| {
             let mut c = Core::new();
             c.x = 0x6000_0000;
-            let set_third = if write_third { [0x1060, 0x02F0, 0x0800] } else { [0; 3] };
+            let set_third = if write_third {
+                [0x1060, 0x02F0, 0x0800]
+            } else {
+                [0; 3]
+            };
             c.program[..6].copy_from_slice(&[
                 [0x0060, 0x02F0, 0xA000], // the second register = 0xA0000000
                 set_third,                // the third = 0x08000000

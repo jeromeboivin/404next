@@ -375,6 +375,16 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     (`tests/wsp_effects.rs`). Only `wsp-run` started from the emulator's memories, with the ring at 0; it now
     takes the core from that running model. Also seen: the chip copies a saturated 0x7FFFFFFF exactly at
     × 0.5 × 2, where the model takes one off (it shifts before the scale); open.
+14. **How a product drops its low bits.** *2026-12-18.* The model shifts X × the coefficient right by 15,
+    rounding down, then applies the scale; the chip's copy of 0x7FFFFFFF at × 0.5 × 2 says otherwise. Probe
+    session 37 ([checklist](wsp-probe-session-37.md)) takes ten products that fall between two integers, small
+    odd X with 0.5 and 2⁻¹⁵ at scales 1, 2 and 16, both signs, and stores each result: the scale before or after the
+    shift, rounding down, to nearest or toward 0.
+    Run 2026-12-18, all 12 marks, no error: every product as "the scale, then round down" has it (3 × 0.5 × 2 gave
+    3, × 16 gave 24, −1 × 2⁻¹⁵ gave −1). The model now scales first. Filter+Drive moves by up to about one
+    millionth of full scale on a sweep, the other four by at most 16 in the 32-bit word. Isolator's products with
+    C's low half at a scale above ×1 are scaled first too, counted as a guess (six a sample): the one guess any of
+    the five effects meets.
 
 ## Exit criteria
 

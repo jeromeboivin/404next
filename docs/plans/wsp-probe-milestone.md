@@ -229,6 +229,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   and a positive value, each watched for 1 s after. Run 2026-12-18: all 10 marks, no error; 0 stayed 0 and a
   positive value went back to 0x00300000, as on the model. The negative value wasn't really tried (written in one
   bank only). Findings in `wsp.md` (On the chip: probe session 36).
+  Session 37 ([checklist](wsp-probe-session-37.md), `session37`), no effect on: how a product drops its low bits
+  (the scale before or after the shift, rounding or not), with products that fall between two integers. Run
+  2026-12-18: all 12 marks, no error; the scale applies before the shift, which rounds down. Findings in `wsp.md`
+  (On the chip: probe session 37).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

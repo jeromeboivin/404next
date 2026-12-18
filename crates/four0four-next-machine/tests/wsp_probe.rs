@@ -527,3 +527,9 @@ fn session_36_runs_to_the_end_and_puts_core_1_back() {
     let Some((r, _, _)) = run_session("session36") else { return };
     assert_eq!(marks(&r), (1..=10).collect::<Vec<_>>());
 }
+
+#[test]
+fn session_37_runs_to_the_end_and_puts_core_1_back() {
+    let Some((r, _, _)) = run_session("session37") else { return };
+    assert_eq!(marks(&r), (1..=12).collect::<Vec<_>>());
+}

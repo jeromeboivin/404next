@@ -4331,6 +4331,88 @@ def session36():
     return '\n'.join(lines) + '\n'
 
 
+# Session 37's products: (comment, X's word, X, coefficient, scale field). X x the coefficient (Q15) x the scale,
+# where X x the coefficient falls between two integers, so the way the low bits go shows.
+SESSION37_PRODUCTS = [
+    ('3 x 0.5 x 1 (1.5)', 0x2F9, 0x00000003, 0x4000, 0),
+    ('5 x 0.5 x 1 (2.5)', 0x2FA, 0x00000005, 0x4000, 0),
+    ('-3 x 0.5 x 1 (-1.5)', 0x2FB, 0xFFFFFFFD, 0x4000, 0),
+    ('3 x -0.5 x 1 (-1.5, the sign in the coefficient)', 0x2F9, 0x00000003, 0xC000, 0),
+    ('3 x 0.5 x 2 (3)', 0x2F9, 0x00000003, 0x4000, 1),
+    ('3 x 0.5 x 16 (24)', 0x2F9, 0x00000003, 0x4000, 3),
+    ('0x7FFFFFFF x 0.5 x 2 (as session 36 copied it)', 0x2FC, 0x7FFFFFFF, 0x4000, 1),
+    ('0x4000 x 2^-15 x 2 (1)', 0x2FD, 0x00004000, 0x0001, 1),
+    ('-1 x 2^-15 x 1 (-2^-15)', 0x2FE, 0xFFFFFFFF, 0x0001, 0),
+    ('0x12345679 x 0.5 x 1 (0x091A2B3C.8)', 0x2FF, 0x12345679, 0x4000, 0),
+]
+
+
+def session37():
+    """The thirty-seventh session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 14): how a
+    product drops its low bits. Session 36's copy of 0x7FFFFFFF (x 0.5 x 2) gave 0x7FFFFFFF on the chip and
+    0x7FFFFFFE on the model, which shifts X x the coefficient right by 15 (rounding down) before the scale. Each part
+    loads X from a word set here, takes X x a coefficient x a scale into the result (format 00, bit 15), then writes
+    the result to the second register (0x0070); the result and the second register are stored. No effect on; core
+    1's program is cleared and put back at the end. Our own steps and words."""
+    lines = ['# WSP probe, session 37 (docs/plans/wsp-probe-session-37.md). Made by scripts/wsp-probe.py session37.',
+             '# Outputs unplugged; no effect on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    # Words in 0x200-0x37F are in two banks that swap (session 2): each is written 8 times, a pause between, so
+    # both banks hold it.
+    new_mark("core 1's program cleared; the words set (8 times) and read back")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    words = {0x2F0: 0x00000000}
+    words.update({a: x for _, a, x, _, _ in SESSION37_PRODUCTS})
+    for _ in range(8):
+        for a, v in sorted(words.items()):
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 16')
+
+    plain = step(bit15=False)
+    to_second = (0x0070, 0x0000, 0x0000)                   # the second register = the result; no product
+
+    for comment, a, _, coef, scale in SESSION37_PRODUCTS:
+        # X loaded, two fillers, the product into the result, a filler, the result into the second register, two
+        # fillers; the result and the second register stored at 0x260 and 0x261.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        program = [step(kind=4, addr=a, bit15=False), plain, plain, step(coef=coef, scale=scale), plain, to_second,
+                   plain, plain, store(0x260), store(0x261, 2)]
+        add('# 0x260-: result, second')
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add('READMEM 1 0x260 2')
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4447,6 +4529,9 @@ def main():
     g36 = sub.add_parser('session36', help="the thirty-sixth session's experiments, as text")
     g36.add_argument('-o', help='file to write (default: standard output)')
     g36.add_argument('--asm', help='also write them as an experiment file here')
+    g37 = sub.add_parser('session37', help="the thirty-seventh session's experiments, as text")
+    g37.add_argument('-o', help='file to write (default: standard output)')
+    g37.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4465,7 +4550,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

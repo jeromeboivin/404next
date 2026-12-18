@@ -92,7 +92,8 @@ It has two cores, with their registers at +0x000 and +0x200.
     settings).
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
-    model"). Since session 35 none of the five meets a counted guess on the model (a 1 s sweep through each).
+    model"). Since session 35 none of the five meets a counted guess on the model (a 1 s sweep through each),
+    but for Isolator's products with C's low half at a scale above ×1 since session 37 (six a sample).
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
@@ -1783,6 +1784,25 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 37 (2026-12-18)
+
+The thirty-seventh run ([checklist](../plans/wsp-probe-session-37.md)): all 12 marks, no error; no effect on; core
+1's program read back at the end as 1.07's Filter+Drive. Ten products of our own that fall between two integers, X
+loaded from words written eight times so both banks held them (they read back with all 32 bits), each result
+stored, and written to the second register.
+
+- **The scale applies before the shift, and the shift rounds down.** 3 × 0.5 gave 1 at ×1, 3 at ×2 and 24 (0x18)
+  at ×16; 0x4000 × 2⁻¹⁵ × 2 gave 1; 0x7FFFFFFF × 0.5 × 2 gave 0x7FFFFFFF, as sessions 34 and 36 copied it. So
+  the multiplier keeps X × the coefficient × the scale whole and drops the low 15 bits after.
+- **Rounding down, not to nearest nor toward 0:** 5 × 0.5 gave 2, −3 × 0.5 and 3 × −0.5 gave −2, −1 × 2⁻¹⁵
+  gave −1 (0xFFFFFFFF), 0x12345679 × 0.5 gave 0x091A2B3C.
+- **The register write took the same value** as the result in every part.
+
+The model shifted first and scaled after, which lost up to scale − 1 at the bottom. It now scales first. Filter+Drive's
+output moves by up to about one millionth of full scale on a sweep; the other four by at most 16 in the 32-bit
+word. A product with C's low half (a shift of 16) at a scale above ×1, which session 37 didn't try, is scaled first
+too and counted as a guess; Isolator has six a sample.
+
 ### On the chip: probe session 36 (2026-12-18)
 
 The thirty-sixth run ([checklist](../plans/wsp-probe-session-36.md)): all 10 marks, no error; VOICE TRANS on, FORMANT
@@ -1806,8 +1826,8 @@ could set ring 0x04B after step 262's own.
   that core. The two states sound different: on a 220 Hz sine, Voice Trans's output was about 1.5 times louder
   with the loop at 0.
 - **A copy of a saturated word is exact on the chip.** The counter's copy (X × 0.5 × 2) read 0x7FFFFFFF, as in
-  session 34; the model gives 0x7FFFFFFE, because it shifts a product by 15 before the scale. Either the chip applies
-  the scale first, or it rounds; this word can't tell, and the model is unchanged.
+  session 34; the model gave 0x7FFFFFFE, because it shifted a product by 15 before the scale. Either the chip
+  applies the scale first, or it rounds; this word couldn't tell. (Session 37: the scale first, rounding down.)
 - **Mark 1's read of the ring** (0x000–0x1FF while Voice Trans runs) can't be laid beside the model's word for word:
   the ring moves one word a sample while the CPU reads its 512 words.
 
