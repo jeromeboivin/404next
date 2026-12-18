@@ -16,6 +16,7 @@ The text form has one record a line, `#` starting a comment; numbers are decimal
     READDIFF core index count value                         REG core offset size value
     READREG core offset size count                          STEP core n hw0 hw1 hw2
     COEF core n value           CLEAR core first count      READSTEP core first count   RESTORE core
+    SEND pattern
 
 Data rules: results of READSTEP on 1.07's programs, and of READMEM on its tables, hold Roland's data. Keep those
 result files local, as the rest of 1.07; results of our own programs can be committed.
@@ -31,11 +32,12 @@ COMMANDS = {
     'MARK': (1, False, 1), 'MEM': (2, True, 2), 'READMEM': (3, True, 2), 'REG': (4, True, 3),
     'READREG': (5, True, 3), 'WAIT': (6, False, 1), 'SPIN': (7, False, 1), 'STEP': (8, True, 4),
     'COEF': (9, True, 2), 'CLEAR': (10, True, 2), 'READSTEP': (11, True, 2), 'RESTORE': (12, True, 0),
-    'FILL': (13, True, 3), 'READDIFF': (14, True, 3), 'CAPTURE': (15, False, 1),
+    'FILL': (13, True, 3), 'READDIFF': (14, True, 3), 'CAPTURE': (15, False, 1), 'SEND': (16, False, 1),
 }
 NAMES = {code: name for name, (code, _, _) in COMMANDS.items()}
 ERRORS = {1: 'no PROBE.IN, or not one', 2: 'unknown command', 3: 'bad core, size or count', 4: 'results full',
-          5: "PROBE.OUT can't be written", 6: 'no memory', 7: "the blocks didn't come"}
+          5: "PROBE.OUT can't be written", 6: 'no memory', 7: "the blocks didn't come",
+          8: "the audio interrupt's mixer isn't 1.07's"}
 IN_MAGIC, OUT_MAGIC = b'WPI1', b'WPO1'
 MAX_RECORDS = (0x4000 - 4) // 16
 
@@ -4891,6 +4893,87 @@ def session43():
     return '\n'.join(lines) + '\n'
 
 
+def session44():
+    """The forty-fourth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 21): where the
+    CPU's sound enters core 0. Core 0 (the mixer) loads 0x3F0-0x3F7, eight words in an area that reads 0 to the host
+    and, in session 21, to a program too, with nothing playing: the eight channels 1.07 sends each block (four
+    stereo buses), most likely. Here the probe's SEND writes a known pattern over the blocks the CPU sends: channel
+    c (0-7) at (c + 1) * 0x0800, then the same plus the frame's number (0-31). Our program on core 1 loads
+    0x3E0-0x3FF each sample as session 21's did (each step multiplies the word loaded before by 0.5 x 2, the word
+    itself, and the next step stores it), after 0x2F5 and 0x2F3 for the alignment, and stores them at 0x300 up. The
+    probe also reads core 0's ring 0x200-0x23F (what it stores for the effect, from which buses) and captures what
+    the WSP sends back. No effect on; core 1's program is cleared and put back at the end. Our own steps."""
+    lines = ['# WSP probe, session 44 (docs/plans/wsp-probe-session-44.md). Made by scripts/wsp-probe.py session44.',
+             '# Outputs unplugged; no effect on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+    marker = 0x00A5A500
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, scale=0):
+        return (0x0000, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr):
+        return (0x0000, 1 << 10 | addr, 0x4000)
+
+    addrs = [0x2F5, 0x2F3] + list(range(0x3E0, 0x400)) + [0x2F6]
+    program = [step(kind=4, addr=addrs[0], bit15=False)]
+    for k, a in enumerate(addrs[1:]):
+        program += [step(kind=4, addr=a, scale=1), store(0x300 + k)]
+    count = len(addrs) - 1
+    assert len(program) <= 128 and 0x300 + count <= 0x380
+
+    def reads(capture=2):
+        for _ in range(4):
+            add(f'READMEM 1 0x300 {count}')
+            add('READMEM 0 0x200 0x40')
+            add('SPIN 2000')
+        if capture:
+            add(f'CAPTURE {capture}')
+
+    new_mark("core 1's program cleared; the copy program put in; 1.07's own blocks (silence); 2 blocks captured")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    for _ in range(12):
+        add('MEM 1 0x2f3 0xc0000000')
+        add('MEM 1 0x2f5 0x60000000')
+        add('SPIN 2000')
+    for _ in range(2):
+        add(f'FILL 1 0x300 {count:#x} {marker:#010x}')
+        add('SPIN 2000')
+    add('# 0x2F5, 0x2F3, 0x3E0-0x3FF, 0x2F6, each loaded and stored at 0x300 up')
+    for n, (hw0, hw1, hw2) in enumerate(program):
+        add(f'STEP 1 {n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+    add('WAIT 100')
+    reads()
+
+    new_mark('SEND 1: channel c of every frame the CPU sends at (c + 1) * 0x0800; 2 blocks captured')
+    add('SEND 1')
+    add('WAIT 100')
+    reads()
+
+    new_mark("SEND 2: the same plus the frame's number (0-31); 2 blocks captured")
+    add('SEND 2')
+    add('WAIT 100')
+    reads()
+
+    new_mark("SEND 0: 1.07's own blocks again")
+    add('SEND 0')
+    add('WAIT 100')
+    reads(capture=0)
+
+    new_mark('put back, and read back to check')
+    add('CLEAR 1 0 128')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -5028,6 +5111,9 @@ def main():
     g43 = sub.add_parser('session43', help="the forty-third session's experiments, as text")
     g43.add_argument('-o', help='file to write (default: standard output)')
     g43.add_argument('--asm', help='also write them as an experiment file here')
+    g44 = sub.add_parser('session44', help="the forty-fourth session's experiments, as text")
+    g44.add_argument('-o', help='file to write (default: standard output)')
+    g44.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -5046,7 +5132,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

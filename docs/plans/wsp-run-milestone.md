@@ -441,6 +441,16 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     The model moves it, and the effects thread takes the output where core 0 loads it. Markers at 0x3E0–0x3E7 showed
     nowhere the CPU reads, nor in the captured blocks: the converters, most likely, so core 0's stores there would
     be its output.
+21. **Where the CPU's sound enters core 0.** *2026-12-18.* Core 0 loads 0x3F0–0x3F7, eight words that read 0 to the
+    CPU and, in session 21, to a program too, with nothing playing: the eight channels of each block 1.07 sends,
+    most likely. Probe session 44 ([checklist](wsp-probe-session-44.md)) adds `SEND` to the probe, which writes a
+    known value on each channel (channel c at (c + 1) × 0x0800, then that plus the frame's number) over the blocks,
+    while our program on core 1 copies 0x3E0–0x3FF to words the CPU reads. Core 0's ring words show which buses it
+    passes to the effect. Run 2026-12-18, all 5 marks, no error. The pattern reached core 0: its ring words held
+    about +0.5 of full scale, and the way back to the CPU passed it through a high-pass near 1 Hz. Core 1 read 0 at
+    0x3E0–0x3FF throughout, so the inputs, if core 0 reads them at 0x3F0–0x3F7 (four pairs, left into X, right into
+    B), are its own. The model's core 0, fed the pattern there, doesn't give the chip's ring values yet; a changing
+    pattern, a channel at a time, is next.
 
 ## Exit criteria
 

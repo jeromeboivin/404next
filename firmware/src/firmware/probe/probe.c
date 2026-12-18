@@ -28,14 +28,18 @@
      FILL     13  a = first index, b = count, c = value  writes words through the index register*
      READDIFF 14  a = first index, b = count, c = value  reads words; keeps (index, word) of those not c (b < 32768)
      CAPTURE  15  a = blocks                       copies the next blocks the WSP sends on DMA channel 0
-   * core 1 only.
+     SEND     16  a = pattern                      what the CPU sends the WSP from the next block on: 0 what 1.07
+                                                   mixes, 1 channel c (0-7) at (c + 1) * 0x0800 in every frame,
+                                                   2 the same plus the frame's number (0-31)
+   * core 1 only. SEND ends with the experiments, as 1.07's mixer comes back.
    PROBE.OUT: the magic "WPO1", then for MARK and each read a header word (command << 24 | core << 16 | n), the
    record's a, and n result words. A CAPTURE block is 128 words: 8 channels of 32 16-bit samples, one channel after
    another, two to a word. An error ends the results with the header 0xEE000000 and the word code << 16 | the
    record's number.
 
    Errors: E01 no PROBE.IN, or not one; E02 unknown command; E03 bad core, size or count; E04 results full;
-   E05 PROBE.OUT can't be written; E06 no memory; E07 the blocks didn't come. */
+   E05 PROBE.OUT can't be written; E06 no memory; E07 the blocks didn't come; E08 the audio interrupt's mixer
+   isn't 1.07's. */
 #include "../ext.h"
 
 typedef signed char s8;
@@ -76,6 +80,13 @@ typedef void (*streamfn)(void *stream);
 #define STREAM_FN  (*(streamfn volatile *)(STREAM + 8))
 #define BLOCK_WORDS 128
 
+/* What the CPU sends: each block, DMA channel 1's end handler calls the mixer through MIXP with the voices' state
+   and 32 frames, and the mixer writes the block of the stream object at OSTREAM (at its word 1, plus 1024 bytes if
+   its byte 0 is set): 8 channels of 32 16-bit samples, one channel after another (docs/firmware/preview.md). */
+#define MIXER      0x0C093000u
+#define MIXP       ((volatile unsigned *)0xFFF80F94)
+#define OSTREAM    ((volatile unsigned char *)0x0C17931C)
+
 #define BTN_CANCEL 34
 #define IN_MAX     0x4000u       /* bytes of experiments: 1023 records */
 #define OUT_MAX    0x40000u      /* bytes of results, at most */
@@ -84,8 +95,8 @@ typedef void (*streamfn)(void *stream);
 #define CAP_MS     2000          /* the most a capture may take */
 
 enum { C_MARK = 1, C_MEM, C_READMEM, C_REG, C_READREG, C_WAIT, C_SPIN, C_STEP, C_COEF, C_CLEAR, C_READSTEP,
-       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE };
-enum { E_IN = 1, E_CMD, E_ARG, E_FULL, E_OUT, E_MEM, E_CAP };
+       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE, C_SEND };
+enum { E_IN = 1, E_CMD, E_ARG, E_FULL, E_OUT, E_MEM, E_CAP, E_MIX };
 enum { S_LOAD, S_RUN, S_DONE };
 
 static const char t_in[] = "/404NEXT/PROBE.IN";
@@ -168,6 +179,41 @@ static void cap_hook(void *stream) {
 static void cap_end(void) {
     if (STREAM_FN == cap_hook) STREAM_FN = cap.orig;
     cap.left = 0;
+}
+
+/* SEND's pattern, and the mixer that writes it over 1.07's block. send_stub saves MACH and MACL around it, as
+   1.07's code expects of a call (as the browser's preview hook does). */
+static volatile int send_kind;
+__attribute__((used, noinline)) static void send_mix(void *voices, int n) {
+    short *out;
+    int c, i;
+    ((void (*)(void *, int))MIXER)(voices, n);
+    if (!send_kind) return;
+    out = (short *)(*(volatile unsigned *)(OSTREAM + 4) + ((unsigned)OSTREAM[0] << 10));
+    for (c = 0; c < 8; c++)
+        for (i = 0; i < 32; i++) out[32 * c + i] = (short)(((c + 1) << 11) + (send_kind == 2 ? i : 0));
+}
+void send_stub(void *voices, int n);
+__asm__(
+    "    .text\n"
+    "    .align 2\n"
+    "send_stub:\n"
+    "    sts.l   mach,@-r15\n"
+    "    sts.l   macl,@-r15\n"
+    "    sts.l   pr,@-r15\n"
+    "    mov.l   1f,r0\n"
+    "    jsr     @r0\n"
+    "    nop\n"
+    "    lds.l   @r15+,pr\n"
+    "    lds.l   @r15+,macl\n"
+    "    rts\n"
+    "    lds.l   @r15+,mach\n"
+    "    .align 2\n"
+    "1:  .long   send_mix\n");
+
+static void send_end(void) {
+    send_kind = 0;
+    if (*MIXP == (unsigned)send_stub) *MIXP = MIXER;
 }
 
 /* Runs one record; 0 to go on, 1 to wait, < 0 on an error. */
@@ -266,6 +312,13 @@ static int run(const unsigned char *r) {
         cap.orig = STREAM_FN;
         STREAM_FN = cap_hook;
         return 1;
+    case C_SEND:
+        if (a > 2) return -E_ARG;
+        if (!a) { send_end(); return 0; }
+        if (*MIXP != MIXER && *MIXP != (unsigned)send_stub) return -E_MIX;
+        send_kind = (int)a;
+        *MIXP = (unsigned)send_stub;
+        return 0;
     }
     return -E_CMD;
 }
@@ -305,6 +358,7 @@ static void save(void) {
 static void pr_open(void) {
     p.in = 0; p.out = 0; p.nout = 0; p.rec = 0; p.wait = 0; p.err = 0; p.nin = 0; p.outmax = 0;
     cap.left = 0;
+    send_end();
     p.state = S_LOAD;
     p.txt[0] = 0;
 }
@@ -353,6 +407,7 @@ static void pr_tick(int ms) {
                 if (r) return;
             }
         }
+        send_end();
         restore();
     }
     if (p.state != S_DONE) {

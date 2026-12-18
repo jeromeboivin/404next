@@ -56,6 +56,10 @@ Capture swaps the block-end callback of DMA channel 0's stream object (0x0C17933
 the buffer just filled (word 1, plus 1024 bytes if byte 0 is set, as 1.07's recording callback reads it) and then
 calls 1.07's callback.
 
+Send (from session 44) puts a hook in the audio interrupt's mixer pointer (0xFFF80F94), as the browser's preview
+does: it calls 1.07's mixer, then writes its pattern over the whole block the CPU sends next (all 8 channels of
+32 frames). `SEND 0`, the end of the experiments, or an error puts 1.07's mixer back.
+
 ### The experiment file
 
 `PROBE.IN` is a list of fixed-size binary records that `scripts/wsp-probe.py` assembles from a readable text form.
@@ -77,6 +81,7 @@ The binary forms of both files are described at the top of `firmware/src/firmwar
 | `READSTEP core from count` | reads steps back |
 | `READREG core offset size count` | reads a register `count` times as fast as possible, for values that change per sample |
 | `CAPTURE blocks` | copies the next blocks the WSP sends on DMA channel 0 (8 channels × 32 frames each) |
+| `SEND pattern` | from the next block on, what the CPU sends the WSP: 0 what 1.07 mixes, 1 channel c (0–7) at (c + 1) × 0x0800 in every frame, 2 that plus the frame's number (0–31) |
 | `RESTORE core` | writes back the program and working RAM saved at start |
 
 Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on core 0 (`E03`).
@@ -259,6 +264,12 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   the WSP sends the CPU are read. Run 2026-12-18: all 6 marks, no error. 0x200–0x23F is a ring of 64 words the two
   cores share, moving with the base; 0x3E0 up reaches nothing the CPU reads. Findings in `wsp.md` (On the chip:
   probe session 43).
+  Session 44 ([checklist](wsp-probe-session-44.md), `session44`), no effect on: the new `SEND` writes a known value
+  on each of the 8 channels the CPU sends (then that plus the frame's number), while our program on core 1 copies
+  0x3E0–0x3FF where the CPU can read them, and core 0's ring and the blocks the WSP sends back are read. Run
+  2026-12-18: all 5 marks, no error. The pattern reached core 0 (its ring, and the way back to the CPU through a
+  high-pass near 1 Hz); core 1 read 0 at 0x3E0–0x3FF throughout. Findings in `wsp.md` (On the chip: probe session
+  44).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

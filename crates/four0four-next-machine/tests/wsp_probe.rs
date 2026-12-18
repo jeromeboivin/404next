@@ -569,3 +569,12 @@ fn session_43_runs_to_the_end() {
     let Some((r, _, _)) = run_session("session43") else { return };
     assert_eq!(marks(&r), (1..=6).collect::<Vec<_>>());
 }
+
+/// Session 44: all marks, and 1.07's mixer back in the audio interrupt's pointer at the end (SEND
+/// put the probe's in its place for marks 2 and 3).
+#[test]
+fn session_44_runs_to_the_end() {
+    let Some((r, _, m)) = run_session("session44") else { return };
+    assert_eq!(marks(&r), (1..=5).collect::<Vec<_>>());
+    assert_eq!(m.bus.peek(0xFFF8_0F94, 4), Some(0x0C09_3000));
+}

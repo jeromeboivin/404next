@@ -1792,6 +1792,36 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 44 (2026-12-18)
+
+The forty-fourth run ([checklist](../plans/wsp-probe-session-44.md)), the fifth for core 0: all 5 marks, no error;
+no effect on, outputs unplugged. The probe's new `SEND` wrote a pattern over the whole block the CPU sends (channel c
+at (c + 1) × 0x0800 in every frame, then that plus the frame's number), while our program on core 1 loaded
+0x3E0–0x3FF each sample and stored them where the CPU reads them. Core 0's ring and the blocks the WSP sends back
+were read too. Core 0's program loads 0x3F0–0x3F7 as four pairs, the first word of each into X and the second into
+B, at four places: four stereo inputs, most likely the four buses.
+
+- **The pattern reached the chip, and core 0.** With silence (mark 1) core 0's ring and the captured blocks were 0.
+  With `SEND 1` and `SEND 2` every ring word core 0's stores reach was set: most to about +0.5 of full scale
+  (0x40370000 to 0x40FA0000), with a small ripple from word to word, and the one or two words at the head of each
+  run, the newest, to about +0.33 (0x2ABA0000 to 0x2B720000). After `SEND 0` they read 0xFFFFFFFE (−2), the head
+  words 0xFFFFFFFF, not 0.
+- **Core 1 doesn't see it.** Our program read 0 at every word of 0x3E0–0x3FF in every mark, the pattern on or off,
+  while 0x2F5 and 0x2F3 came out first as set (0x60000000, 0xC0000000): the copy worked. Whatever core 0 reads at
+  0x3F0–0x3F7, core 1 reads 0 there.
+- **The way back to the CPU (channels 0 and 1) takes the pattern through a high-pass.** Mark 2's two blocks went
+  from 16877 to 16715 on the left, falling by the same factor each sample (0.99985: a time constant of about 0.15
+  s, a high-pass near 1 Hz); left and right differed by 1 or 2 though the pattern's left and right channels
+  differ. Mark 3's blocks read about 4385, falling at the same rate: the same decay, later (adding the frame's
+  number is a step of under 0.5%). Channels 2–7 stayed 0.
+- **The model's core 0 doesn't give the same yet.** Fed the pattern at 0x3F0–0x3F7 (channel c at 0x3F0 + c), core 0
+  on the model stored 0 to 0x200–0x206 and only a small, slowly swinging value to 0x3E0 and 0x3E1. So either the
+  channels reach other words, in another order, or the model's core 0 still differs from the chip. A steady pattern
+  says little through a high-pass: a changing one, a channel at a time, would show the mapping.
+- The read after core 1 was put back is the same as session 43's.
+
+The model is unchanged.
+
 ### On the chip: probe session 43 (2026-12-18)
 
 The forty-third run ([checklist](../plans/wsp-probe-session-43.md)), the fourth for core 0: all 6 marks, no error;
