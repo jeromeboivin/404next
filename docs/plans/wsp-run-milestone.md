@@ -431,6 +431,16 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     Run 2026-12-18, all 8 marks, no error: every word as the model had it (the product with C, and the write with
     the result, as they stood before the step). Core 0 now meets one guess on the model, in 2 steps: its stores of
     the second and the third register to 0x3E0 and 0x3E1, an area that reads 0, likely its output.
+20. **How sound gets in and out of core 0.** *2026-12-18.* Session 1 found the cores don't share their data
+    memory, yet core 0 stores 0x200–0x206 and loads 0x211–0x217, while core 1 loads 0x205/0x207 (or 0x201/0x203) and stores 0x214/0x216
+    (or 0x210/0x212): each store an even word, each load the odd word above. And core 0 stores two registers at
+    0x3E0 and 0x3E1. Probe session 43 ([checklist](wsp-probe-session-43.md)) has core 1 store markers that name
+    their address at those words and at 0x3E0–0x3E7, and reads both cores' words and the blocks the WSP sends the
+    CPU. Run 2026-12-18, all 6 marks, no error. 0x200–0x23F is a ring of 64 words that both cores share and that
+    moves with the base, so a store at an even word is the other core's load at the odd word above, a sample later.
+    The model moves it, and the effects thread takes the output where core 0 loads it. Markers at 0x3E0–0x3E7 showed
+    nowhere the CPU reads, nor in the captured blocks: the converters, most likely, so core 0's stores there would
+    be its output.
 
 ## Exit criteria
 

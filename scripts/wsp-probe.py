@@ -4823,6 +4823,74 @@ def session42():
     return '\n'.join(lines) + '\n'
 
 
+def session43():
+    """The forty-third session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 20): where core 0's
+    stores go. The cores don't share their data memory, yet core 0 (the mixer) stores 0x200-0x206 and loads
+    0x211-0x217, while core 1 loads 0x205/0x207 (Filter+Drive) or 0x201/0x203 (the others) and stores 0x214/0x216 or
+    0x210/0x212: each store an even word, each load the odd word above. And core 0 stores its second and third
+    registers at 0x3E0 and 0x3E1 each sample, an area that reads 0. Here core 1 stores markers that name their own
+    address (0x0210 << 16 at 0x210, ...) at core 0's input words, its other words and 0x3E0-0x3E7, and the probe
+    reads core 0's words 0x200-0x24F and core 1's, and captures what the WSP sends the CPU. Core 0 is only read. No
+    effect on; core 1's program is cleared and put back at the end. Our own steps."""
+    lines = ['# WSP probe, session 43 (docs/plans/wsp-probe-session-43.md). Made by scripts/wsp-probe.py session43.',
+             '# Outputs unplugged; no effect on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    def reads(capture=0):
+        # 0x200-0x37F swap banks in runs of about seven reads (session 2): eight reads each, a pause between.
+        for _ in range(8):
+            add('READMEM 0 0x200 0x50')
+            add('READMEM 1 0x200 0x50')
+            add('SPIN 2000')
+        if capture:
+            add(f'CAPTURE {capture}')
+
+    def markers(comment, addresses, capture=0):
+        # For each address: the second register = the address << 16, two fillers, the second stored there.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        program = []
+        for a in addresses:
+            program += [(0x0060, 0x02F0, a), (0x0000, 0x02F0, 0x4000), (0x0000, 0x02F0, 0x4000),
+                        (0x0000, 2 << 10 | a, 0x4000)]
+        assert len(program) <= 64, len(program)
+        add('# each word: its own address << 16')
+        put(program, 0)
+        add('WAIT 10')
+        reads(capture)
+
+    new_mark("core 1's program cleared; core 0's and core 1's words 0x200-0x24F read; 4 blocks captured")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    reads(capture=4)
+    markers("markers at 0x210, 0x212, 0x214, 0x216 (core 1's outputs; core 0 loads 0x211-0x217)",
+            [0x210, 0x212, 0x214, 0x216], capture=2)
+    markers("markers at 0x200, 0x202, 0x204, 0x206 (what core 0 stores, core 1's inputs at the odd words)",
+            [0x200, 0x202, 0x204, 0x206])
+    markers("markers at 0x21C, 0x21E, 0x220, 0x222 (core 0 stores these and loads the odd words above)",
+            [0x21C, 0x21E, 0x220, 0x222])
+    markers("markers at 0x3E0-0x3E7 (core 0 stores its second and third registers at 0x3E0 and 0x3E1)",
+            list(range(0x3E0, 0x3E8)), capture=4)
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4957,6 +5025,9 @@ def main():
     g42 = sub.add_parser('session42', help="the forty-second session's experiments, as text")
     g42.add_argument('-o', help='file to write (default: standard output)')
     g42.add_argument('--asm', help='also write them as an experiment file here')
+    g43 = sub.add_parser('session43', help="the forty-third session's experiments, as text")
+    g43.add_argument('-o', help='file to write (default: standard output)')
+    g43.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4975,7 +5046,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

@@ -95,7 +95,9 @@ It has two cores, with their registers at +0x000 and +0x200.
     model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
     several knob settings).
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled. Its 16-bit area
-    (its levels) is set through the area's register pair as on the chip (session 40).
+    (its levels) is set through the area's register pair as on the chip (session 40). The effect's input goes in at
+    the words core 1 loads and its output is taken one word above where it is stored, where core 0 loads it from
+    the ring the two cores share (session 43).
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
   - When the queue is empty after audio has started, the frame is silent and counts as a dropout.
@@ -235,7 +237,8 @@ write it again. Their masks are the first fields known for certain.
   0x0C0, 0x160–0x163, 0x203, 0x224, 0x226, 0x248, 0x300–0x302, 0x3D6, 0x3F1): the I/O and control locations. The
   frame common to all effects moves 0x020, 0x0C0 and 0x160 to 0x300, 0x301 and 0x302. Beyond these, FX 1, 3 and
   4 work in 0x0C0–0x11F and FX 2 and 5 in 0x020–0x09F. Core 0's program (the mixer) uses both areas, and alone
-  0x0A0–0x0BF, 0x120–0x15F and most addresses above 0x200, so the cores share the memory or mirror it.
+  0x0A0–0x0BF, 0x120–0x15F and most addresses above 0x200, so the cores share the memory or mirror it. (Session
+  43: they share 0x200–0x23F, a ring of 64 words.)
 - **Filter+Drive, read with these fields.** Its cutoff coefficient multiplies at scale ×2 (so 0x4000 is 1.0), and
   its resonance coefficient at ×1. The four drive and gain stages are one block of five steps repeated, each
   multiplying at ×2 by the coefficient CTRL 2 or CTRL 3 sets. The shared end of every program multiplies by 1.0
@@ -315,9 +318,11 @@ git (they hold 1.07's programs); what they show:
     width test wrote at 0x3F8–0x3FD, so it learnt only this.) (Session 21: a program reads constants at
     0x3C0–0x3DF, and 0 at 0x3E0–0x3FF.)
 - **The cores don't share the data memory.** Where both cores' words are non-zero they differ, in every area.
+  (Session 43: they share 0x200–0x23F, a ring that moves, so two reads at different times differ anyway.)
 - **Something outside core 1's program writes 0x200–0x243.** With core 1's program cleared, these 68 words
   are written with 0, and one or two of them with −1 (0xFFFFFFFF) at a place that changes from run to run.
-  Core 0 (the mixer) feeding core 1 there would look like this, with silence playing. Words 0x244–0x37F were
+  Core 0 (the mixer) feeding core 1 there would look like this, with silence playing. (Session 43: it is core 0,
+  through the ring 0x200–0x23F the cores share.) Words 0x244–0x37F were
   also written with 0 at scattered places in the first runs after clearing, fewer each run, and not at all from
   the eighth test step on: lost CPU writes, session 2 found (below).
 - **The running effects program (FX 1, off) writes about 700 words in 100 ms** of 0x000–0x37F, starting at once,
@@ -326,7 +331,8 @@ git (they hold 1.07's programs); what they show:
   address 0x100, it writes the same value (0x00005400, with the coefficient 0x4000 at scale ×1, or the second
   operand 0x101) to **every word of 0x000–0x1FF** within 100 ms, 0x100 and 0x101 included, and nothing above
   0x1FF. One step writing 512 words means the address moves each sample and wraps in 512 words: the moving
-  base, in a ring of 0x000–0x1FF (the relocated copies' moves never cross 0x200 either). With bits 12–10 = 0 or
+  base, in a ring of 0x000–0x1FF (the relocated copies' moves never cross 0x200 either; session 43 found a second
+  ring at 0x200–0x23F). With bits 12–10 = 0 or
   4, the same step changes nothing visible, so those don't store (reads?); formats 10 and 11 change nothing
   with any of the three values. Where 0x5400 comes from is open: the cleared steps leave nothing to store.
 - **Capture.** The four blocks the WSP sent while nothing played were all 0, before and after clearing core 1:
@@ -383,7 +389,8 @@ end exactly as at boot in session 1, and the effects worked afterwards.
   figure for the loop (`dt`, `bf`). Which way it goes is open.
 - **Addresses from 0x200 up don't move.** The same step at address 0x300 wrote 0x300 alone; at 0x3C0 it changed
   nothing readable, and nothing came out on the eight channels. So only 0x000–0x1FF is relative to the moving
-  base, which is why the relocated copies never cross 0x200.
+  base, which is why the relocated copies never cross 0x200. (Session 43: 0x200–0x23F moves too, a ring of its
+  own.)
 
 For session 3 ([checklist](../plans/wsp-probe-session-3.md)): what bits 11–10 store (the value at the address, a
 neighbour, or the accumulator: change the words at 0x100/0x101 and the coefficient with bits 12–10 = 1 and 3); the
@@ -1784,6 +1791,45 @@ change only coefficients.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 43 (2026-12-18)
+
+The forty-third run ([checklist](../plans/wsp-probe-session-43.md)), the fourth for core 0: all 6 marks, no error;
+no effect on, outputs unplugged. Core 1, its program cleared, stored markers that name their own address (0x02100000
+at 0x210) each sample: at 0x210–0x216 (where the effects put their output), 0x200–0x206 and 0x21C–0x222 (words core
+0 stores) and 0x3E0–0x3E7. Both cores' words 0x200–0x24F were read eight times for each, and blocks the WSP sends the
+CPU were captured at marks 1, 2 and 5. The model had no answer to set beside these: it had no link between the
+cores.
+
+- **0x200–0x23F is a second ring, of 64 words, that moves with the first.** The markers at 0x210–0x216 left a trail
+  in every read: 0x210's at two words, 0x212's at the next two, 0x214's at two, then 0x216's at about six, at a
+  different place each read and wrapping from 0x23F to 0x200. That is a store at the same address each sample
+  landing one word further on each time: what is stored at a is at a + 1 the sample after, as in the ring
+  0x000–0x1FF (session 4's direction). No word from 0x240 up ever held a marker, so 0x240 up stays put (session 2
+  found the same of 0x300).
+- **The two cores share it.** Core 0's reads showed core 1's markers just as core 1's did. And core 0's own stores
+  wipe them: the markers at 0x200–0x206 and 0x21C–0x222, words core 0 stores too, showed only now and then, one
+  word each, never a trail, while those at 0x210–0x216, which core 0 only loads, trailed in every read.
+- **So each even store and the odd load above it are one word, a sample apart.** Core 0 stores the effect's input
+  at 0x200/0x202 (0x204/0x206 for Filter+Drive), which core 1 loads at 0x201/0x203 (0x205/0x207) the sample after;
+  core 1 stores its output at 0x210/0x212 (0x214/0x216), which core 0 loads at 0x211/0x213 (0x215/0x217). Core 0
+  does the same with itself at 0x21C–0x223, as one-sample delays. A store at a and a load at a + 1 the next sample
+  meet whichever core runs first. Where core 1's other stores, 0x224 and 0x226, go is open: no core loads 0x225 or
+  0x227.
+- **Session 1's moving −1 is core 0's.** With silence and core 1 cleared, one or two words of 0xFFFFFFFF moved from
+  read to read: a word core 0 stores, riding the ring.
+- **0x3E0–0x3E7 reach nothing the CPU reads.** Mark 5's markers showed in no word 0x200–0x24F of either core, and
+  every captured block (8 channels × 32 samples) was 0, as at marks 1 and 2. So 0x3E0 up is neither memory a
+  program or the CPU reads back nor part of what the WSP sends the CPU: the converters, most likely, which would
+  make core 0's two stores there each sample (the second and the third register) its stereo output. A recording
+  of the unit's output while a marker is stored there would show it.
+- The read after core 1 was put back is the same as session 42's.
+
+The model now moves 0x200–0x23F with the base as a ring of 64 words. One core runs at a time, so the sharing itself
+isn't modelled. Core 1's programs never load a ring word they store (Filter+Drive stores 0x214, 0x216, 0x224 and
+0x226 and loads 0x205 and 0x207), so their runs are unchanged. The effects thread writes the input at the words core
+1 loads before the sample, as before, and takes the output after it one word up, where core 0 loads it. Core 0's
+stores to 0x3E0 and 0x3E1 are still a guess on the model.
 
 ### On the chip: probe session 42 (2026-12-18)
 

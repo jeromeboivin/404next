@@ -7,7 +7,10 @@
 //! - **Input and output words** (found with `wsp-run`): Filter+Drive, the effect that loads
 //!   0x205, reads 0x205/0x207 and stores 0x214/0x216; the other four read 0x201/0x203 and store
 //!   0x210/0x212. A frame goes in as its 16-bit sample in the top half of the word, and comes out
-//!   as the top half.
+//!   as the top half. These are in the small ring the two cores share (session 43): core 0
+//!   stores a sample at 0x204 for core 1 to load at 0x205 the sample after, and loads what core 1
+//!   stored at 0x214 at 0x215. So a frame is written at the input words before its sample, and
+//!   the output is read after it one word up, where core 0 would load it.
 //! - **Keeping up with 1.07.** The model starts from core 1's memories as the emulator holds them,
 //!   and every CPU write to core 1's program, data memory or working RAM after that is passed on, in
 //!   order with the blocks. CPU reads still see the emulator's memories: what the program itself
@@ -21,7 +24,8 @@
 //!   works while the CPU makes the next block; what comes out depends only on what went in, as the
 //!   emulator's runs must.
 //!
-//! Not the chip: the routing through core 0 isn't modelled, and the core model still guesses at
+//! Not the chip: the routing through core 0 isn't modelled (the frame core 0 would store goes
+//! in the sample it is loaded, not the one before), and the core model still guesses at
 //! fields the probe hasn't measured (`wsp_core`'s list).
 
 use std::cell::RefCell;
@@ -69,16 +73,17 @@ struct Engine {
     blocker: [(f64, f64); 2],
 }
 
-/// The effect's input and output words, by the program: Filter+Drive is the one that loads 0x205.
+/// The effect's input words and the words core 0 loads its output from (one up from where it is
+/// stored), by the program: Filter+Drive is the one that loads 0x205.
 fn ports(core: &Core) -> ([u16; 2], [u16; 2]) {
     let filter = core
         .program
         .iter()
         .any(|&[_, hw1, _]| hw1 >> 10 & 7 == 4 && hw1 & 0x3FF == 0x205);
     if filter {
-        ([0x205, 0x207], [0x214, 0x216])
+        ([0x205, 0x207], [0x215, 0x217])
     } else {
-        ([0x201, 0x203], [0x210, 0x212])
+        ([0x201, 0x203], [0x211, 0x213])
     }
 }
 
@@ -280,13 +285,19 @@ mod tests {
     fn writes_reach_the_model_in_order_with_the_blocks() {
         let mut e = Effects::spawn(pass_through());
         e.exchange(block([1000, 1000]));
-        // A load of 0x205 makes the program Filter+Drive's: the output is then read at 0x214.
+        // A load of 0x205 makes the program Filter+Drive's: its input then goes in at 0x205 and
+        // 0x207, and its output, stored at 0x214 and 0x216, is read at 0x215 and 0x217 after the
+        // sample. The left channel now loads 0x2F8 (16 in the top half), the right one 0x207.
         e.program_half(10, 1, 4 << 10 | 0x205);
-        e.word(0x214, 0x0010_0000);
+        e.program_half(0, 1, 4 << 10 | 0x2F8);
+        e.program_half(2, 1, 1 << 10 | 0x214);
+        e.program_half(3, 1, 4 << 10 | 0x207);
+        e.program_half(5, 1, 1 << 10 | 0x216);
+        e.word(0x2F8, 0x0010_0000);
         let out = e.exchange(block([0, 0])).unwrap();
         assert_eq!(out[0], [1000, 1000]);
-        // Both channels had the same history; now the left one reads 0x214's 16 and the right
-        // one the 0 at 0x216.
+        // Both channels had the same history; now the left one reads 0x2F8's 16 and the right
+        // one the input's 0.
         let out = e.exchange(block([0, 0])).unwrap();
         assert_eq!(out[0][0] - out[0][1], 16);
     }

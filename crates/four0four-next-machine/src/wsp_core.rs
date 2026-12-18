@@ -37,9 +37,12 @@
 //!   and a product with V takes C as it stood before them too (session 42).
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
-//! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
-//! session 4); 0x380–0x3BF a halfword a word, which a load gets in its top half (session 40);
-//! 0x3C0–0x3DF constants a program reads (session 21); 0x3E0–0x3FF read 0.
+//! 0x200–0x23F a ring of 64 words on the same base, which the two cores share on the chip (session
+//! 43: what one stores at a, the other loads at a + 1 the sample after); 0x240–0x37F absolute (the
+//! CPU's two banks are one memory here: a program's store fills both, session 4); 0x380–0x3BF a
+//! halfword a word, which a load gets in its top half (session 40); 0x3C0–0x3DF constants a
+//! program reads (session 21); 0x3E0–0x3FF read 0, and what is stored there reaches nothing the
+//! CPU reads (session 43: the converters, most likely).
 //!
 //! What the probe hasn't measured is modelled by the nearest reading and counted in
 //! [`Core::unmodelled`], so a run says which guesses it leaned on:
@@ -113,7 +116,8 @@ pub struct Core {
     /// Data memory, by absolute index.
     pub data: Vec<u32>,
     pub ram: Vec<u32>,
-    /// The ring's base: ring address a is data word (base + a) mod 0x200.
+    /// The rings' base: ring address a is data word (base + a) mod 0x200, and a in 0x200–0x23F is
+    /// 0x200 + (base + a) mod 0x40.
     pub base: u16,
     /// The word held by the last load.
     pub x: i32,
@@ -209,12 +213,13 @@ impl Core {
         *self.unmodelled.entry(what).or_insert(0) += 1;
     }
 
-    /// The data word program address `a` reaches.
+    /// The data word program address `a` reaches: 0x000–0x1FF and 0x200–0x23F (session 43) move
+    /// with the base, each wrapping in its own size.
     fn index(&self, a: u16) -> usize {
-        if a < 0x200 {
-            ((self.base as usize) + a as usize) & 0x1FF
-        } else {
-            a as usize
+        match a {
+            0x000..=0x1FF => ((self.base as usize) + a as usize) & 0x1FF,
+            0x200..=0x23F => 0x200 + (((self.base as usize) + a as usize) & 0x3F),
+            _ => a as usize,
         }
     }
 
@@ -1193,6 +1198,24 @@ mod tests {
         assert_eq!(c.data[0x0FD], 0);
         // A word stored at ring address 0 is read at ring address 1 the sample after: a delay.
         assert_eq!(c.index(1), 0x0FE);
+    }
+
+    #[test]
+    fn the_small_ring_moves_with_the_base_and_wraps_in_64_words() {
+        // Session 43: a marker core 1 stored at 0x210 each sample left a trail behind it (0x210's
+        // marker at two words, then 0x212's at two, ...), wrapping from 0x23F to 0x200, and
+        // nothing past 0x23F: what is stored at a is read at a + 1 the sample after.
+        let mut c = run(&[load(0x2F5), product(0x4000), store(0x210, 1)], 0);
+        c.base = 0x100;
+        let at = c.index(0x210);
+        c.run_sample();
+        assert_eq!(c.data[at], 0x3000_0000);
+        assert_eq!(c.index(0x211), at);
+        c.base = 0x101;
+        assert_eq!(
+            (c.index(0x23F), c.index(0x200), c.index(0x240)),
+            (0x200, 0x201, 0x240)
+        );
     }
 
     #[test]

@@ -254,6 +254,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   a register write the probe hasn't measured (0x4073, 0x4079, 0x407B, 0x417B, 0x4600), as core 0 uses them. Run
   2026-12-18: all 8 marks, no error, every word as the model had it. Findings in `wsp.md` (On the chip: probe
   session 42).
+  Session 43 ([checklist](wsp-probe-session-43.md), `session43`), no effect on: core 1 stores markers that name
+  their own address at core 0's input words, its other words and 0x3E0–0x3E7, and both cores' words and the blocks
+  the WSP sends the CPU are read. Run 2026-12-18: all 6 marks, no error. 0x200–0x23F is a ring of 64 words the two
+  cores share, moving with the base; 0x3E0 up reaches nothing the CPU reads. Findings in `wsp.md` (On the chip:
+  probe session 43).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 
