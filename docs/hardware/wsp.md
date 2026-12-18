@@ -92,8 +92,8 @@ It has two cores, with their registers at +0x000 and +0x200.
     settings).
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
-    model"). Since session 35 none of the five meets a counted guess on the model (a 1 s sweep through each),
-    but for Isolator's products with C's low half at a scale above ×1 since session 37 (six a sample).
+    model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
+    several knob settings).
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
@@ -1784,6 +1784,23 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 38 (2026-12-18)
+
+The thirty-eighth run ([checklist](../plans/wsp-probe-session-38.md)): all 11 marks, no error; no effect on; core
+1's program read back at the end as 1.07's Filter+Drive. Nine products with C's low half (first halfword bits 1–0 =
+1 or 3, bit 15), C and B latched and X loaded from words written eight times so both banks held them.
+
+- **They scale before the shift, as session 37's products do.** X 3 × a low half of 0x8000 gave 1 at ×1, 3 at ×2,
+  6 at ×4 and 24 (0x18) at ×16; −3 at ×4 gave −6. Isolator's two forms at ×4 gave 6 too: 0x0071 (X × C's low
+  half, the result to the second register) and 0x1073 (B × C's low half, to the third), as did 0x0003.
+- **C's lowest 8 bits take no part.** 0x12345679 × a low half of 0x0001 × 4 gave 0, not 0x48D1. X keeps all its
+  bits (session 37), so the low half counts from bit 8: either the latch C drops its low byte, or this product
+  does. Every earlier session's C had a low byte of 0.
+- **The registers read 0**, as the model has it: a register write takes such a result shifted right by 15 more.
+
+The model now leaves C's low byte out of this product, and no longer counts the scale there as a guess. All five
+effects come out bit for bit as before (their C words have a low byte of 0), and none meets a counted guess.
+
 ### On the chip: probe session 37 (2026-12-18)
 
 The thirty-seventh run ([checklist](../plans/wsp-probe-session-37.md)): all 12 marks, no error; no effect on; core
@@ -1801,7 +1818,7 @@ stored, and written to the second register.
 The model shifted first and scaled after, which lost up to scale − 1 at the bottom. It now scales first. Filter+Drive's
 output moves by up to about one millionth of full scale on a sweep; the other four by at most 16 in the 32-bit
 word. A product with C's low half (a shift of 16) at a scale above ×1, which session 37 didn't try, is scaled first
-too and counted as a guess; Isolator has six a sample.
+too and counted as a guess; Isolator has six a sample. (Session 38: they scale first too.)
 
 ### On the chip: probe session 36 (2026-12-18)
 

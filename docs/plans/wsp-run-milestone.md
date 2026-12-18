@@ -385,6 +385,14 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     millionth of full scale on a sweep, the other four by at most 16 in the 32-bit word. Isolator's products with
     C's low half at a scale above ×1 are scaled first too, counted as a guess (six a sample): the one guess any of
     the five effects meets.
+15. **Products with C's low half at a scale.** *2026-12-18.* Isolator's six steps with C's low half at ×4 are the
+    one guess left in the five effects. Probe session 38 ([checklist](wsp-probe-session-38.md)) takes such products
+    at ×1, ×2, ×4 and ×16, in Isolator's forms (0x0071 and 0x1073) and plain, and stores each result: scaled before
+    or after the shift.
+    Run 2026-12-18, all 11 marks, no error: every product scaled first, as the model had it, in Isolator's forms
+    too. One surprise: 0x12345679 × a low half of 0x0001 × 4 gave 0, so C's lowest 8 bits take no part; the model
+    now leaves them out. All five effects are bit for bit as before, and **none meets a counted guess** on a
+    sweep at several knob settings. Open: how the effects sound against the unit, and core 0.
 
 ## Exit criteria
 

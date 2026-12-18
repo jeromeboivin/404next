@@ -233,6 +233,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   (the scale before or after the shift, rounding or not), with products that fall between two integers. Run
   2026-12-18: all 12 marks, no error; the scale applies before the shift, which rounds down. Findings in `wsp.md`
   (On the chip: probe session 37).
+  Session 38 ([checklist](wsp-probe-session-38.md), `session38`), no effect on: products with C's low half at
+  scales ×1 to ×16, in the forms Isolator uses, to see whether they also scale before the shift. Run 2026-12-18:
+  all 11 marks, no error; they scale first, and C's lowest 8 bits take no part. Findings in `wsp.md` (On the chip:
+  probe session 38).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

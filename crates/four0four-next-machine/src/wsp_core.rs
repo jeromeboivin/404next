@@ -9,8 +9,8 @@
 //!   (session 37), and saturated; with second-halfword bit 15 set it
 //!   becomes the result. R, B and C are latches that kinds 6, 5 and 7 set (sessions 24–26); V is
 //!   C's top half, signed. Bits 1–0 = 1 swap the coefficient for V (with bit 15, for C's low half
-//!   as an unsigned fraction); 2 and 3 take B for the X input and the third register for the
-//!   second register's, times V with its sign bit set (2; V − 1.0 for V ≥ 0), the coefficient (2
+//!   as an unsigned fraction, its lowest 8 bits left out: session 38); 2 and 3 take B for the X
+//!   input and the third register for the second register's, times V with its sign bit set (2; V − 1.0 for V ≥ 0), the coefficient (2
 //!   with bit 15) or V (3; with bit 15, C's low half as for 1); all three write the result even
 //!   without bit 15 (sessions 23–28). A register write takes the result of a product with C's low
 //!   half >> 15, as the low part of a 32-bit coefficient, where a store takes it whole (session
@@ -46,8 +46,6 @@
 //! - format 10's condition sees the last write two steps back, as format 11's does;
 //! - a condition tests the last register write when it went to the third register: session 35
 //!   saw it once (format 10, code 9);
-//! - a product with C's low half (shift 16) and a scale other than ×1 scales before the shift, as
-//!   session 37 measured with Q15 coefficients;
 //! - the latches take the word at once;
 //! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
 //! - a read request (a kind-0 step at 0x20A–0x21F) at a port other than 0x20A, 0x20D, 0x210 and
@@ -185,6 +183,12 @@ impl Core {
     /// The fields met that the probe hasn't measured, with how many times each was met.
     pub fn unmodelled(&self) -> &BTreeMap<&'static str, u64> {
         &self.unmodelled
+    }
+
+    /// C's low half as a product takes it, an unsigned fraction of 0x10000: without C's lowest 8 bits
+    /// (session 38: 0x12345679 × a low half of 0x0001 × 4 gave 0).
+    fn c_low(&self) -> i64 {
+        (self.c & 0xFF00) as i64
     }
 
     /// Starts the count of [`Core::unmodelled`] again.
@@ -473,7 +477,7 @@ impl Core {
                     if hw0 >> 2 & 3 != 0 {
                         self.guess("bits 1-0 = 1 with bit 15 and an input other than X");
                     }
-                    (self.input(hw0) as i64, (self.c & 0xFFFF) as i64, 16)
+                    (self.input(hw0) as i64, self.c_low(), 16)
                 }
                 // Session 27: bits 1–0 = 2 and 3 take B for the X input and the third register
                 // for the second register's. 2: × the coefficient with bit 15, else × V with its
@@ -499,17 +503,15 @@ impl Core {
                             ((self.v() as u16 | 0x8000) as i16 as i64, 15)
                         }
                         // Session 28: 3 with bit 15 takes C's low half, as 1 does.
-                        (_, true) => ((self.c & 0xFFFF) as i64, 16),
+                        (_, true) => (self.c_low(), 16),
                         (_, false) => (self.v(), 15),
                     };
                     (input, coef, shift)
                 }
             };
-            // Session 37: the scale applies before the shift, which rounds down.
+            // Sessions 37, 38: the scale applies before the shift, which rounds down, with a Q15
+            // coefficient and with C's low half alike.
             let scale = SCALE[(hw1 >> 13 & 3) as usize];
-            if shift == 16 && scale != 1 {
-                self.guess("a product with C's low half and a scale: the scale before the shift");
-            }
             let p = (input * coef * scale) >> shift;
             let product = p.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
             if hw1 & 0x8000 != 0 || hw0 & 3 != 0 {
@@ -793,6 +795,41 @@ mod tests {
             assert_eq!(
                 c.data[0x260], want,
                 "{x:#x} × {coef:#x}, scale field {scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_product_with_c_low_half_scales_first_without_c_lowest_byte() {
+        // Session 38: X × C's low half (bits 1–0 = 1, bit 15) × the scale, shifted right by 16
+        // after the scale; C's lowest 8 bits take no part.
+        for (x, c_word, scale, want) in [
+            (3u32, 0x0000_8000u32, 0u16, 1u32),
+            (3, 0x8000, 1, 3),
+            (3, 0x8000, 2, 6),
+            (3, 0x8000, 3, 24),
+            (0xFFFF_FFFD, 0x8000, 2, 0xFFFF_FFFA),
+            (0x1234_5679, 0x0001, 2, 0),
+        ] {
+            let mut c = run(
+                &[
+                    op(7, false, 0x2FA, 0, 0, 0),
+                    load(0x2F9),
+                    PLAIN,
+                    PLAIN,
+                    op(0, true, 0x2F0, 0, 0x0001, scale),
+                    PLAIN,
+                    store(0x260, 1),
+                ],
+                0,
+            );
+            c.data[0x2F9] = x;
+            c.data[0x2FA] = c_word;
+            c.run_sample();
+            c.run_sample();
+            assert_eq!(
+                c.data[0x260], want,
+                "{x:#x} × C {c_word:#x}, scale field {scale}"
             );
         }
     }
