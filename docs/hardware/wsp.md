@@ -1785,6 +1785,26 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 42 (2026-12-18)
+
+The forty-second run ([checklist](../plans/wsp-probe-session-42.md)), the third for core 0: all 8 marks, no error;
+no effect on. Core 0's five format 01 forms with a register write that the probe hadn't measured (0x4073, 0x4079,
+0x407B, 0x417B, 0x4600), each in our own program on core 1 as core 0 uses it: a product with V (C's top half, no
+bit 15) and a write to the second register, beside two loads, one of them from the 16-bit area. Every word read was
+the model's.
+
+- **The product takes C as it stood before the step's own load into C.** B, the second register and the third ×
+  V gave 0x0091A2B3, 0x08000000 and 0x04000000 at ×2 with V = 0.25 (C before the step), though the step loaded C =
+  0x40000000 (V = 0.5) from the area; X × V after the step read 0.5's.
+- **The register write takes the result as it stood before the step's own product.** The second register read
+  0x18000000, the result before, in 0x4073, 0x4079 and 0x407B; 0x417B's result + X read 0x48000000, the result
+  and X before (0x18000000 + 0x30000000).
+- **0x4600 leaves the second register as it was** (0x10000000), as in format 00; its two loads landed (C 0x60000000,
+  X 0x08000000 from the area).
+- **A store beside them takes the result before the step** (0x18000000 at 0x266, with 0x4073).
+- So these forms are as in format 00, with the registers as they stood before the step (session 33's rule). Core 0
+  meets one guess left on the model: its two stores, of the second and the third register, to 0x3E0 and 0x3E1.
+
 ### On the chip: probe session 41 (2026-12-18)
 
 The forty-first run ([checklist](../plans/wsp-probe-session-41.md)), the second for core 0: all 8 marks, no error;

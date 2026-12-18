@@ -33,7 +33,8 @@
 //!   0x200 up, the second takes the first's word; a ring operand beside one takes its own (30),
 //!   and two ring operands each take their own (32), as does a second in the 16-bit area (40).
 //!   0x4000 makes no product nor write; 0x4001 the product X × V. Bits 13–4 write a register as
-//!   in format 00, with X and the rest as they stood before the step's operands (session 33).
+//!   in format 00, with X and the rest as they stood before the step's operands (session 33),
+//!   and a product with V takes C as it stood before them too (session 42).
 //!
 //! Memory: 0x000–0x1FF is a ring addressed from a base that goes down by one each sample;
 //! 0x200–0x37F absolute (the CPU's two banks are one memory here: a program's store fills both,
@@ -59,7 +60,8 @@
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
 //!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460, session 41 format 10
 //!   0x8200, 0x8400 and 0x9060);
-//! - format 01's register write in forms other than the six session 33 measured (those 1.07 uses);
+//! - format 01's register write in forms other than those sessions 33 and 42 measured (those 1.07's
+//!   effects and core 0 use);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
 //!   shares its word as at 0x200 up; the two moving constants do nothing but count.
@@ -68,9 +70,13 @@
 
 use std::collections::BTreeMap;
 
-/// Format 01 first halfwords (bits 13–0) whose register write session 33 measured: as format 00's,
-/// with the registers (X included) as they stood before the step's own memory operands.
-const MEASURED_01: [u16; 6] = [0x1170, 0x0270, 0x01F0, 0x04F0, 0x2470, 0x0070];
+/// Format 01 first halfwords (bits 13–0) whose register write the probe measured: as format 00's,
+/// with the registers (X included) as they stood before the step's own memory operands. Session
+/// 33: those 1.07's effects use; session 42: core 0's, a product with V beside them.
+const MEASURED_01: [u16; 11] = [
+    0x1170, 0x0270, 0x01F0, 0x04F0, 0x2470, 0x0070, // session 33
+    0x0073, 0x0079, 0x007B, 0x017B, 0x0600, // session 42
+];
 
 use crate::wsp::Memories;
 
@@ -296,7 +302,7 @@ impl Core {
         if !writes {
             return None;
         }
-        // Session 33 measured 1.07's format 01 forms with a register write, and format 11 with
+        // Sessions 33 and 42 measured the format 01 forms with a register write, 33 format 11 with
         // the addend 4 (the second register), session 35 its format 10 0x9100 and 0xA460, session
         // 41 core 0's format 10 0x8200, 0x8400 and 0x9060: as in format 00.
         let measured = match format {
@@ -1025,6 +1031,149 @@ mod tests {
                 "{test:04x?}, the second {second:#x}"
             );
             assert_eq!(c.data[0x264..0x266], [after; 2], "{test:04x?}");
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
+    }
+
+    #[test]
+    fn core_0_format_01_forms_take_the_registers_before_the_step() {
+        // Session 42: X 0x30000000, the result X × 0.5, the third register 0x08000000, the second
+        // 0x10000000, C 0x20000000 (V 0.25), R, B 0x01234567; the format 01 step; then the result,
+        // the second and the third register stored, X × V and X.
+        let k = |kind: u16, a: u16| op(kind, false, a, 0, 0, 0);
+        for (hw0, scale, (k1, a1), (k2, a2), want) in [
+            (
+                0x4073u16,
+                1u16,
+                (4u16, 0x2F6u16),
+                (7u16, 0x380u16),
+                [
+                    0x0091_A2B3u32,
+                    0x1800_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x4079,
+                1,
+                (4, 0x2F6),
+                (7, 0x380),
+                [
+                    0x0800_0000,
+                    0x1800_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x407B,
+                1,
+                (4, 0x2F6),
+                (7, 0x380),
+                [
+                    0x0400_0000,
+                    0x1800_0000,
+                    0x0800_0000,
+                    0x0400_0000,
+                    0x0200_0000,
+                ],
+            ),
+            (
+                0x417B,
+                0,
+                (5, 0x2F7),
+                (7, 0x380),
+                [
+                    0x0200_0000,
+                    0x4800_0000,
+                    0x0800_0000,
+                    0x3000_0000,
+                    0x1800_0000,
+                ],
+            ),
+            (
+                0x4600,
+                0,
+                (7, 0x2F4),
+                (4, 0x381),
+                [
+                    0x1800_0000,
+                    0x1000_0000,
+                    0x0800_0000,
+                    0x0800_0000,
+                    0x0600_0000,
+                ],
+            ),
+            (
+                0x4073,
+                1,
+                (1, 0x266),
+                (7, 0x380),
+                [
+                    0x0091_A2B3,
+                    0x1800_0000,
+                    0x0800_0000,
+                    0x3000_0000,
+                    0x1800_0000,
+                ],
+            ),
+        ] {
+            let program = [
+                k(4, 0x2F5),
+                product(0x4000),
+                op(0, false, 0x2F0, 0x0800, 0x1060, 0),
+                op(0, false, 0x2F0, 0x1000, 0x0060, 0),
+                k(7, 0x2F3),
+                k(6, 0x2F1),
+                k(5, 0x2F2),
+                PLAIN,
+                PLAIN,
+                [hw0, scale << 13 | k1 << 10 | a1, k2 << 10 | a2],
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x260, 1),
+                store(0x261, 2),
+                store(0x262, 3),
+                op(0, false, 0x2F0, 0, 0x0001, 0),
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x264, 1),
+                op(0, true, 0x2F0, 0x4000, 0, 1),
+                PLAIN,
+                PLAIN,
+                PLAIN,
+                store(0x263, 1),
+            ];
+            let mut c = run(&program, 0);
+            for (a, v) in [
+                (0x2F1, 0x4000_0000u32),
+                (0x2F2, 0x0123_4567),
+                (0x2F3, 0x2000_0000),
+                (0x2F4, 0x6000_0000),
+                (0x2F5, 0x3000_0000),
+                (0x2F6, 0x0400_0000),
+                (0x2F7, 0x00AB_CDEF),
+                (0x266, 0x5A5A_5A5A),
+                (0x380, 0x4000_4000),
+                (0x381, 0x0800_0800),
+            ] {
+                c.data[a] = v;
+            }
+            c.run_sample();
+            c.run_sample();
+            assert_eq!(
+                c.data[0x260..0x265],
+                want,
+                "{hw0:#06x}, first operand kind {k1}"
+            );
+            if k1 == 1 {
+                assert_eq!(c.data[0x266], 0x1800_0000);
+            }
             assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
         }
     }

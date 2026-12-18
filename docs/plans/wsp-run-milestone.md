@@ -423,6 +423,14 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     format 10's address bits 9–4 don't jump. The guess also counted three format 01 steps that the format 01 guess
     counts already; it now counts formats 10 and 11 only. Core 0 meets two guesses left, in 12 steps: format 01
     with a register write (10) and stores to 0x3C0–0x3FF (2).
+19. **Core 0's format 01 forms.** *2026-12-18.* Five format 01 forms with a register write in 10 of core 0's steps:
+    0x4073, 0x4079, 0x407B and 0x417B (B, the second or the third register × V, no bit 15, the second register =
+    the result, or the result + X) and 0x4600 (the second = itself), each beside a load into C or X from the 16-bit
+    area. Probe session 42 ([checklist](wsp-probe-session-42.md)) runs each on core 1 as core 0 does, and reads
+    what the step took and left.
+    Run 2026-12-18, all 8 marks, no error: every word as the model had it (the product with C, and the write with
+    the result, as they stood before the step). Core 0 now meets one guess on the model, in 2 steps: its stores of
+    the second and the third register to 0x3E0 and 0x3E1, an area that reads 0, likely its output.
 
 ## Exit criteria
 

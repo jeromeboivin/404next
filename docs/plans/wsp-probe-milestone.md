@@ -250,6 +250,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   probe hasn't measured (0x8200, 0x8400, 0x9060), each with its condition holding and not. Run 2026-12-18: all 8
   marks, no error, every word as the model had it; format 10's address bits 9–4 don't jump. Findings in `wsp.md`
   (On the chip: probe session 41).
+  Session 42 ([checklist](wsp-probe-session-42.md), `session42`), no effect on: core 0's five format 01 forms with
+  a register write the probe hasn't measured (0x4073, 0x4079, 0x407B, 0x417B, 0x4600), as core 0 uses them. Run
+  2026-12-18: all 8 marks, no error, every word as the model had it. Findings in `wsp.md` (On the chip: probe
+  session 42).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 
