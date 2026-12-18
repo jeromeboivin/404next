@@ -189,6 +189,19 @@ impl Effects {
         self.send(Job::Word { index, v });
     }
 
+    /// A copy of the core as it stands after the blocks and writes sent so far.
+    pub fn core(&self) -> Core {
+        if self.in_flight && self.ready.borrow().is_none() {
+            let f = self.receive_block();
+            *self.ready.borrow_mut() = Some(f);
+        }
+        self.send(Job::Snapshot);
+        match self.receive() {
+            Done::Snapshot(e) => e.core,
+            Done::Block(_) => unreachable!("no block is in flight now"),
+        }
+    }
+
     /// Sends a block of the effect's send and returns the effect's output for the block before,
     /// if one was sent.
     pub fn exchange(&mut self, send: Box<Frames>) -> Option<Box<Frames>> {

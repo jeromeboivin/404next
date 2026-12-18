@@ -184,6 +184,11 @@ impl Core {
         &self.unmodelled
     }
 
+    /// Starts the count of [`Core::unmodelled`] again.
+    pub fn forget_guesses(&mut self) {
+        self.unmodelled.clear();
+    }
+
     fn guess(&mut self, what: &'static str) {
         *self.unmodelled.entry(what).or_insert(0) += 1;
     }

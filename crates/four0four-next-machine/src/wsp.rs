@@ -281,6 +281,11 @@ impl Wsp {
         self.effects.is_some()
     }
 
+    /// With effects on, a copy of the core model running core 1's effect program.
+    pub fn effect_core(&self) -> Option<crate::wsp_core::Core> {
+        self.effects.as_ref().map(Effects::core)
+    }
+
     /// A read of `size` bytes at CS4 offset `o`, which [`handles`] accepts.
     pub fn read(&mut self, o: u32, size: u8) -> u32 {
         if let Some((core, r)) = port(o) {

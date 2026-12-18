@@ -168,11 +168,14 @@ fn signal(spec: &str, n: usize) -> Result<Vec<f64>> {
     })
 }
 
-/// The core as the firmware leaves it, with the effect switched on and the knobs set.
+/// The core with the effect switched on and the knobs set, as the emulator's effects model left it:
+/// run from power-on through every program 1.07 loaded, so its data memory holds what those
+/// programs stored, as the chip's does (session 36: Voice Trans keeps a word that stays 0 once 0).
 fn core(file: &[u8], a: &Args) -> Result<Core> {
     eprintln!("formatting a card and booting…");
     let card = format_card(file, Card::formatted_on_pc(DEFAULT_SIZE)?)?;
     let mut m = power_on(file, Some(card), &[])?;
+    m.bus.wsp.set_effects(true);
     wait(&mut m, ms(3200))?;
     if !display(&mut m).reads("---") {
         return Err(format!("not at the Play page: {}", display(&mut m)).into());
@@ -192,7 +195,9 @@ fn core(file: &[u8], a: &Args) -> Result<Core> {
         m.bus.knob(k, p);
         wait(&mut m, ms(300))?;
     }
-    Ok(Core::from_memories(&m.bus.wsp.cores[1]))
+    let mut c = m.bus.wsp.effect_core().ok_or("effects are on")?;
+    c.forget_guesses();
+    Ok(c)
 }
 
 /// Points the delay memory's read taps `n` samples behind the writes, as 1.07 does when TIME
@@ -272,8 +277,8 @@ pub fn wsp_run(path: &str, opts: &[&str]) -> Result<()> {
     if let Some(n) = a.delay_distance {
         set_delay_distance(&mut start, n)?;
     }
-    // The emulator doesn't run the program, so its state is where the firmware left it; and the
-    // program fades its output in once the effect is on (a few thousand samples). Silence first.
+    // The program fades its output in once the effect is on (a few thousand samples), and the knob
+    // settings take a while to settle. Silence first.
     eprintln!("warming up: {} samples of silence…", a.warmup);
     for _ in 0..a.warmup {
         for &i in &a.inputs {

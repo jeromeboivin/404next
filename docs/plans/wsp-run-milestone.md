@@ -360,6 +360,21 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     register write, to either register; with that in the model, all five effects are bit for bit as before, and
     none meets a counted guess on a 1 s sweep. Open: Voice Trans's step 262 (both readings ruled out), session 32's
     blocked requests, and whether the effects sound as the unit does.
+13. **Voice Trans's step 262.** *2026-12-18.* What step 262 stores at ring 0x04B comes back the next sample as
+    0x04C, which steps 243, 247 and 253 read: the word feeds itself. On the model it stays 0 once 0, goes to
+    0x00300000 from any positive value and keeps a negative one; the emulator starts core 1's data memory at 0, so
+    it stays at 0, where the chip had 0x00300000 (session 34). The two states sound different: on a 220 Hz sine,
+    Voice Trans's output is about 1.5 times louder in the emulator's state. So no rule of the model needs to
+    differ; what the data memory holds when the effect starts does. Probe session 36
+    ([checklist](wsp-probe-session-36.md)) forces the word on the chip, to 0, a negative value and a positive one,
+    and watches it after each; then the emulator's starting memory gets fixed from what it shows.
+    Run 2026-12-18, all 10 marks, no error: 0 stayed 0 and a positive value went back to 0x00300000, as on the
+    model, so its rules for the loop are the chip's (the negative value, written in one bank of 0x2F0 only, wasn't
+    really tried). The emulator needed no fix: its effects model runs from power-on, through Filter+Drive and
+    1.07's rewrite of the program, and lands at 0x00300000 within 50 ms of the press
+    (`tests/wsp_effects.rs`). Only `wsp-run` started from the emulator's memories, with the ring at 0; it now
+    takes the core from that running model. Also seen: the chip copies a saturated 0x7FFFFFFF exactly at
+    × 0.5 × 2, where the model takes one off (it shifts before the scale); open.
 
 ## Exit criteria
 

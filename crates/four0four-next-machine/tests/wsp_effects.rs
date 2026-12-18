@@ -181,3 +181,19 @@ fn voice_trans_changes_the_tone_with_formant() {
         "FORMANT fully left vs 12 o'clock: difference {d}, level {l}"
     );
 }
+
+#[test]
+fn voice_trans_starts_from_what_the_program_before_it_left() {
+    // Session 36: what Voice Trans stores at ring word 0x04B it reads back the next sample as 0x04C;
+    // once 0 it stays 0, from a positive value it holds 0x00300000. The chip held 0x00300000
+    // (sessions 34, 36). The core model runs from power-on, so the data memory Voice Trans starts
+    // with is what Filter+Drive (off) and 1.07's rewrite of the program left, and it lands there too.
+    let Some(stock) = stock() else { return };
+    let mut m = with_tone(&stock);
+    tap(&mut m, b("FX 2")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    let c = m.bus.wsp.effect_core().unwrap();
+    // The last pass's ring address a is data word base + 1 + a: the base has moved on since.
+    let ring = |a: u16| c.data[((c.base + 1 + a) & 0x1FF) as usize];
+    assert_eq!((ring(0x4B), ring(0x4C)), (0x0030_0000, 0x0030_0000));
+}

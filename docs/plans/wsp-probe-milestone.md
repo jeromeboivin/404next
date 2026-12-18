@@ -224,6 +224,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   0x9100, low-half products, Voice Trans's step 262). Run 2026-12-17: all 27 marks, no error; 26 as the model
   predicted. Format 10 with code 9 didn't write after a write to the third register: conditions test the last
   register write. Findings in `wsp.md` (On the chip: probe session 35).
+  Session 36 ([checklist](wsp-probe-session-36.md), `session36`), with VOICE TRANS on: the loop through Voice
+  Trans's step 262 (stored at ring 0x04B, read back the next sample as 0x04C), forced on the chip to 0, a negative
+  and a positive value, each watched for 1 s after. Run 2026-12-18: all 10 marks, no error; 0 stayed 0 and a
+  positive value went back to 0x00300000, as on the model. The negative value wasn't really tried (written in one
+  bank only). Findings in `wsp.md` (On the chip: probe session 36).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

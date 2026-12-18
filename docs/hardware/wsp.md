@@ -1783,6 +1783,34 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 36 (2026-12-18)
+
+The thirty-sixth run ([checklist](../plans/wsp-probe-session-36.md)): all 10 marks, no error; VOICE TRANS on, FORMANT
+fully left, EFFECT LEVEL fully right, DIRECT LEVEL fully left; core 1 read back at the end as at boot. 1.07's Voice
+Trans ran with our steps after it copying eight ring words out each sample, as in session 34, and a store that
+could set ring 0x04B after step 262's own.
+
+- **Step 262's word is a loop.** What it stores at ring 0x04B comes back the next sample as 0x04C, which steps 243,
+  247 and 253 read and nothing stores. On the model the jumps at 249 and 255 pick a path by its sign: once 0 it
+  stays 0, from a positive value it gives 0x00300000, and a negative value passes through.
+- **On the chip it read 0x00300000 at every read** (mark 3), as in session 34; **set to 0, it stayed 0** for the
+  whole second after (mark 5); **set positive, it went back to 0x00300000** (mark 9). Both as the model has them.
+- **The negative case wasn't tried.** The forced value was written once at 0x2F0, in the two banks that swap
+  (0x200–0x37F, session 2), so the other bank kept the value before it: the force alternated between 0xF0000000 and
+  0 (mark 6), then 0x01000000 and an older value (mark 8), and the word ended at 0 after mark 6. Earlier sessions
+  wrote such words twelve times with pauses so that both banks hold them.
+- **So no rule of the model differs here; its start did.** The offline runner `wsp-run` started the model from the
+  emulator's memories, where nothing the program stores is kept: the ring was all 0, and the loop stayed 0. In the
+  emulator the model runs from power-on, through Filter+Drive (core 1's program with no effect on) and 1.07's
+  rewrite of the program, and the loop is at 0x00300000 within 50 ms of pressing VOICE TRANS. `wsp-run` now takes
+  that core. The two states sound different: on a 220 Hz sine, Voice Trans's output was about 1.5 times louder
+  with the loop at 0.
+- **A copy of a saturated word is exact on the chip.** The counter's copy (X × 0.5 × 2) read 0x7FFFFFFF, as in
+  session 34; the model gives 0x7FFFFFFE, because it shifts a product by 15 before the scale. Either the chip applies
+  the scale first, or it rounds; this word can't tell, and the model is unchanged.
+- **Mark 1's read of the ring** (0x000–0x1FF while Voice Trans runs) can't be laid beside the model's word for word:
+  the ring moves one word a sample while the CPU reads its 512 words.
+
 ### On the chip: probe session 35 (2026-12-17)
 
 The thirty-fifth run ([checklist](../plans/wsp-probe-session-35.md)): all 27 marks, no error; DJFX LOOPER on, the
@@ -1879,9 +1907,9 @@ spectrum at every FORMANT setting, so the formant doesn't move. What the model s
   (a 140 Hz pulse through 700 and 1200 Hz resonances) the effect sound's spectrum spreads, its centroid about
   1400 Hz at 12 o'clock, 1600 Hz fully left and 2100 Hz fully right. The program reads with two heads a few words
   apart, the grain 64 samples long, so its formant change is not a clean shift of the envelope; whether the model
-  sounds as the unit does isn't checked. One word still differs: what step 262 stores was 0x00300000 on the chip, 0
-  on the model (the second register after a format 11 jump at 255 and its next step, 256). Session 35 ruled out
-  the two readings that would give 0x00300000 (256 writing its own product; the jump not taken); still open.
+  sounds as the unit does isn't checked. What step 262 stores was 0x00300000 on the chip and 0 in `wsp-run`:
+  session 36 found it is a word the program feeds back to itself, which `wsp-run` started at 0. The model
+  running in the emulator lands on the chip's value, and `wsp-run` now starts from that model.
 
 ### On the chip: probe session 32 (2026-12-17)
 

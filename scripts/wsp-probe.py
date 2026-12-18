@@ -4242,6 +4242,95 @@ def session35():
     return '\n'.join(lines) + '\n'
 
 
+def session36():
+    """The thirty-sixth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 13). Run with VOICE
+    TRANS on (FORMANT fully left, EFFECT LEVEL fully right, DIRECT LEVEL fully left), as session 34. What Voice
+    Trans's step 262 stores at ring 0x04B comes back the next sample as ring 0x04C, which steps 243, 247 and 253
+    read: a loop. On the model, that word stays 0 once it is 0, goes to 0x00300000 from any positive value and keeps
+    a negative one; the emulator starts it at 0, the chip had 0x00300000 (session 34). As in session 34, 1.07's last
+    step (1073, the end) moves, here to 1109; our steps at 1073-1104 copy eight ring words to 0x2E0-0x2E7 at the end of
+    each pass, and 1105-1108 can store the word at 0x2F0 to ring 0x04B after step 262 has, for a moment: 0, then a
+    negative value, then a positive one, each watched for 1 s after. Our own steps and words; 1.07's program comes
+    back with RESTORE (its data words are left as the last part leaves them)."""
+    lines = ['# WSP probe, session 36 (docs/plans/wsp-probe-session-36.md). Made by scripts/wsp-probe.py session36.',
+             '# Outputs unplugged; VOICE TRANS on. Steps 1073-1109 of core 1 are written, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(n, s):
+        add(f'STEP 1 {n} {s[0]:#06x} {s[1]:#06x} {s[2]:#06x}')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+    end = (0xC000, 3 << 10 | 0x3F1, 0x0000)                # as the boot programs end
+
+    new_mark('Voice Trans as 1.07 runs it: working RAM, the ports, 0x2E0-0x2E7, steps 1060-1110, the ring')
+    add('WAIT 100')
+    add('READMEM 1 0x3000 0x40')
+    add('READMEM 1 0x300 0x20')
+    add('READMEM 1 0x2e0 8')
+    add('READSTEP 1 1060 50')
+    add('READMEM 1 0 0x200')
+
+    watched = [(0x04B, 'what step 262 stores'), (0x04C, 'what steps 243, 247 and 253 read (last sample\'s 0x04B)'),
+               (0x04A, 'what step 246 stores'), (0x04D, 'what step 230 stores'),
+               (0x04F, 'the counter, this sample'), (0x052, 'the length, this sample'),
+               (0x056, 'phase 1, this sample'), (0x058, 'phase 2, this sample')]
+    new_mark('our copy steps written at 1073-1104, fillers at 1105-1108, the end moved to 1109 (last to first)')
+    program = []
+    for i, (a, _) in enumerate(watched):
+        program += [k(4, a), plain, copy, store(0x2E0 + i)]
+    program += [plain] * 4 + [end]
+    assert len(program) == 37
+    add('# 0x2E0-: ' + '; '.join(f'ring {a:#05x}, {what}' for a, what in watched))
+    add('MEM 1 0x2f0 0')
+    for n in reversed(range(len(program))):
+        put(1073 + n, program[n])
+    add('WAIT 20')
+    add('READSTEP 1 1060 50')
+
+    def watch(comment):
+        new_mark(comment)
+        for _ in range(20):
+            add('WAIT 50')
+            add('READMEM 1 0x2e0 8')
+
+    watch('watching 1 s, nothing forced')
+
+    # Load 0x2F0, X into the result, store it at ring 0x04B: after step 262's own store, so the next sample's
+    # 0x04C is that word. Written last to first, left for 20 ms, then the store taken out again.
+    force = [k(4, 0x2F0), plain, copy, store(0x04B)]
+    for value, what in [(0x00000000, '0'), (0xF0000000, 'a negative value'), (0x01000000, 'a positive value')]:
+        new_mark(f'ring 0x04B forced to {what} ({value:#010x}) for 20 ms, then the store taken out')
+        add(f'MEM 1 0x2f0 {value:#010x}')
+        for n in reversed(range(4)):
+            put(1105 + n, force[n])
+        add('WAIT 20')
+        add('READMEM 1 0x2e0 8')
+        put(1108, plain)
+        add('WAIT 5')
+        add('READSTEP 1 1100 10')
+        watch(f'watching 1 s after {what}')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4355,6 +4444,9 @@ def main():
     g35 = sub.add_parser('session35', help="the thirty-fifth session's experiments, as text")
     g35.add_argument('-o', help='file to write (default: standard output)')
     g35.add_argument('--asm', help='also write them as an experiment file here')
+    g36 = sub.add_parser('session36', help="the thirty-sixth session's experiments, as text")
+    g36.add_argument('-o', help='file to write (default: standard output)')
+    g36.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4373,7 +4465,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:
