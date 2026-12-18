@@ -93,8 +93,8 @@ It has two cores, with their registers at +0x000 and +0x200.
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
     model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
-    several knob settings). Of the 24 MFX, 20 meet none either since session 46, and 4 still do (see "1.07's 29
-    effects on the core model").
+    several knob settings). Since session 47 none of the 24 MFX does either (see "1.07's 29 effects on the core
+    model").
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled. Its 16-bit area
     (its levels) is set through the area's register pair as on the chip (session 40). The effect's input goes in at
     the words core 1 loads and its output is taken one word above where it is stored, where core 0 loads it from
@@ -1794,6 +1794,29 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 47 (2026-12-18)
+
+The forty-seventh run ([checklist](../plans/wsp-probe-session-47.md)): all 17 marks, no error; DJFX LOOPER on, the
+knobs untouched. The last guesses of MFX 11, 16, 20 and 21, in our own program on core 1. The Looper's table read
+as the emulator leaves it.
+
+- **Every port MFX 20 and 21 use reads as 0x20A does** (marks 2–11): with the Looper's table and the address
+  0x20002800, 0x20C, 0x20F, 0x212, 0x215, 0x216, 0x218, 0x219, 0x21B, 0x21C and 0x21F each gave the count from 7
+  samples before, the next word 8, and the fraction 0x40000000 (a few reads 6 or 16–18 samples, as in session 35:
+  the probe reads while the chip runs). So the ports needn't be 3 apart from 0x20A: any of these takes the request.
+- **A request reads only in the sample it is made.** Before the session, the Looper's own program made requests at
+  0x20D, 0x210 and 0x213 each sample. After it was cleared, they no longer wrote over 0x20C's, 0x20F's and 0x212's
+  second and third words, as the model had expected (it kept a request's address until another replaced it).
+- **Format 11 0xC200 writes B to the second register whether it jumps or not** (marks 12, 13), as format 00 would:
+  with the second register positive, code 8 jumped (the two stores in the steps it skips left 0x5A5A5A5A); with it
+  negative, no jump. Either way the second register read 0x04000000.
+- **The third register × 0.125 is signed** (marks 14–16): 0x80000000, 0xC0000000 and 0xF8000000 gave 0xF0000000,
+  0xF8000000 and 0xFF000000, with the coefficient 0 or 0x2000 and with 0x006A.
+
+On the model: a read request now lasts one sample; the ten ports, 0xC200 and the negative third register are no
+longer guesses. Every one of 1.07's 29 effects runs on the model without a counted guess from its choice on (see
+"1.07's 29 effects on the core model").
+
 ### On the chip: probe session 46 (2026-12-18)
 
 The forty-sixth run ([checklist](../plans/wsp-probe-session-46.md)): all 16 marks, no error; no effect on. Three of
@@ -1880,6 +1903,8 @@ register write), are made during start-up before any effect is chosen, in every 
   (format 10/11 bits 10–8 above 1, or bit 12), 16 VINYL SIM (its product of the third register × 0.125, when the
   third register is negative: session 46 measured it positive), and 20 CHROMATIC PS and 21 PITCH (read requests at
   ports not measured).
+- **After session 47: all 29 meet no guess** from their choice on. The start-up guesses above, made before any
+  effect is chosen, are the only ones left in these runs.
 
 ### On the chip: probe session 44 (2026-12-18)
 

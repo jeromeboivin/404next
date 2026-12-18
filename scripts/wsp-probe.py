@@ -5181,6 +5181,128 @@ def session46():
     return '\n'.join(lines) + '\n'
 
 
+SESSION47_PORTS = [0x20C, 0x20F, 0x212, 0x215, 0x216, 0x218, 0x219, 0x21B, 0x21C, 0x21F]
+
+
+def session47():
+    """The forty-seventh session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 25): the last
+    guesses 1.07's MFX make on the core model. Run with DJFX LOOPER on, so core 1's working RAM holds the table 1.07
+    gives it (two write words, no read word); nothing of it is written here. Parts P: read requests at the ten ports
+    MFX 20 and 21 use (0x20C, 0x20F, 0x212, 0x215, 0x218, 0x21B; 0x216, 0x219, 0x21C, 0x21F), each read as session 35
+    read 0x20D, 0x210 and 0x213. Parts J: format 11 0xC200 (MFX 11's: the second register = B, with a jump on code 8),
+    with its condition met and not. Parts N: bits 1-0 = 2 with the second register's input and no bit 15 (0x000A, and
+    0x006A, MFX 16's) with a negative third register. Our own steps and words."""
+    lines = ['# WSP probe, session 47 (docs/plans/wsp-probe-session-47.md). Made by scripts/wsp-probe.py session47.',
+             '# Outputs unplugged; DJFX LOOPER on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    new_mark("core 1's program cleared; the words set (8 times); the Looper's table read")
+    add('READMEM 1 0x3000 0x40')
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x10001000, 0x2F5: 0x60000000}
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 6')
+        add('READMEM 1 0x3014 9')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+
+    def request(comment, address, port):
+        # As in session 35: each sample the third register counts up 0x2000 and is stored at the write port 0x308
+        # and at 0x27F; the second register is set to the address, then the kind-0 step at the port; the port's
+        # word at 0x1xx up and the next two are loaded and copied to 0x260-0x262.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        put([step(hw0=0x1060, coef=0, bit15=False)], 0)    # the third register = 0
+        add('WAIT 10')
+        program = [step(hw0=0x1550, coef=0x0002, bit15=False), plain, store(0x308, 3), store(0x27F, 3),
+                   step(hw0=0x0060, coef=address >> 16, bit15=False),
+                   step(hw0=0x0440, coef=(address & 0xFFFF) >> 8, bit15=False), (0x0000, port, 0x0000)]
+        for i in range(3):
+            program.extend([k(4, 0x100 + port + i), plain, copy, store(0x260 + i)])
+        assert len(program) <= 63
+        add(f'# 0x260-0x262: {0x100 + port:#05x}-{0x102 + port:#05x} loaded; 0x27F: the count (0x2000 a sample,'
+            f' stored at 0x308); the address {address:#010x}')
+        put(program, 1)
+        put([(0, 0, 0)], 0)
+        for wait in (10, 90, 400):
+            add(f'WAIT {wait}')
+            add('READMEM 1 0x260 0x20')
+            add('READMEM 1 0x300 0x24')
+        add('CLEAR 1 0 64')
+
+    for port in SESSION47_PORTS:
+        request(f"the Looper's table: address 0x20002800 (0x308's word + 2, half a word), the step at {port:#05x}",
+                0x20002800, port)
+
+    def setup(third=0x0800, second=0x1000):
+        # X 0x60000000, the result X x 0.5 (0x30000000), the third register and the second the coefficient << 16
+        # (0x1060 and 0x0060), C 0x10001000, R 0x40000000, B 0x04000000.
+        return [k(4, 0x2F5), step(coef=0x4000), step(hw0=0x1060, coef=third, bit15=False),
+                step(hw0=0x0060, coef=second, bit15=False), k(7, 0x2F3), k(6, 0x2F1), k(5, 0x2F2), plain, plain]
+
+    def part(comment, program, reads, marker=False):
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        if marker:
+            for _ in range(2):
+                add('MEM 1 0x264 0x5a5a5a5a')
+                add('MEM 1 0x265 0x5a5a5a5a')
+        assert len(program) <= 64, len(program)
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add(f'READMEM 1 0x260 {reads}')
+
+    # Parts J: 0xC200 with code 8 (not negative) and the distance 4: after one more step it goes on at the fifth,
+    # skipping the two stores of the result at 0x264 and 0x265 (0x5A5A5A5A before). Then the second and the third.
+    for second, comment in ((0x1000, 'the second register + (it jumps)'), (0xA000, 'the second register - (no jump)')):
+        program = setup(second=second) + [(0xC200, 0x0048, 0x0000), plain, store(0x264), store(0x265), plain,
+                                          plain, plain, store(0x260, 2), store(0x261, 3)]
+        part('format 11 0xC200, code 8, distance 4; ' + comment + '; the second, the third, 0x264, 0x265',
+             program, 6, marker=True)
+
+    # Parts N: 0x000A without bit 15, coefficients 0 and 0x2000; then 0x006A with 0x2000, which also writes the
+    # second register; then the second and the third register.
+    for third, name in ((0x8000, '0x80000000'), (0xC000, '0xC0000000'), (0xF800, '0xF8000000')):
+        program = setup(third=third)
+        for n, (hw0, coef) in enumerate(((0x000A, 0), (0x000A, 0x2000), (0x006A, 0x2000))):
+            program += [(hw0, 0x2F0, coef), plain, plain, plain, store(0x260 + n)]
+        program += [store(0x263, 2), store(0x264, 3)]
+        part(f'bits 1-0 = 2, the second-register input, no bit 15; the third {name}', program, 5)
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -5327,6 +5449,9 @@ def main():
     g46 = sub.add_parser('session46', help="the forty-sixth session's experiments, as text")
     g46.add_argument('-o', help='file to write (default: standard output)')
     g46.add_argument('--asm', help='also write them as an experiment file here')
+    g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
+    g47.add_argument('-o', help='file to write (default: standard output)')
+    g47.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -5345,7 +5470,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

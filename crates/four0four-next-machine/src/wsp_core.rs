@@ -52,16 +52,14 @@
 //! - format 11's condition tests the last register write when it went to the third register, as
 //!   format 10's does (sessions 35 and 46);
 //! - the latches take the word at once;
-//! - a read request (a kind-0 step at 0x20A–0x21F) at a port other than 0x20A, 0x20D, 0x210 and
-//!   0x213 (sessions 32, 35); and the requests read whatever comes before them (session 35: with
-//!   one step between, of three kinds; session 32's two steps between, which read nothing, aren't
-//!   modelled);
-//! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
-//!   second-register input and no bit 15 takes a negative third register × 0.125 as a positive
-//!   one (session 46 measured it positive);
+//! - a read request (a kind-0 step at 0x20A–0x21F) at a port none of sessions 32, 35 and 47
+//!   measured (those 1.07's effects use); and the requests read whatever comes before them
+//!   (session 35: with one step between, of three kinds; session 32's two steps between, which
+//!   read nothing, aren't modelled);
+//! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X;
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
 //!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460, session 41 format 10
-//!   0x8200, 0x8400 and 0x9060, session 46 0x90E0);
+//!   0x8200, 0x8400 and 0x9060, session 46 0x90E0; session 47 format 11 0xC200);
 //! - format 01's register write in forms other than those sessions 33, 42 and 45 measured (those
 //!   1.07's effects, core 0 and the MFX use);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
@@ -71,6 +69,12 @@
 //!   kind 2, isn't modelled.)
 
 use std::collections::BTreeMap;
+
+/// The read request ports the probe measured (sessions 32, 35 and 47): each reads as 0x20A does.
+const MEASURED_PORTS: [u16; 14] = [
+    0x20A, 0x20D, 0x210, 0x213, // sessions 32, 35
+    0x20C, 0x20F, 0x212, 0x215, 0x216, 0x218, 0x219, 0x21B, 0x21C, 0x21F, // session 47
+];
 
 /// Format 01 first halfwords (bits 13–0) whose register write the probe measured: as format 00's,
 /// with the registers (X included) as they stood before the step's own memory operands. Session
@@ -317,7 +321,7 @@ impl Core {
         let measured = match format {
             1 => MEASURED_01.contains(&(hw0 & 0x3FFF)),
             2 => [0x1100, 0x2460, 0x0200, 0x0400, 0x1060, 0x10E0].contains(&(hw0 & 0x3FFF)), // 35, 41, 46
-            3 => hw0 & 0x3FFF == 0x0400,
+            3 => [0x0400, 0x0200].contains(&(hw0 & 0x3FFF)), // sessions 33, 47
             _ => false,
         };
         // Format 01's own forms count as "format 01 with a register write".
@@ -410,6 +414,9 @@ impl Core {
     /// One pass. With `skip`, a run of empty steps is taken at once (and not watched): an empty
     /// step writes, stores and moves nothing but the lagged register, which two steps fill.
     fn pass(&mut self, skip: bool, mut watch: impl FnMut(usize, &Core)) {
+        // A request reads in the sample it is made only (session 47: after the Looper's program was
+        // cleared, its requests at 0x20D, 0x210 and 0x213 no longer wrote over 0x20C's ports).
+        self.read_address = [None; 0x20];
         let mut pc = 0usize;
         let mut jump: Option<usize> = None; // where the pass goes after the step that runs next
         let mut end_after = false;
@@ -505,17 +512,9 @@ impl Core {
                     } as i64;
                     let (coef, shift) = match (mode, hw1 & 0x8000 != 0) {
                         (2, true) => (coef, 15),
-                        // Sessions 27, 46: with the second register's input, the third register
-                        // × 0.125, whatever the coefficient, B and C (seen with it positive).
-                        (2, false) if hw0 >> 2 & 3 == 2 => {
-                            if input < 0 {
-                                self.guess(
-                                    "bits 1-0 = 2 with the second-register input, no bit 15, \
-                                     a negative third register",
-                                );
-                            }
-                            (0x1000, 15)
-                        }
+                        // Sessions 27, 46, 47: with the second register's input, the third
+                        // register × 0.125, signed, whatever the coefficient, B and C.
+                        (2, false) if hw0 >> 2 & 3 == 2 => (0x1000, 15),
                         (2, false) => ((self.v() as u16 | 0x8000) as i16 as i64, 15),
                         // Session 28: 3 with bit 15 takes C's low half, as 1 does.
                         (_, true) => (self.c_low(), 16),
@@ -577,10 +576,11 @@ impl Core {
             }
             // A read request (session 32): a kind-0 step at 0x200 + a port takes the second
             // register as an address for that port and the two after it. DJFX Looper gives the
-            // address just before, and reads the three ports just after.
+            // address just before, and reads the three ports just after. Sessions 32 and 35
+            // measured the ports 1.07's five effects use, session 47 those of MFX 20 and 21.
             if format != 3 && kind == 0 && (0x20A..0x220).contains(&addr) {
-                if ![0x20A, 0x20D, 0x210, 0x213].contains(&addr) {
-                    self.guess("a read request at a port sessions 32 and 35 didn't measure");
+                if !MEASURED_PORTS.contains(&addr) {
+                    self.guess("a read request at a port sessions 32, 35 and 47 didn't measure");
                 }
                 self.read_address[(addr - 0x200) as usize] = Some(before.1 as u32);
             }
@@ -2210,5 +2210,107 @@ mod tests {
         assert_eq!(c.read_address[0x0A], Some(0x2000_2800));
         assert_eq!(c.data[0x30A..0x30D], [13 << 8, 12 << 8, 0x4000_0000]);
         assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled()); // sessions 32, 35
+    }
+
+    #[test]
+    fn every_port_mfx_20_and_21_use_reads_as_0x20a_and_only_when_asked() {
+        // Session 47: each port, with the Looper's table, read as 0x20A: the count from 7 samples
+        // before, the next from 8, the fraction. A request at 0x20D, then gone, doesn't keep
+        // reading: 0x20C's three ports keep their own words.
+        let run = |ports: &[u16], first: &[u16]| {
+            let mut c = Core::new();
+            c.ram[0x14..0x16].copy_from_slice(&[0x001F_8808, 0x0022_0000]);
+            let program = |ports: &[u16]| {
+                let mut p = vec![
+                    [0x0060, 0, 0x2000],
+                    [0x0450, 0, 0x0002],
+                    [0x0440, 0, 0x0008],
+                ];
+                p.extend(ports.iter().map(|&port| [0, port, 0]));
+                p.push([0xC000, 0x0C00, 0]);
+                p
+            };
+            let p = program(first);
+            c.program[..p.len()].copy_from_slice(&p);
+            c.data[0x308] = 0x7F00;
+            c.run_sample();
+            c.program[..8].fill([0; 3]);
+            let p = program(ports);
+            c.program[..p.len()].copy_from_slice(&p);
+            for t in 0..20u32 {
+                c.data[0x308] = t << 8;
+                c.run_sample();
+            }
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+            c
+        };
+        for port in [
+            0x20C, 0x20F, 0x212, 0x215, 0x216, 0x218, 0x219, 0x21B, 0x21C, 0x21F,
+        ] {
+            let c = run(&[port], &[]);
+            let at = 0x100 + port as usize;
+            assert_eq!(
+                c.data[at..at + 3],
+                [13 << 8, 12 << 8, 0x4000_0000],
+                "{port:#05x}"
+            );
+        }
+        let c = run(&[0x20C], &[0x20D]);
+        assert_eq!(c.data[0x30C..0x30F], [13 << 8, 12 << 8, 0x4000_0000]);
+    }
+
+    #[test]
+    fn format_11_0xc200_writes_b_whether_it_jumps_or_not() {
+        // Session 47: the second register + (code 8 holds, it jumps: the two stores skipped) or −
+        // (no jump); either way the second register = B; and the third × 0.125 is signed.
+        for (second, jumped) in [(0x1000u16, true), (0xA000, false)] {
+            let mut c = run(
+                &[
+                    op(0, false, 0x2F0, second, 0x0060, 0),
+                    op(5, false, 0x2F2, 0, 0, 0),
+                    PLAIN,
+                    PLAIN,
+                    [0xC200, 0x0048, 0],
+                    PLAIN,
+                    store(0x264, 2),
+                    store(0x265, 2),
+                    PLAIN,
+                    PLAIN,
+                    PLAIN,
+                    store(0x260, 2),
+                ],
+                0,
+            );
+            c.data[0x2F2] = 0x0400_0000;
+            c.data[0x264] = 0x5A5A_5A5A;
+            c.data[0x265] = 0x5A5A_5A5A;
+            c.run_sample();
+            assert_eq!(c.data[0x260], 0x0400_0000);
+            let skipped = c.data[0x264] == 0x5A5A_5A5A && c.data[0x265] == 0x5A5A_5A5A;
+            assert_eq!(skipped, jumped, "{second:#06x}");
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
+        for (third, want) in [
+            (0x8000u16, 0xF000_0000u32),
+            (0xC000, 0xF800_0000),
+            (0xF800, 0xFF00_0000),
+        ] {
+            let mut c = run(
+                &[
+                    op(0, false, 0x2F0, third, 0x1060, 0),
+                    PLAIN,
+                    PLAIN,
+                    [0x000A, 0x02F0, 0x2000],
+                    PLAIN,
+                    PLAIN,
+                    PLAIN,
+                    store(0x260, 1),
+                ],
+                0,
+            );
+            c.run_sample();
+            assert_eq!(c.data[0x260], want);
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
     }
 }

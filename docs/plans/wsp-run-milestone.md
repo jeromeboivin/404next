@@ -467,6 +467,13 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     after a write to the third register. Run 2026-12-18, all 16 marks, no error: the low half and the conditions as
     the model had them, and the second product the third register × 0.125, which the model now takes. 25 of the 29
     effects meet no guess; MFX 11, 16 (a negative third register), 20 and 21 still do.
+25. **The last four MFX.** *2026-12-18.* Probe session 47 ([checklist](wsp-probe-session-47.md)), DJFX LOOPER on:
+    read requests at 0x20C, 0x20F, 0x212, 0x215, 0x216, 0x218, 0x219, 0x21B, 0x21C and 0x21F (MFX 20 and 21), format
+    11 0xC200 with its condition met and not (MFX 11), and the third register × 0.125 with negative third registers
+    (MFX 16). Run 2026-12-18, all 17 marks, no error: the ports read as 0x20A, and a request lasts one sample, which
+    the model now does; 0xC200 and the signed product as the model had them. **All 29 effects now run on the model
+    with no counted guess** from their choice on; what's left are the start-up guesses before any choice, and core
+    0, which isn't run.
 
 ## Exit criteria
 

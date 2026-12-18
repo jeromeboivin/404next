@@ -279,6 +279,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   to the third register, as MFX 2, 16 and 19 use them. Run 2026-12-18: all 16 marks, no error. The low half and
   the conditions as the model had them; the second-register input with bits 1–0 = 2 and no bit 15 is the third
   register × 0.125. Findings in `wsp.md` (On the chip: probe session 46).
+  Session 47 ([checklist](wsp-probe-session-47.md), `session47`), DJFX LOOPER on: read requests at the ten ports
+  MFX 20 and 21 use, format 11 0xC200 (MFX 11), and the third register × 0.125 with the third negative (MFX 16).
+  Run 2026-12-18: all 17 marks, no error. Every port read as 0x20A; a request reads only in its own sample (the
+  model had kept it); 0xC200 and the signed product as the model had them. Findings in `wsp.md` (On the chip: probe
+  session 47).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 
