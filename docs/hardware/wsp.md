@@ -92,7 +92,7 @@ It has two cores, with their registers at +0x000 and +0x200.
     settings).
   - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
     model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
-    model").
+    model"). Since session 35 none of the five meets a counted guess on the model (a 1 s sweep through each).
   - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled.
   - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
     emulator itself runs at about 1.2 times.
@@ -1773,8 +1773,8 @@ change only coefficients.
   stays still in the memory as the pointer moves; −1.0 adds two, playing backward; the address jumps back by the
   loop's length when it reaches the end. A third address (0x20D) eases over about a second toward a limit that LEN
   sets.
-- **The model's rule** (`wsp_core.rs`; session 32 measured it at one address, so other addresses are counted as a
-  guess): a kind-0 step at 0x20A–0x21F takes the second register as that group's read address; at the end of each
+- **The model's rule** (`wsp_core.rs`; session 32 measured it at one address, session 35 at the four ports 1.07
+  uses and other addresses; other ports are counted as a guess): a kind-0 step at 0x20A–0x21F takes the second register as that group's read address; at the end of each
   sample the port gets the delay memory's word at the pointer plus the word address, with a 4-sample read latency
   (one more than the table's read ports), the next port the word after, and the third port the fraction (12 bits,
   at the top of V). Delay and Voice Trans also have kind-0 steps there, two a sample; Delay's output stays bit for
@@ -1782,6 +1782,41 @@ change only coefficients.
 - **Result.** In the emulator, a tone played on a pad with the loop turned on while it plays keeps sounding at the
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
+
+### On the chip: probe session 35 (2026-12-17)
+
+The thirty-fifth run ([checklist](../plans/wsp-probe-session-35.md)): all 27 marks, no error; DJFX LOOPER on, the
+knobs untouched; core 1 read back at the end as at boot. Each guess the model still made for 1.07's five effects,
+tried with our own words in the forms 1.07 uses. 26 of the 27 marks gave the model's answers.
+
+- **Read requests at 0x20D, 0x210 and 0x213 read as at 0x20A** (marks 2–4): with the Looper's table and the address
+  0x20002800, each port got the count from 7 samples before, the next 8, the third 0x40000000. Address 0x20002000
+  gave a fraction of 0 (mark 5), and 0x203E8000 the count from 1005 samples before (mark 6, 1000 words further).
+  (Some reads gave 6 or 16 samples instead of 7: the probe reads the ports and the count while the chip runs.)
+- **One step between the address and the request doesn't stop it** (marks 7–9): a filler (kind 0 at 0x2F0), a
+  load, or a step writing the second register with itself, each read as with none. So session 32's marks that read
+  nothing (two filler steps between) are still unexplained; 1.07 never does it, and the model doesn't block them.
+- **Delay's write ports 0x30A and 0x30B write at their table words** (marks 10, 11): with Delay's table, a count
+  stored at 0x30A, read by a request at 0x4C002800 (its word 0x24C000 + 2, half a word), came back 7 and 8 samples
+  later; 0x30B at 0x4E002800 the same. With sessions 29 and 30, all eight table ports are now seen.
+- **Bit 13 makes the sum wrap, in every form 1.07 uses** (marks 12–18): 0x2470 (the result + the second register)
+  0x30000000 + 0x60000000 gave 0x90000000, and 0xD0000000 + 0xA0000000 gave 0x70000000; 0x2270 (+ B), 0x2150 (the
+  coefficient << 12 + X: 0x83000000), format 01 0x6470, format 10 0xA460 and 0x2C70 (a subtraction) wrapped alike.
+- **Format 10 0x9100 writes X to the third register** when its condition holds (mark 19, code 15), and not with code
+  9 when the second register was positive (mark 20). **But not with code 9 after the second register was set
+  negative** (mark 21): the program then wrote the third register 0x08000000, positive, six steps before format 10.
+  Every probe so far fits conditions that test the last register write, to the second register or the third (the
+  sessions that measured the codes wrote only the second). The model now does; it changes none of 1.07's five
+  effects bit for bit, and a condition that would have come out otherwise is counted as a guess.
+- **A product with C's low half reaches the second register >> 15, as the third** (marks 22–24): X × C's low half,
+  then 0x0470 gave 0x10000C00 (0x06000000 >> 15 + 0x10000000), 0x0473 (Isolator's form) the same, and 0x1470 the
+  third register as in session 28.
+- **0x0472 with bit 15 writes the result from before its own product** (mark 25: 0x40000000, not 0x14000000), and
+  **format 11 with code 8 saw the second register as two steps back** (mark 26: 0 there, 0xA0000000 five steps back;
+  it jumped). Both as the model has them, so neither explains Voice Trans's step 262 (session 34).
+
+On the model, these are no longer counted as guesses: read requests at the four ports, the delay memory's ports,
+bit 13's wrap, format 10's 0x9100 and 0xA460, and a low-half result into the second register.
 
 ### On the chip: probe session 34 (2026-12-17)
 
@@ -1845,7 +1880,8 @@ spectrum at every FORMANT setting, so the formant doesn't move. What the model s
   1400 Hz at 12 o'clock, 1600 Hz fully left and 2100 Hz fully right. The program reads with two heads a few words
   apart, the grain 64 samples long, so its formant change is not a clean shift of the envelope; whether the model
   sounds as the unit does isn't checked. One word still differs: what step 262 stores was 0x00300000 on the chip, 0
-  on the model (the second register after a format 11 jump at 255 and its next step, 256).
+  on the model (the second register after a format 11 jump at 255 and its next step, 256). Session 35 ruled out
+  the two readings that would give 0x00300000 (256 writing its own product; the jump not taken); still open.
 
 ### On the chip: probe session 32 (2026-12-17)
 

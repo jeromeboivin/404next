@@ -351,6 +351,15 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     move as on the chip, and FORMANT changes Voice Trans's sound; the other four effects are bit for bit as before.
     Open: whether it sounds as the unit does, bit 13 measured directly, and one word that differs (step 262's
     store, after a format 11 jump).
+12. **The guesses left.** *2026-12-17.* With all five effects running, the model still leans on these guesses: read
+    requests at the ports and addresses session 32 didn't reach (Voice Trans, Delay, the Looper), Delay's write ports
+    0x30A and 0x30B, bit 13's wrap (Voice Trans), format 10 0x9100 (Filter+Drive), a low-half product's result into
+    the second register (Delay, Isolator), and Voice Trans's step 262. Probe session 35
+    ([checklist](wsp-probe-session-35.md)) measures each of the forms 1.07 uses with our own words. Run 2026-12-17,
+    all 27 marks, no error: 26 as the model had them, so those guesses are gone. The other: conditions test the last
+    register write, to either register; with that in the model, all five effects are bit for bit as before, and
+    none meets a counted guess on a 1 s sweep. Open: Voice Trans's step 262 (both readings ruled out), session 32's
+    blocked requests, and whether the effects sound as the unit does.
 
 ## Exit criteria
 

@@ -16,12 +16,14 @@
 //!   28). Bits 6–4 pick a value A for the register write (1: the second register, even when the
 //!   write goes to the third; session 28), bit 7 negates it, bits 10–8 pick what is added (X, B, R for 1, 2,
 //!   3; with bit 10, the second or the third register by bit 8) and bit 11 subtracts it instead,
-//!   saturated; bit 12 sends the write to the third register (sessions 12–28). The kind
+//!   saturated, or with bit 13 wrapped (sessions 34, 35); bit 12 sends the write to the third
+//!   register (sessions 12–28). The kind
 //!   (second halfword bits 12–10) loads X (4), stores the result, the second or the third register
 //!   (1, 2, 3) at the address (bits 9–0), or sets a latch to the word there (5, 6, 7), touching
 //!   no data word nor the working RAM (sessions 23–25).
 //! - **10**: the second register's write alone, made only when the condition in the address's bits
-//!   3–0 holds; no product (sessions 6, 22).
+//!   3–0 holds; no product (sessions 6, 22). A condition tests the value the last register write
+//!   gave, to the second register or the third (session 35), as it stood two steps back.
 //! - **11**: the write, always, and a jump forward by the address's bits 9–4 after one more step,
 //!   when the condition holds (sessions 13, 17–20). Kind 3 ends the pass after one more step
 //!   (session 11).
@@ -40,23 +42,21 @@
 //! [`Core::unmodelled`], so a run says which guesses it leaned on:
 //! - stores write the registers as they stood before the step's own writes;
 //! - the multiplier's second-register and result inputs see the step before (no lag);
-//! - format 10's condition sees the second register two steps back, as format 11's does;
+//! - format 10's condition sees the last write two steps back, as format 11's does;
+//! - a condition tests the last register write when it went to the third register: session 35
+//!   saw it once (format 10, code 9);
 //! - the latches take the word at once;
 //! - bits 1–0 = 1 with bit 15 take C's low half with any input, as with X;
-//! - a low-half product's result written to the second register (not only the third) is >> 15;
-//! - the delay memory: ports 0x308–0x30B write and 0x30C–0x30F read, each at its working-RAM word
-//!   + a pointer that goes down by one a sample (seen for 0x308 and 0x309 only);
-//! - a read request (a kind-0 step at 0x20A–0x21F) at any address: session 32 measured one, 0x308's
-//!   word + 2 and half a word; and it reads, as 1.07's programs have it, with no other kind-0 step
-//!   at 0x200–0x2FF just before (on the chip, one or two steps before stopped it);
+//! - a read request (a kind-0 step at 0x20A–0x21F) at a port other than 0x20A, 0x20D, 0x210 and
+//!   0x213 (sessions 32, 35); and the requests read whatever comes before them (session 35: with
+//!   one step between, of three kinds; session 32's two steps between, which read nothing, aren't
+//!   modelled);
 //! - bits 1–0 = 2 and 3 take B for the R and result inputs, as for X; and 2 with the
 //!   second-register input and no bit 15 (session 27 read 0x01000000 whatever C held) works as
 //!   with X;
 //! - bits 10–8 and 12 mean in formats 10 and 11 what they mean in format 00 (session 33 measured
-//!   format 11 with the addend 4);
+//!   format 11 with the addend 4, session 35 format 10 0x9100 and 0xA460);
 //! - format 01's register write in forms other than the six session 33 measured (those 1.07 uses);
-//! - bit 13 makes a register write's sum wrap where it would saturate (session 34 saw Voice Trans's
-//!   length, written by a format 00 step with bit 13, wrap on the chip);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - the 16-bit area and the two moving constants do nothing but count.
 //!   (Session 23's one unexplained write, the third register taking X after an R-input step with
@@ -122,8 +122,11 @@ pub struct Core {
     pub b: i32,
     /// C, the latch V is the top half of (kind 7 sets it; session 25).
     pub c: i32,
-    /// The second register, carry and overflow as two steps back left them: what conditions test.
-    lagged: [(i32, bool, bool); 2],
+    /// The last register write's value, the second register, carry and overflow as two steps back
+    /// left them: what conditions test.
+    lagged: [(i32, i32, bool, bool); 2],
+    /// The value the last register write gave, to the second or the third register (session 35).
+    pub written: i32,
     /// The 8 MB delay memory, in words (allocated when first used), and its pointer.
     pub delay: Vec<u32>,
     pub delay_pointer: u32,
@@ -152,7 +155,8 @@ impl Core {
             r: 0,
             b: 0,
             c: 0,
-            lagged: [(0, false, false); 2],
+            lagged: [(0, 0, false, false); 2],
+            written: 0,
             delay: Vec::new(),
             delay_pointer: 0,
             read_address: [None; 0x20],
@@ -229,10 +233,20 @@ impl Core {
         (self.c >> 16) as i16 as i64
     }
 
-    /// Whether condition `code` holds, on the second register and carry two steps back
-    /// (sessions 17–20).
+    /// Whether condition `code` holds, on the last register write and the carry two steps back
+    /// (sessions 17–20). The last write, to the second register or the third: session 35's format
+    /// 10 with code 9 didn't write after the second register was set negative and the third
+    /// positive.
     fn holds(&mut self, code: u16, format10: bool) -> bool {
-        let (s, carry, overflow) = self.lagged[0];
+        let (written, second, carry, overflow) = self.lagged[0];
+        let on = Self::condition(code, format10, written, carry, overflow);
+        if on != Self::condition(code, format10, second, carry, overflow) {
+            self.guess("a condition after a write to the third register");
+        }
+        on
+    }
+
+    fn condition(code: u16, format10: bool, s: i32, carry: bool, overflow: bool) -> bool {
         match code {
             0 if format10 => false,
             0 | 1 | 7 | 0xF => true,
@@ -270,9 +284,11 @@ impl Core {
             return None;
         }
         // Session 33 measured 1.07's format 01 forms with a register write, and format 11 with
-        // the addend 4 (the second register): as in format 00.
+        // the addend 4 (the second register), session 35 its format 10 0x9100 and 0xA460: as in
+        // format 00.
         let measured = match format {
             1 => MEASURED_01.contains(&(hw0 & 0x3FFF)),
+            2 => [0x1100, 0x2460].contains(&(hw0 & 0x3FFF)), // session 35
             3 => hw0 & 0x3FFF == 0x0400,
             _ => false,
         };
@@ -291,12 +307,7 @@ impl Core {
             6 => c << 16,
             // Session 28: the result of a product with C's low half reaches a register >> 15 (as
             // the low part of a 32-bit coefficient would), though a store takes it whole.
-            7 if self.result_low => {
-                if !third {
-                    self.guess("a low-half product's result into the second register: >> 15");
-                }
-                self.result >> 15
-            }
+            7 if self.result_low => self.result >> 15, // into the third or the second (35)
             7 => self.result,
             _ => 0,
         };
@@ -327,9 +338,8 @@ impl Core {
         };
         let v = match v {
             Some(v) => v,
-            // Session 34: with bit 13 the sum wraps (Voice Trans's phase accumulators).
+            // Sessions 34, 35: with bit 13 the sum wraps.
             None if clear => {
-                self.guess("bit 13: the sum wraps");
                 if sub {
                     a.wrapping_sub(y)
                 } else {
@@ -384,7 +394,10 @@ impl Core {
                     }
                 }
                 for _ in 0..(end - pc).min(2) {
-                    self.lagged = [self.lagged[1], (self.second, self.carry, self.overflow)];
+                    self.lagged = [
+                        self.lagged[1],
+                        (self.written, self.second, self.carry, self.overflow),
+                    ];
                 }
                 if !skip {
                     watch(pc, self);
@@ -526,7 +539,9 @@ impl Core {
             // register as an address for that port and the two after it. DJFX Looper gives the
             // address just before, and reads the three ports just after.
             if format != 3 && kind == 0 && (0x20A..0x220).contains(&addr) {
-                self.guess("a read request at an address session 32 didn't measure");
+                if ![0x20A, 0x20D, 0x210, 0x213].contains(&addr) {
+                    self.guess("a read request at a port sessions 32 and 35 didn't measure");
+                }
                 self.read_address[(addr - 0x200) as usize] = Some(before.1 as u32);
             }
 
@@ -546,10 +561,14 @@ impl Core {
             } else {
                 self.second = v;
             }
+            self.written = v;
             self.carry = carry;
             self.overflow = overflow;
         }
-        self.lagged = [self.lagged[1], (self.second, self.carry, self.overflow)];
+        self.lagged = [
+            self.lagged[1],
+            (self.written, self.second, self.carry, self.overflow),
+        ];
         (jump, ends)
     }
 }
@@ -574,13 +593,12 @@ impl Core {
     /// at 0x3014 (a control word, then one word a port), data words 0x308–0x30B are written to and
     /// 0x30C–0x30F read from the 8 MB memory at the port's word + a pointer that goes down by one a
     /// sample, modulo 2^21. Seen with 1.07's Delay table: 0x30C reading what 0x308 held, and 0x30E
-    /// what 0x309 held, 0x15886 + 4 samples before (sessions 29, 30); nothing moving with the table
-    /// cleared.
+    /// what 0x309 held, 0x15886 + 4 samples before (sessions 29, 30), and 0x30A and 0x30B writing
+    /// at their words (read back by a request, session 35); nothing moving with the table cleared.
     fn delay_transfers(&mut self) {
         if self.ram[0x14] == 0 {
             return;
         }
-        self.guess("the delay memory: ports 0x308-0x30B write, 0x30C-0x30F read");
         if self.delay.is_empty() {
             self.delay = vec![0; DELAY_WORDS];
         }
@@ -973,6 +991,29 @@ mod tests {
         let c = observe(op(2, true, 0x2F7, 0x4000, 0x0074, 0), 0);
         assert_eq!(c.data[0x300], 0x0061_E180); // R × 0.5
         assert_eq!(c.data[0x2F7], 0x1000_0000); // the store: the second register before the step
+    }
+
+    #[test]
+    fn a_condition_tests_the_last_register_write_either_register() {
+        // Session 35: the second register set negative, then the third positive; format 10 0x9100
+        // (the third = X) with code 9 (negative) didn't write. Without the third's write, it does.
+        let third = |write_third: bool| {
+            let mut c = Core::new();
+            c.x = 0x6000_0000;
+            let set_third = if write_third { [0x1060, 0x02F0, 0x0800] } else { [0; 3] };
+            c.program[..6].copy_from_slice(&[
+                [0x0060, 0x02F0, 0xA000], // the second register = 0xA0000000
+                set_third,                // the third = 0x08000000
+                [0, 0x02F0, 0],
+                [0, 0x02F0, 0],
+                [0x9100, 0x0009, 0],
+                [0xC000, 0x0C00, 0],
+            ]);
+            c.run_sample();
+            c.third
+        };
+        assert_eq!(third(true), 0x0800_0000);
+        assert_eq!(third(false), 0x6000_0000);
     }
 
     #[test]
@@ -1396,9 +1437,6 @@ mod tests {
         // After sample 19 (stored 19): 0x30A holds 13, read in sample 20 as 7 samples late.
         assert_eq!(c.read_address[0x0A], Some(0x2000_2800));
         assert_eq!(c.data[0x30A..0x30D], [13 << 8, 12 << 8, 0x4000_0000]);
-        assert!(
-            c.unmodelled()
-                .contains_key("a read request at an address session 32 didn't measure")
-        );
+        assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled()); // sessions 32, 35
     }
 }

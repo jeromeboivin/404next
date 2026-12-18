@@ -4078,6 +4078,170 @@ def session34():
     return '\n'.join(lines) + '\n'
 
 
+def session35():
+    """The thirty-fifth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 12): the guesses the
+    model still makes for 1.07's five effects, each measured with our own words. Run with DJFX LOOPER on, so core 1's
+    working RAM holds the table 1.07 gives it (two write words, no read word); nothing of it is written here. Parts Q:
+    read requests at the ports 1.07 uses (0x20A, 0x20D, 0x210, 0x213) and other addresses, each right after the step
+    that sets the address, as 1.07 has them; and with one step between: a filler, a load, or one that writes the
+    second register with itself. Parts D: with
+    Delay's table (1.07's nine words, approved 2026-12-16), a count stored at the write ports 0x30A and 0x30B, read
+    back by a request. Parts B: register writes with bit 13 whose sum overflows. Parts F: format 10 0x9100 (the third
+    register = X when the condition holds). Parts L: a product with C's low half, then a register write of the result
+    to the second register. Parts S: 0x0472 (bits 1-0 = 2, bit 15) writing the result + the second register, and a
+    format 11 condition right after the second register was negative. Our own combinations of bits."""
+    lines = ['# WSP probe, session 35 (docs/plans/wsp-probe-session-35.md). Made by scripts/wsp-probe.py session35.',
+             '# Outputs unplugged; DJFX LOOPER on. Core 1 is written to from MARK 1, and put back at the end.', '']
+    add = lines.append
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def f01(kind1, addr1, kind2, addr2, hw0=0x4000):
+        return (hw0, kind1 << 10 | addr1, kind2 << 10 | addr2)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    new_mark("core 1's program cleared; the words set (8 times); the Looper's table read")
+    add('READMEM 1 0x3000 0x40')
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    words = {0x2F0: 0x00000000, 0x2F1: 0x40000000, 0x2F2: 0x04000000, 0x2F3: 0x10001000, 0x2F4: 0x20000800,
+             0x2F5: 0x60000000, 0x2F6: 0x0C000000, 0x2F7: 0x50000000, 0x2F8: 0x7C000000}
+    for _ in range(8):
+        for a, v in words.items():
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 9')
+        add('READMEM 1 0x3014 9')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+
+    def request(comment, address, port=0x20A, between=(), to=0x308, table=None):
+        # Each sample the third register counts up 0x2000 and is stored at the write port `to` and at 0x27F; the
+        # second register is set to the address (0x0060: bits 31-16; 0x0440: + bits 15-8), then `between`, then the
+        # kind-0 step at the port's 0x2xx; the port and the next two are loaded and copied to 0x260-0x262.
+        new_mark(comment)
+        if table:
+            for i, v in enumerate(table):
+                add(f'MEM 1 {0x3014 + i:#06x} {v:#010x}')
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        put([step(hw0=0x1060, coef=0, bit15=False)], 0)    # the third register = 0
+        add('WAIT 10')
+        program = [step(hw0=0x1550, coef=0x0002, bit15=False), plain, store(to, 3), store(0x27F, 3),
+                   step(hw0=0x0060, coef=address >> 16, bit15=False),
+                   step(hw0=0x0440, coef=(address & 0xFFFF) >> 8, bit15=False), *between, (0x0000, port, 0x0000)]
+        for i in range(3):
+            program.extend([k(4, 0x100 + port + i), plain, copy, store(0x260 + i)])
+        assert len(program) <= 63
+        add(f'# 0x260-0x262: {0x100 + port:#05x}-{0x102 + port:#05x} loaded; 0x27F: the count (0x2000 a sample,'
+            f' stored at {to:#05x}); the address {address:#010x}')
+        put(program, 1)
+        put([(0, 0, 0)], 0)
+        for wait in (10, 90, 400):
+            add(f'WAIT {wait}')
+            add('READMEM 1 0x260 0x20')
+            add('READMEM 1 0x300 0x20')
+            add('READMEM 1 0x3014 9')
+        add('CLEAR 1 0 64')
+
+    request("the Looper's table: address 0x20002800 (0x308's word + 2, half a word), the step at 0x20D", 0x20002800,
+            port=0x20D)
+    request('the same, the step at 0x210', 0x20002800, port=0x210)
+    request('the same, the step at 0x213', 0x20002800, port=0x213)
+    request('address 0x20002000 (no fraction), the step at 0x20A', 0x20002000)
+    request('address 0x203E8000 (1000 words further, no fraction), the step at 0x20A', 0x203E8000)
+    request('address 0x20002800, the step at 0x20A, one probe filler step between (kind 0 at 0x2F0)', 0x20002800,
+            between=[plain])
+    request('address 0x20002800, the step at 0x20A, a load of 0x2F0 between', 0x20002800, between=[k(4, 0x2F0)])
+    request('address 0x20002800, the step at 0x20A, 0x0400 between (the second register written with itself)',
+            0x20002800, between=[step(hw0=0x0400, coef=0, bit15=False)])
+    delay_table = [0x001F880C, 0x00220000, 0x00236000, 0x0024C000, 0x0024E000, 0x00035886, 0x00035886,
+                   0x0004B886, 0x0004B886]
+    request("Delay's table: the count at 0x30A, address 0x4C002800 (its word + 2, half), the step at 0x210",
+            0x4C002800, port=0x210, to=0x30A, table=delay_table)
+    request("Delay's table: the count at 0x30B, address 0x4E002800, the step at 0x213", 0x4E002800, port=0x213,
+            to=0x30B)
+
+    r_read = step(hw0=0x0004, scale=1)                     # R x 0.5 x 2: R, as the result
+    v_low = step(hw0=0x0001, coef=0)                       # X x C's low half (bit 15)
+
+    def part(comment, test, after=(), x=0x2F5, result=0x4000, second=0x1000, b=0x2F2):
+        # X loaded from `x`, the result X x `result`, the second register `second` << 16, the third 0x08000000,
+        # C 0x10001000, R 0x40000000, B loaded from `b`; the step under test (and what follows it); then the result,
+        # the second and the third register stored at 0x260-0x262, and X at 0x263.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        add('SPIN 2000')
+        program = [step(kind=4, addr=x, bit15=False), step(coef=result),
+                   step(hw0=0x0060, coef=second, bit15=False), step(hw0=0x1060, coef=0x0800, bit15=False),
+                   k(7, 0x2F3), k(6, 0x2F1), k(5, b), plain, plain, test, *after, plain,
+                   store(0x260), store(0x261, 2), store(0x262, 3), copy, store(0x263)]
+        assert len(program) <= 64, len(program)
+        add('# 0x260-: result, second, third, X')
+        put(program, 0)
+        add('WAIT 10')
+        for _ in range(2):
+            add('READMEM 1 0x260 4')
+            add('SPIN 2000')
+
+    # Bit 13 with a sum that overflows: saturated (0x7FFFFFFF or 0x80000000) or wrapped?
+    part('0x2470 (bit 13, the result + the second register): 0x30000000 + 0x60000000', step(hw0=0x2470, bit15=False,
+         coef=0), second=0x6000)
+    part('0x2470: 0xD0000000 + 0xA0000000 (negative)', step(hw0=0x2470, bit15=False, coef=0), result=0xC000,
+         second=0xA000)
+    part('0x2270 (bit 13, the result + B): 0x30000000 + 0x60000000', step(hw0=0x2270, bit15=False, coef=0), b=0x2F5)
+    part('0x2150 (bit 13, the coefficient << 12 + X): 0x07000000 + 0x7C000000', step(hw0=0x2150, bit15=False,
+         coef=0x7000), x=0x2F8)
+    part('format 01 0x6470 (bit 13, the result + the second register): 0x30000000 + 0x60000000',
+         f01(0, 0x2F0, 0, 0x2F0, hw0=0x6470), second=0x6000)
+    part('format 10 0xA460 (bit 13, the coefficient << 16 + the second register), condition 15: 0x60000000 + '
+         '0x30000000', (0xA460, 0x000F, 0x6000), second=0x3000)
+    part('0x2C70 (bit 13, the result - the second register): 0x30000000 - 0xA0000000',
+         step(hw0=0x2C70, bit15=False, coef=0), second=0xA000)
+    # Format 10 0x9100: the third register = 0 + X, when the condition holds.
+    part('format 10 0x9100, condition 15 (always)', (0x9100, 0x000F, 0x0000))
+    part('format 10 0x9100, condition 9 (negative), the second register 0x10000000', (0x9100, 0x0009, 0x0000))
+    part('format 10 0x9100, condition 9, the second register 0xA0000000', (0x9100, 0x0009, 0x0000), second=0xA000)
+    # A product with C's low half, then the result into a register.
+    part("X x C's low half, then 0x0470 (the result + the second register)", v_low, after=[(0x0470, 0x0000, 0x0000)])
+    part("X x C's low half, then 0x0473 with a scale of 4 (bits 1-0 = 3)", v_low, after=[(0x0473, 0x4000, 0x0000)])
+    part("X x C's low half, then 0x1470 (the same into the third register: session 28's >> 15)", v_low,
+         after=[(0x1470, 0x0000, 0x0000)])
+    # 0x0472 with bit 15: B x 0.5 x 2 as its product; the result + the second register as its write. The old result
+    # (0x30000000 + 0x10000000) or its own product (0x04000000 + 0x10000000)?
+    part('0x0472 (bits 1-0 = 2, the result + the second register), bit 15, a scale of 2', (0x0472, 0xA2F0, 0x4000))
+    # Format 11 condition 8 (not negative), a jump of 3, when the second register was 0xA0000000 five steps before
+    # and 0 from four steps before; four steps after it each add 0x10000 to the third register.
+    count = [step(hw0=0x1550, coef=0x0010, bit15=False)] * 4
+    part('format 11 condition 8, distance 3, the second register 0xA0000000 then 0 four steps before',
+         step(hw0=0x0060, coef=0xA000, bit15=False),
+         after=[step(hw0=0x0060, coef=0, bit15=False), step(hw0=0x0060, coef=0, bit15=False), plain, k(6, 0x2F1),
+                (0xC000, 0x0038, 0x0000), *count])
+    add('CLEAR 1 0 64')
+
+    new_mark('put back, and read back to check')
+    add('RESTORE 1')
+    add('READSTEP 1 0 1536')
+    add('READMEM 1 0x3000 192')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -4188,6 +4352,9 @@ def main():
     g34 = sub.add_parser('session34', help="the thirty-fourth session's experiments, as text")
     g34.add_argument('-o', help='file to write (default: standard output)')
     g34.add_argument('--asm', help='also write them as an experiment file here')
+    g35 = sub.add_parser('session35', help="the thirty-fifth session's experiments, as text")
+    g35.add_argument('-o', help='file to write (default: standard output)')
+    g35.add_argument('--asm', help='also write them as an experiment file here')
     args = ap.parse_args()
     if args.cmd == 'asm':
         data = assemble(open(args.text).read())
@@ -4206,7 +4373,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

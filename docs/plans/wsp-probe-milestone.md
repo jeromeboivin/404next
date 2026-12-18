@@ -219,6 +219,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   chip with our steps copying its counter, length and phases out. Run 2026-12-17: all 6 marks, no error; the counter
   saturates as on the model, but the length wraps (bit 13) and the phases move; findings in `wsp.md` (On the chip:
   probe session 34).
+  Session 35 ([checklist](wsp-probe-session-35.md), `session35`), with DJFX LOOPER on: the guesses left in 1.07's
+  five effects on the model, each form with our own words (read requests, Delay's write ports, bit 13, format 10
+  0x9100, low-half products, Voice Trans's step 262). Run 2026-12-17: all 27 marks, no error; 26 as the model
+  predicted. Format 10 with code 9 didn't write after a write to the third register: conditions test the last
+  register write. Findings in `wsp.md` (On the chip: probe session 35).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 
