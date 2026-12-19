@@ -22,8 +22,10 @@
 //!   the WSP records the line input, as it does when not recording.
 //! - **Mix.** The four buses are summed and multiplied by [`OUTPUT_GAIN`], saturating at 16
 //!   bits, so a voice at level 127 comes out at about its sample's own level. With effects on,
-//!   the first bus (channels 0/1, where 1.07 puts the voices while an effect is on) goes through
-//!   the effect, and the mix comes out one block later.
+//!   the first bus (channels 0/1, where 1.07 puts the voices while an effect is on, and while
+//!   resampling) goes through the effect, and the mix comes out one block later. The first bus is
+//!   taken from the effect's return times core 0's level at 0x388, and as it is times the level
+//!   at 0x389 (0x4000 as 1.0): 1.07 sets one or the other, as an effect is on or not.
 //! - **Busy flags.** A write to register 0x1E of either core starts an operation that 1.07
 //!   waits for (until the register reads 0); it completes at once.
 //! - **Memories.** Each core's index register (0x0C) and data registers (0x08, 32-bit; 0x0A,
@@ -69,6 +71,10 @@ const REQUEST_TO: u32 = 1 << 30;
 
 /// Channel pairs of the four buses in a block sent to the WSP.
 const BUSES: [usize; 4] = [0, 4, 2, 6];
+
+/// Core 0's level for the effect's return, in its 16-bit area; the next word is the first bus's
+/// level as it is.
+const RETURN_LEVEL: u16 = 0x388;
 /// The program index (16-bit) and data (16-bit, three writes per word) registers.
 pub const PROG_INDEX: u32 = 0x000C;
 pub const PROG_DATA: u32 = 0x000A;
@@ -458,17 +464,25 @@ impl Wsp {
             }
             return;
         };
+        // Core 0's levels at 0x388 and 0x389 take the first bus from the effect's return or as it
+        // is: 1.07 sets 0x4000 and 0 with an effect on, 0 and 0x4000 with none (resampling puts
+        // the voices on the first bus too), and core 0's program multiplies by 0x388 next to the
+        // return it loads.
+        let level = |i: u16| f64::from(self.cores[0].word(i) as u16 as i16) / f64::from(0x4000);
+        let (wet_level, dry_level) = (level(RETURN_LEVEL), level(RETURN_LEVEL + 1));
         let mut send: Box<Frames> = Box::new([[0; 2]; FRAMES]);
         let mut dry = Box::new([[0; 2]; FRAMES]);
         for f in 0..FRAMES {
             for s in 0..2 {
                 send[f][s] = sample(BUSES[0] + s, f) as i16;
-                dry[f][s] = BUSES[1..].iter().map(|&c| sample(c + s, f)).sum();
+                dry[f][s] = BUSES[1..].iter().map(|&c| sample(c + s, f)).sum::<i32>()
+                    + (f64::from(send[f][s]) * dry_level).round() as i32;
             }
         }
         if let (Some(wet), Some(dry)) = (effects.exchange(send), self.dry.take()) {
             for f in 0..FRAMES {
-                let side = |s: usize| out(dry[f][s] + wet[f][s] as i32);
+                let side =
+                    |s: usize| out(dry[f][s] + (f64::from(wet[f][s]) * wet_level).round() as i32);
                 self.mixed.push_back([side(0), side(1)]);
             }
         }

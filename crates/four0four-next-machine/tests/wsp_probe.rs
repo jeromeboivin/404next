@@ -600,7 +600,7 @@ fn session_47_runs_to_the_end() {
 const KEY: u8 = 17;
 
 /// The probe opened on a card that holds `sound` on pads A1 and B1 (1.07 ignores the effect buttons while no pad
-/// holds a sample), with effects on and the CTRL knobs fully right.
+/// holds a sample), with effects on and the CTRL knobs turned fully right on the Play page.
 fn open_probe_with_sound(input: &[u8], sound: &[u8]) -> Option<Machine> {
     let (update, probe) = build()?;
     let mut card = format_card(update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
@@ -615,10 +615,17 @@ fn open_probe_with_sound(input: &[u8], sound: &[u8]) -> Option<Machine> {
     card.write_file("/404NEXT/PROBE.IN", input).unwrap();
     let mut m = power_on(update, Some(card), &[]).unwrap();
     m.bus.wsp.set_effects(true);
+    wait(&mut m, ms(3200)).unwrap();
+    // Turned fully right on the Play page, as on the unit before a session: 1.07 keeps its stored settings until a
+    // knob moves, and the start-up program, which a resample goes through, takes them.
+    for k in 0..3 {
+        m.bus.knob(k, 0);
+    }
+    wait(&mut m, ms(200)).unwrap();
     for k in 0..3 {
         m.bus.knob(k, 1023);
     }
-    wait(&mut m, ms(3200)).unwrap();
+    wait(&mut m, ms(300)).unwrap();
     m.bus.button(b("FUNC"), true);
     wait(&mut m, ms(100)).unwrap();
     tap(&mut m, b("SUB PAD")).unwrap();

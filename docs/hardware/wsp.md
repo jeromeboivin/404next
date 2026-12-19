@@ -1794,6 +1794,28 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### The plain sound and Filter+Drive on the model (2026-12-19)
+
+The resample with no effect on lost almost everything above 1.5 kHz on the model (−20 to −77 dB against the chip),
+and Filter+Drive came out the same. Found in the emulator and checked against session 48's recording; no new probe
+session.
+
+- **A resample goes through core 1 with no effect on.** 1.07 puts the voices on the first bus (channels 0/1) while
+  resampling, as it does with an effect on: a 6 kHz tone played normally comes out as with effects off, resampled
+  it went through Filter+Drive.
+- **The emulator's session turned no knob.** It set the CTRL knobs fully right before power-on, so 1.07 never saw
+  them move and kept its stored settings, a low cutoff. On the unit they are turned on the Play page before a
+  session. Turned there in the emulator too, Filter+Drive matches the chip within 0.7 dB from 156 Hz to 8.5 kHz
+  (+2 dB below, +4.3 dB from 8.5 to 15 kHz).
+- **Core 0 takes the first bus from the return or as it is.** Of its levels in the 16-bit area (session 40), 0x388
+  and 0x389 swap as an effect goes on and off: 0x4000 and 0 with FX 1 on, 0 and 0x4000 with none, also while
+  resampling. Its program multiplies by 0x388 next to core 1's return (loaded at 0x217) and by 0x389 elsewhere. So
+  with no effect on, core 1's output isn't heard; the emulator had taken it always. It now takes the first bus as
+  the return × 0x388 plus the bus × 0x389 (0x4000 as 1.0).
+- **On the model now,** the plain resample matches the chip within 0.1 dB in every band (residual −38 dB, nearly
+  the same samples), and the 14 effects are as they were.
+- **Open:** what core 0's other levels do, and whether the levels change at once (session 40 saw one ramp).
+
 ### 1.07's Reverb on the model (2026-12-19)
 
 Reverb had no tail on the model. Found from 1.07's tables and programs (read in the emulator, kept in `out/`), then

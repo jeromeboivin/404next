@@ -497,7 +497,10 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     whether a cleared table clears the delay memory or stops its pointer, and why the model's Tape Echo played an
     earlier sound in session 48 where the chip was silent. *Reverb (2026-12-19):* its table has 34 words, reads and
     writes numbered from their own first ports, and a read arrives 3 samples after it is made; REVERB now matches
-    the chip within 0.1 dB, its tail too (the 440 Hz tone 3 dB low).
+    the chip within 0.1 dB, its tail too (the 440 Hz tone 3 dB low). *The plain sound (2026-12-19):* core 0's
+    levels at 0x388/0x389 take the first bus from the effect's return or as it is, and the emulator's session now
+    turns the knobs on the Play page; the plain resample matches the chip within 0.1 dB, FILTER+DRIVE within
+    0.7 dB up to 8.5 kHz.
 
 ## Exit criteria
 
