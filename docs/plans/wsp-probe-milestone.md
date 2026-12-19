@@ -301,7 +301,8 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   as the model had it (a table at 0x3050, ports and requests 0x28 higher); a request reads with either table; a
   table word's bit 21 says write, not the control word's low byte; Tape Echo after the Looper read 0, but the two
   didn't share a table this time; the table-clearing test read nothing (its words had bit 21 set). Findings in
-  `wsp.md` (On the chip: probe session 49).
+  `wsp.md` (On the chip: probe session 49). Reverb's tail followed without a session, from 1.07's tables and
+  session 48's recording (`wsp.md`, 1.07's Reverb on the model): 9 of the 15 now match within 0.5 dB.
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

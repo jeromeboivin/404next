@@ -62,8 +62,11 @@
 //!   0x8200, 0x8400 and 0x9060, session 46 0x90E0; session 47 format 11 0xC200);
 //! - format 01's register write in forms other than those sessions 33, 42 and 45 measured (those
 //!   1.07's effects, core 0 and the MFX use);
-//! - a delay table's word with bit 21 clear reads its port at one of the first four ports too
-//!   (Comp's), as it does at the fifth to eighth (sessions 29-31);
+//! - a delay table's reads start at its control word's low byte when that isn't the fifth port
+//!   (Comp's at the third, Reverb's at the first), as they do at the fifth (sessions 29-31); and a
+//!   table longer than eight words (Reverb's 34) runs to its first zero word; and its reads are
+//!   made at their words and arrive 3 samples later, not made 3 words further on (session 30's
+//!   3 samples; Reverb's stages need it so), which no probe has told apart;
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
 //!   shares its word as at 0x200 up; the two moving constants do nothing but count.
@@ -99,6 +102,10 @@ pub const WORDS: usize = 1024;
 pub const RAM_WORDS: usize = 192;
 /// The delay memory's words (8 MB).
 const DELAY_WORDS: usize = 1 << 21;
+/// The ports one place has, so the words its table can have: the second place's are 0x28 above
+/// the first's.
+const PLACE_PORTS: usize = SECOND as usize;
+
 /// The delay tables in the working RAM, one for each of the two places 1.07 loads an effect
 /// (session 48, from 1.07's tables; session 49 measured the second): the first at 0x3014, for an
 /// effect fed at 0x201, with its ports from 0x308 and its read requests at 0x20A–0x21F; the
@@ -166,6 +173,11 @@ pub struct Core {
     /// offset from 0x300), as the second register held them: word address above bit 12, fraction
     /// below.
     pub read_address: [Option<u32>; REQUESTS],
+    /// The delay tables' reads of the last three samples, by port (offset from 0x300), as they
+    /// arrive at their ports three samples after they are read.
+    reads: [[Option<u32>; 0x80]; 3],
+    /// The slot of `reads` the oldest are in.
+    oldest: usize,
     unmodelled: BTreeMap<&'static str, u64>,
 }
 
@@ -192,6 +204,8 @@ impl Core {
             delay: Vec::new(),
             delay_pointer: 0,
             read_address: [None; REQUESTS],
+            reads: [[None; 0x80]; 3],
+            oldest: 0,
             unmodelled: BTreeMap::new(),
         }
     }
@@ -657,12 +671,16 @@ impl Core {
     /// 30), and 0x30A and 0x30B writing at their words (read back by a request, session 35); nothing
     /// moving with the table cleared.
     ///
-    /// The control word's bits 14–8 are the first port, by offset from 0x300 (0x08, or 0x30 in the
-    /// second place: session 49). A word with bit 21 set writes its port, one with it clear reads
-    /// it, as every one of 1.07's tables has it (Delay's reads 0x21CB4 and 0x37CB4 after its
-    /// writes 0x220000 up; Comp's 0x020010 and 0x030010 after 0x220000 and 0x230000); words with
-    /// it set read nothing at the third, fourth and fifth ports (session 49). A read at one of the
-    /// first four ports (Comp's) is a guess: the probe has seen reads at the fifth to eighth only.
+    /// A table's words with bit 21 set write, those with it clear read (every one of 1.07's
+    /// tables has it so; session 49: words with it set read nothing). The control word's bits 14–8
+    /// are the first write port and bits 7–0 the first read port, by offset from 0x300, and each
+    /// kind is numbered from its own: Delay's 0x0C writes 0x308–0x30B and reads 0x30C–0x30F
+    /// (sessions 29–31); Comp's 0x0A writes 0x308 and 0x309 and reads 0x30A and 0x30B; Reverb's
+    /// 0x08 writes 0x308–0x314 and reads 0x308–0x31C, its 13 stores and its 21 loads (1.07's
+    /// tables and programs, session 48). All the writes go first, so a port both takes what the
+    /// program stored there and gives it the read (Reverb loads each before storing it). A table
+    /// runs to its first zero word, 40 at most (Filter+Drive's 40 writes). Guesses: reads from a
+    /// port other than the fifth, and a table longer than the eight words the probe tried.
     fn delay_transfers(&mut self) {
         let active = TABLES.map(|t| self.ram[t] != 0);
         if !active.contains(&true) {
@@ -672,28 +690,54 @@ impl Core {
             self.delay = vec![0; DELAY_WORDS];
         }
         let p = self.delay_pointer;
+        let mut reads = [None; 0x80];
         for (&t, _) in TABLES.iter().zip(active).filter(|(_, on)| *on) {
-            let first = 0x300 + (self.ram[t] >> 8 & 0x7F) as usize;
-            for i in 0..8 {
-                let entry = self.ram[t + 1 + i];
-                let port = first + i;
-                if entry == 0 || port >= 0x380 {
-                    continue;
+            let control = self.ram[t];
+            let length = self.ram[t + 1..t + 1 + PLACE_PORTS]
+                .iter()
+                .position(|&e| e == 0)
+                .unwrap_or(PLACE_PORTS);
+            let mut copy = [0; PLACE_PORTS];
+            copy[..length].copy_from_slice(&self.ram[t + 1..t + 1 + length]);
+            let words = &copy[..length];
+            if length > 8 {
+                self.guess("a delay table longer than eight words, to its first zero word");
+            }
+            let reads_from = (control & 0xFF) as usize;
+            if words.iter().any(|&e| e & 0x20_0000 == 0)
+                && reads_from != (control >> 8 & 0x7F) as usize + 4
+            {
+                self.guess("a delay table's reads from a port other than its fifth");
+            }
+            let at = |e: u32, late: u32| {
+                (p.wrapping_add(e).wrapping_add(late) as usize) & (DELAY_WORDS - 1)
+            };
+            let mut port = 0x300 + (control >> 8 & 0x7F) as usize;
+            for &e in words.iter().filter(|&&e| e & 0x20_0000 != 0) {
+                if port < 0x380 {
+                    self.delay[at(e, 0)] = self.data[port];
                 }
-                let write = entry & 0x20_0000 != 0;
-                if !write && i < 4 {
-                    self.guess("a delay table's read at one of its first four ports");
+                port += 1;
+            }
+            let mut port = reads_from;
+            for &e in words.iter().filter(|&&e| e & 0x20_0000 == 0) {
+                if port < 0x80 {
+                    reads[port] = Some(self.delay[at(e, 0)]);
                 }
-                // The reads land 3 samples later than the table's distance alone gives (session 30).
-                let at = (p
-                    .wrapping_add(entry)
-                    .wrapping_add(if write { 0 } else { 3 }) as usize)
-                    & (DELAY_WORDS - 1);
-                if write {
-                    self.delay[at] = self.data[port];
-                } else {
-                    self.data[port] = self.delay[at];
-                }
+                port += 1;
+            }
+        }
+        // A read arrives at its port 3 samples after it is made (session 30 measured the 3
+        // samples; that they are the read's and not its address's is Reverb's: its reads are 2
+        // words below the next stage's writes, which 3 words further on would have overwritten).
+        let slot = self.oldest;
+        self.oldest = (slot + 1) % 3;
+        for (port, v) in std::mem::replace(&mut self.reads[slot], reads)
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(v) = v {
+                self.data[0x300 + port] = v;
             }
         }
         // A read address gives its port the word there, the next port the word after (older),
@@ -2243,9 +2287,24 @@ mod tests {
     }
 
     #[test]
-    fn a_table_word_with_bit_21_clear_reads_its_port() {
-        // As Comp's table (0x020010 and 0x030010 after its writes): the read at the third port
-        // gets the write at the first, 10 + 3 samples on; a guess, at one of the first four ports.
+    fn a_table_numbers_its_reads_from_the_control_words_low_byte() {
+        // Delay's: four writes from 0x308, its reads from 0x30C (sessions 29-31); no guess.
+        let c = round_trip(
+            0x14,
+            &[
+                0x001F_880C,
+                0x0022_0000,
+                0x0022_1000,
+                0x0022_2000,
+                0x0022_3000,
+                0x0002_000A,
+            ],
+            0x308,
+            0x30C,
+            10,
+        );
+        assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        // Comp's: two writes, its reads from 0x30A; a guess.
         let c = round_trip(
             0x14,
             &[0x001F_880A, 0x0022_0000, 0x0023_0000, 0x0002_000A],
@@ -2255,10 +2314,9 @@ mod tests {
         );
         assert!(
             c.unmodelled()
-                .contains_key("a delay table's read at one of its first four ports")
+                .contains_key("a delay table's reads from a port other than its fifth")
         );
-        // Session 49 (marks 4 and 9): with bit 21 set, the third and the fifth ports read nothing,
-        // whatever the control word's low byte.
+        // Session 49 (marks 4 and 9): words with bit 21 set read nothing, whatever the low byte.
         for (table, port) in [
             (
                 &[0x001F_880A, 0x0022_0000, 0x0023_0000, 0x0022_000A][..],
@@ -2284,6 +2342,41 @@ mod tests {
                 c.run_sample();
             }
             assert_eq!(c.data[port], 0x005A_5A00, "{port:#x}");
+        }
+    }
+
+    #[test]
+    fn reverbs_table_reads_into_the_ports_it_writes() {
+        // As Reverb's (session 48): 0x08 with 13 writes and 21 reads, 34 words. The reads start
+        // at 0x308 again: the 8th read lands at 0x30F, the write port the program stored 7 later.
+        let mut table = vec![0x001F_8808, 0x0022_0000];
+        table.extend((1..13).map(|i| 0x0023_0000 + i));
+        table.extend([0x0003_0000; 7]);
+        table.push(0x0002_000A);
+        table.extend([0x0003_0000; 13]);
+        assert_eq!(table.len(), 35);
+        let c = round_trip(0x14, &table, 0x308, 0x30F, 10);
+        assert!(
+            c.unmodelled()
+                .contains_key("a delay table longer than eight words, to its first zero word")
+        );
+        // The write takes what the program stored before the read replaces it.
+        let mut c = Core::new();
+        c.ram[0x14..0x17].copy_from_slice(&[0x001F_8808, 0x0022_0000, 0x0002_0000]);
+        c.data[0x308] = 0x1234_5600;
+        c.run_sample();
+        c.data[0x308] = 0;
+        for _ in 0..3 {
+            c.run_sample();
+        }
+        assert_eq!(c.data[0x308], 0x1234_5600);
+        // A word after a zero word isn't one of the table's.
+        let mut c = Core::new();
+        c.ram[0x14..0x18].copy_from_slice(&[0x001F_880A, 0x0022_0000, 0, 0x0002_0001]);
+        for t in 1..20u32 {
+            c.data[0x308] = t << 8;
+            c.run_sample();
+            assert_eq!(c.data[0x30A], 0);
         }
     }
 

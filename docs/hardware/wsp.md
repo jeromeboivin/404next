@@ -1794,6 +1794,31 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### 1.07's Reverb on the model (2026-12-19)
+
+Reverb had no tail on the model. Found from 1.07's tables and programs (read in the emulator, kept in `out/`), then
+checked against session 48's recording of the chip; no new probe session.
+
+- **Tables are longer than eight words.** Session 48's notes counted eight because only eight were printed. On the
+  chip (session 48's reads of the working RAM), Reverb's table has 34 words (13 writes, 21 reads) and runs to a zero
+  word; Filter+Drive's (FX 1) has 40 writes and no read, the most one place has ports for (40 writes 0x1000 apart
+  overwrite the whole delay memory in about 1.2 s, perhaps how 1.07 clears it); the others have 2 to 8.
+- **Reads and writes are numbered from their own first ports.** The writes (bit 21 set) go in order from the
+  control word's bits 14–8, the reads (bit 21 clear) from its low byte. Reverb's 0x08 makes its 13 writes 0x308 to
+  0x314 and its 21 reads 0x308 to 0x31C: just the ports its program stores (13) and loads (21), and it loads each
+  of the 13 before storing it. Delay's 0x0C (4 and 4) and Comp's 0x0A (2 and 2) give the ports sessions 29–31 and
+  48 found.
+- **A read arrives 3 samples after it is made.** Session 30 measured reads 3 samples later than the table's
+  distance gives; the model had read 3 words further on instead. The two are the same unless another write is in
+  between, and in Reverb it is: each of its delay stages is read 2 words below the next stage's write, so 3 words
+  further on is a word the next stage overwrote a sample earlier, and from its fifth stage on the model read zeros.
+- **On the model now,** REVERB against the chip (session 48, knobs fully right): within 0.1 dB in every sweep band
+  and the noise, its tail within 0.3 dB from 3 to 6 s, falling as the chip's to −85 dB; the 440 Hz tone 3 dB
+  low. The other 14 effects are unchanged.
+- **Open:** a third table at 0x3000 in every effect (control word 0x1F8000, two writes at the start of each
+  place's area), which Reverb's program stores ports 0x300–0x302 for; the model ignores it. Whether a table can be
+  longer than 40 words, and whether the 3 samples are the read's or the writes', no probe has tested.
+
 ### On the chip: probe session 49 (2026-12-19)
 
 The forty-ninth run ([checklist](../plans/wsp-probe-session-49.md)): all 12 marks, no error; the probe pressed the
@@ -1807,13 +1832,12 @@ write port each sample, the ports loaded).
   0x30A–0x30C.
 - **A request reads whichever place's table is set** (mark 6): with only the table at 0x3014, a request at 0x232 for
   0x20002800 read the count stored at 0x308, 7 and 8 samples back. The requests read the delay memory by address.
-- **The control word's low byte doesn't make a read port** (marks 4, 5, 9, 10): with 0x1F880A and words
-  0x22000A and 0x23000A third and fourth, 0x30A and 0x30B never got the count; with 0x1F8808 and eight words,
-  0x22000A fifth, 0x30C kept our marker. Every word we gave had bit 21 set. In 1.07's tables every write word has
-  it (0x22xxxx, 0x25xxxx) and every read word has it clear (Delay's 0x21CB4 and 0x37CB4, sessions 29–31; Comp's
-  0x020010 and 0x030010): **bit 21 says write**. The low byte is then 8 + the number of reads (Delay's 0x0C with
-  four, Comp's 0x0A with two, the others' 0x08 with none), which nothing seen contradicts. A read word at one of
-  the first four ports (Comp's) remains to be seen.
+- **Words with bit 21 set read nothing** (marks 4, 5, 9, 10): with 0x1F880A and words 0x22000A and 0x23000A third
+  and fourth, 0x30A and 0x30B never got the count; with 0x1F8808 and eight words, 0x22000A fifth, 0x30C kept our
+  marker. Every word we gave had bit 21 set. In 1.07's tables every write word has it (0x22xxxx, 0x25xxxx) and
+  every read word has it clear (Delay's 0x21CB4 and 0x37CB4, sessions 29–31; Comp's 0x020010 and 0x030010):
+  **bit 21 says write**. (First written here as "the low byte doesn't make a read port": it does, for the words
+  with bit 21 clear; see "1.07's Reverb on the model" below.)
 - **Tape Echo after the Looper read 0** (mark 2): over 2 s with nothing playing, Tape Echo's ports (the second place
   this time; the Looper had been in the first) held 0 in every audio word, and only the fraction ports moved (its
   wow). Playing the pad through it (mark 3), the read ports followed the write ports, as on the model. The two
@@ -1823,9 +1847,8 @@ write port each sample, the ports loaded).
 - In the reads of data memory, a few words (0x30A, 0x30C, 0x30F) alternated between our marker and older values
   from one read to the next, as if the CPU read either of the two banks (session 4).
 
-On the model: a table word with bit 21 set writes, with it clear reads (the control word gives only the first port);
-the second place's table, ports and requests are measured, no longer guesses. A read at one of the first four
-ports is counted as a guess (Comp's two).
+On the model: a table word with bit 21 set writes, with it clear reads; the second place's table, ports and
+requests are measured, no longer guesses.
 
 ### On the chip: probe session 48 (2026-12-19)
 
@@ -1878,14 +1901,13 @@ word, so 1.07 sets every effect up alike on both, and the differences are the mo
   Pitch and the DJFX Looper and took Delay's echoes away. (Tape Echo, in the first place, echoed all along; first
   written here as in the second.)
 - **Which table words read.** The model had taken the first four ports as writes always, so Comp (its program
-  stores 0x308 and 0x309 and loads 0x30A and 0x30B) read nothing and multiplied its input by 0. The rule first
-  taken here, the control word's low byte as the first read port (Comp's 0x1F880A), session 49 disproved: each
-  word's bit 21 says it (see session 49). Reverb's table has eight words, all writes, and its program stores 13
-  ports and loads 21 with no read request, so how its tail is read is open.
+  stores 0x308 and 0x309 and loads 0x30A and 0x30B) read nothing and multiplied its input by 0. The control
+  word's low byte is the first read port (Comp's 0x1F880A); which words read, their bit 21 says (session 49), and
+  Reverb's table, read here as eight words, has 34 ("1.07's Reverb on the model" below).
 - **Results on the fixed model**, the same session in the emulator (parts above −60 dB, the model against the chip):
   Delay within 0.3 dB, its echoes and tail too; the DJFX Looper within 0.3 dB; Tape Echo within 0.2 dB, tail too;
-  Pitch from −0.9 to +4 dB; Comp 4.5–5 dB louder throughout; Reverb from −2.0 to +0.7 dB but still no tail (with session 49's
-  rule its eight table words are all writes: −4.5 to +4.6 dB, no tail).
+  Pitch from −0.9 to +4 dB; Comp 4.5–5 dB louder throughout; Reverb from −2.0 to +0.7 dB but still no tail (its table read as
+  eight words; with all 34, within 0.1 dB and its tail too: "1.07's Reverb on the model").
 - **What is left in the delay memory.** On the model, Tape Echo played 0.75 s of an earlier sound (−29 to −43 dB)
   before the test sound; the chip's recording is silent there. (Not the Looper's recording through a shared table,
   as first written here: the unit's working RAM shows the Looper in the second place and Tape Echo in the first.)
