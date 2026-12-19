@@ -290,9 +290,18 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   no error, every pad resampled. EQUALIZER, ISOLATOR and SUBSONIC match the model to the last bits; three are
   silent on the model (PITCH, COMP, DJFX LOOPER). Findings in `wsp.md` (On the chip: probe session 48).
   Afterwards, from 1.07's tables: core 1 has two places for an effect, each with its own delay table and ports, and
-  a table's control word says which ports read; with both on the model, the three sound and 9 of the 15 effects
+  a table's control word says which ports read; with both on the model, the three sound and 8 of the 15 effects
   match the chip within 0.5 dB part by part. To measure: the second place's table and ports, and whether the delay
   memory is cleared when the effect changes.
+  Session 49 ([checklist](wsp-probe-session-49.md), `session49`): part 1 repeats session 48's LOOPER-then-TAPE
+  ECHO steps and reads the delay ports while nothing plays; part 2, our own programs: tables at 0x3014 and 0x3050,
+  the control word's read start, read requests at 0x232 and 0x247, Reverb's form of control word, and a table
+  cleared and set again. The probe now writes core 1 back from its background task (in the UI task, where a
+  session with KEYs runs, 1.07 stopped in the emulator). Run 2026-12-19: all 12 marks, no error. The second place
+  as the model had it (a table at 0x3050, ports and requests 0x28 higher); a request reads with either table; a
+  table word's bit 21 says write, not the control word's low byte; Tape Echo after the Looper read 0, but the two
+  didn't share a table this time; the table-clearing test read nothing (its words had bit 21 set). Findings in
+  `wsp.md` (On the chip: probe session 49).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

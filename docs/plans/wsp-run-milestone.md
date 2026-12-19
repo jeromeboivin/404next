@@ -485,9 +485,17 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     Filter+Drive and the sound before any effect are a steep low-pass on the model where the chip passes the
     sound dry. PITCH, COMP and DJFX LOOPER are silent on the model. *Then:* the model gets the second place's delay
     table and ports (0x3050, 0x28 higher) and the read ports from the table's control word. All 15 sound; EQ,
-    ISOLATOR, SUBSONIC, BIT CRASH, OCTAVE, DELAY, DJFX LOOPER and TAPE ECHO match within 0.5 dB in every part,
-    REVERB too except its tail. Left: REVERB's tail, COMP 5 dB loud, PITCH, VOICE TRANS and DISTORTION a few dB
+    ISOLATOR, SUBSONIC, BIT CRASH, OCTAVE, DELAY, DJFX LOOPER and TAPE ECHO match within 0.5 dB in every part;
+    REVERB is off by a few dB and has no tail. Left: REVERB's tail, COMP 5 dB loud, PITCH, VOICE TRANS and DISTORTION a few dB
     off, FILTER+DRIVE and the start-up sound low-passed, and the delay memory not cleared between effects.
+27. **The two places and the delay memory.** Probe session 49 ([checklist](wsp-probe-session-49.md)) measures what
+    the model took from 1.07's tables after session 48: the second place's table at 0x3050 and its ports and read
+    requests 0x28 higher, the control word's read start (0x1F880A, 0x1FB032), Reverb's form (0x1F8808 with eight
+    words), and what a cleared table does to the delay memory and its pointer; and reads the delay ports after
+    TAPE ECHO is chosen following the DJFX LOOPER, where the model plays the Looper's recording back. *2026-12-19.*
+    All 12 marks. The second place is measured; reads and writes go by each table word's bit 21. Still open:
+    whether a cleared table clears the delay memory or stops its pointer, and why the model's Tape Echo played an
+    earlier sound in session 48 where the chip was silent.
 
 ## Exit criteria
 

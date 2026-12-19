@@ -5412,6 +5412,172 @@ def session48():
     return '\n'.join(lines) + '\n'
 
 
+def session49():
+    """The forty-ninth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 27): the two places
+    1.07 loads an effect in, and what is left in the delay memory. Part 1 (marks 1-3), 1.07's own effects, the probe
+    pressing the keys as in session 48: DJFX LOOPER chosen and pad A1 resampled through it onto A2, then TAPE ECHO
+    chosen (in the same place, with the same table words, as in session 48), and the delay ports of both places read
+    every 50 ms for 2 s while nothing plays: on the model they hold the Looper's recording. Part 2 (marks 4-10), our
+    own programs and tables on core 1, after the effect is switched off: a count stored at a write port each sample
+    and the read ports loaded, with tables at 0x3014 and at 0x3050, the control word's split, read requests at 0x232
+    and 0x247, a control word whose reads start with its writes and eight words (Reverb's form), and a table cleared
+    and set again. Our own numbers throughout."""
+    lines = ['# WSP probe, session 49 (docs/plans/wsp-probe-session-49.md). Made by scripts/wsp-probe.py session49.',
+             '# The CTRL knobs fully right; pad A1 holds the test sound (sound48), A2 is empty.',
+             "# The probe presses the keys; the display is the Play page's until the end. Core 1 is written to from",
+             '# MARK 4, and put back at the end.', '']
+    add = lines.append
+    ids = {'RESAMPLE': 33, 'REC': 32, 'MFX': 30, 'FX 5': 29}
+    ids.update({str(n): n for n in range(1, 13)})
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def tap(key):
+        add(f'KEY {ids[key]} 1')
+        add('WAIT 100')
+        add(f'KEY {ids[key]} 0')
+        add('WAIT 100')
+
+    def ports():
+        add('READMEM 1 0x308 0x18')
+        add('READMEM 1 0x330 0x18')
+
+    # Part 1: 1.07's effects. The working RAM read here holds 1.07's tables: keep the results local.
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    new_mark('DJFX LOOPER chosen; A1 resampled through it onto A2 (as for B3 in session 48)')
+    tap('FX 5')
+    add('READMEM 1 0x3000 0x90')
+    tap('RESAMPLE')
+    tap('REC')
+    tap('2')
+    tap('REC')
+    add('WAIT 300')
+    tap('1')
+    add(f'WAIT {SESSION48_RECORD_MS}')
+    tap('REC')
+    add('WAIT 2500   # the sample written')
+    tap('1')
+    add('WAIT 3500   # played once')
+    new_mark('TAPE ECHO chosen (MFX + pad 2); nothing playing: the delay ports of both places every 50 ms, 2 s')
+    add('KEY 30 1')
+    add('WAIT 100')
+    tap('2')
+    add('KEY 30 0')
+    add('WAIT 100')
+    add('READMEM 1 0x3000 0x90')
+    for _ in range(40):
+        ports()
+        add('WAIT 50')
+    new_mark('pad A1 played through TAPE ECHO: the ports while it sounds, every 100 ms; then TAPE ECHO off')
+    tap('1')
+    for _ in range(20):
+        ports()
+        add('WAIT 100')
+    add('WAIT 2000')
+    tap('MFX')
+    add('WAIT 1000')
+    add('READMEM 1 0x3000 0x90')
+
+    # Part 2: our own programs.
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    copy = step(scale=1)                                   # X x 0.5 x 2: X itself, as the result
+
+    def tables(first=(), second=()):
+        for at, table in ((0x3014, first), (0x3050, second)):
+            for i in range(9):
+                add(f'MEM 1 {at + i:#06x} {table[i] if i < len(table) else 0:#010x}')
+
+    def count(comment, to, loads, first=(), second=(), request=None, words=()):
+        # Each sample the third register counts up 0x2000 and is stored at the write port `to` and at 0x27F; with
+        # `request` (port, address), the second register is set to the address and the kind-0 step made at the port;
+        # then each of `loads` is loaded and copied to 0x260 on. `words` are put in data memory first.
+        new_mark(comment)
+        add('CLEAR 1 0 64')
+        tables(first, second)
+        for a, v in words:
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+        put([step(hw0=0x1060, coef=0, bit15=False)], 0)    # the third register = 0
+        add('WAIT 10')
+        program = [step(hw0=0x1550, coef=0x0002, bit15=False), plain, store(to, 3), store(0x27F, 3)]
+        if request:
+            port, address = request
+            program += [step(hw0=0x0060, coef=address >> 16, bit15=False),
+                        step(hw0=0x0440, coef=(address & 0xFFFF) >> 8, bit15=False), (0x0000, port, 0x0000)]
+        for i, a in enumerate(loads):
+            program.extend([k(4, a), plain, copy, store(0x260 + i)])
+        assert len(program) <= 63
+        add(f'# 0x260-: {", ".join(f"{a:#05x}" for a in loads)} loaded; 0x27F: the count (0x2000 a sample, stored at'
+            f' {to:#05x})')
+        put(program, 1)
+        put([(0, 0, 0)], 0)
+        for wait in (10, 90, 400):
+            add(f'WAIT {wait}')
+            add('READMEM 1 0x260 0x20')
+            add('READMEM 1 0x300 0x50')
+            add('READMEM 1 0x3014 9')
+            add('READMEM 1 0x3050 9')
+
+    marker = 0x005A5A00
+    add('')
+    add("# Part 2: 1.07's program cleared; both tables cleared before each mark")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    count('a table at 0x3014, control word 0x1F880A: the count at 0x308; are 0x30A and 0x30B read ports (the count'
+          ' 10 + 4 samples back)?', 0x308, [0x30A, 0x30B, 0x30C, 0x332],
+          first=[0x001F880A, 0x00220000, 0x00230000, 0x0022000A, 0x0023000A], words=[(0x30C, marker)])
+    count('a table at 0x3050 only, control word 0x1FB032: the count at 0x330; is 0x332 a read port? 0x30A not?',
+          0x330, [0x332, 0x333, 0x30A, 0x30C],
+          second=[0x001FB032, 0x00250000, 0x00260000, 0x0025000A, 0x0026000A], words=[(0x30A, marker)])
+    count('a table at 0x3014 only (0x1F8808, one word): the count at 0x308; a request at 0x232 for 0x20002800: does'
+          ' 0x332 read without a table at 0x3050?', 0x308, [0x332, 0x333, 0x334, 0x30A],
+          first=[0x001F8808, 0x00220000], request=(0x232, 0x20002800))
+    count('a table at 0x3050 only (0x1FB030, one word): the count at 0x330; a request at 0x232 for 0x50002800 (the'
+          ' word + 2, half a word): 0x332-0x334 the count 7 and 8 samples back, the fraction?', 0x330,
+          [0x332, 0x333, 0x334, 0x30A], second=[0x001FB030, 0x00250000], request=(0x232, 0x50002800))
+    count('the same, the request at 0x247 (MFX 20\'s last): 0x347-0x349?', 0x330, [0x347, 0x348, 0x349, 0x332],
+          second=[0x001FB030, 0x00250000], request=(0x247, 0x50002800))
+    count('control word 0x1F8808 with eight words (as Reverb\'s): the count at 0x308; the fifth word 10 after the'
+          ' first: is 0x30C a read port (the count) or not (the marker stays)?', 0x308, [0x30C, 0x30D, 0x30A, 0x30F],
+          first=[0x001F8808, 0x00220000, 0x00221000, 0x00222000, 0x00223000, 0x0022000A, 0x0022100A, 0x0022200A,
+                 0x0022300A], words=[(0x30C, marker), (0x30D, marker), (0x30F, marker)])
+    count('a 0x1F880A table with its reads 44,100 samples (1 s) behind: the count at 0x308, read back at 0x30A',
+          0x308, [0x30A, 0x30B, 0x30C, 0x332], first=[0x001F880A, 0x00220000, 0x00230000, 0x0022AC44, 0x0023AC44])
+    new_mark('that table cleared for 200 ms, the program running, then set again; 0x30A right after: about 52,900'
+             ' samples back (the pointer stopped while cleared), 44,103 (it went on), or 0 (the memory cleared)?')
+    add('WAIT 800   # 1.3 s of counts written')
+    add('READMEM 1 0x260 0x20')
+    add('MEM 1 0x3014 0')
+    add('READMEM 1 0x260 0x20')
+    add('WAIT 200')
+    add('READMEM 1 0x260 0x20')
+    add('MEM 1 0x3014 0x001F880A')
+    for _ in range(3):
+        add('READMEM 1 0x260 0x20')
+    for wait in (10, 300, 1100):
+        add(f'WAIT {wait}')
+        add('READMEM 1 0x260 0x20')
+    add('CLEAR 1 0 64')
+    tables()
+    new_mark('the end: core 1 put back by the probe')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -5563,6 +5729,9 @@ def main():
     g48.add_argument('--asm', help='also write them as an experiment file here')
     s48 = sub.add_parser('sound48', help="session 48's test sound, as a WAV file")
     s48.add_argument('-o', required=True)
+    g49 = sub.add_parser('session49', help="the forty-ninth session's experiments, as text")
+    g49.add_argument('-o', help='file to write (default: standard output)')
+    g49.add_argument('--asm', help='also write them as an experiment file here')
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
     g47.add_argument('-o', help='file to write (default: standard output)')
     g47.add_argument('--asm', help='also write them as an experiment file here')
@@ -5586,7 +5755,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

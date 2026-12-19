@@ -8,7 +8,7 @@
 
    Only core 1, the effects core, is written to; core 0, the mixer, is only read. Before the first record the probe
    saves core 1's program (1536 steps) and working RAM (0x3000-0x30BF), and after the last it writes them back, as
-   RESTORE does. 1.07 itself rewrites core 1's program and working RAM while it runs, to change effects.
+   RESTORE does (in a session with KEYs, don't use RESTORE: it runs in the UI task). 1.07 itself rewrites core 1's program and working RAM while it runs, to change effects.
 
    PROBE.IN: the magic "WPI1", then 16-byte records, each a command byte, a core byte (0 or 1), two zero bytes and
    three big-endian words a, b, c. Indexes are those of the index register: data memory 0x000-0x3FF, steps at
@@ -440,7 +440,6 @@ static void step(int ms) {
         }
     }
     send_end();
-    if (p.wrote) restore();
     p.state = S_SAVE;
 }
 
@@ -467,6 +466,9 @@ static void pr_tick(int ms) {
     if (p.state == S_RUN && p.err) p.state = S_SAVE;
     if (p.state == S_LOAD || p.state == S_SAVE) {
         knob_unhook();
+        /* Here, in the background task, not at the experiments' end: in a session with KEYs that is the UI task's
+           knob scan, and 1.07 stopped there after the write-back (in the emulator, with an address error). */
+        if (p.wrote) restore();
         if (p.out) save();
         p.state = S_DONE;
     }

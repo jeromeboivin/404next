@@ -1794,6 +1794,39 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 49 (2026-12-19)
+
+The forty-ninth run ([checklist](../plans/wsp-probe-session-49.md)): all 12 marks, no error; the probe pressed the
+keys, the knobs fully right. Part 1, 1.07's effects: the DJFX Looper chosen and A1 resampled through it, then Tape
+Echo chosen, the delay ports read while nothing played. Part 2, our own programs and tables (a count stored at a
+write port each sample, the ports loaded).
+
+- **The second place measured** (marks 7, 8): with a table at 0x3050 only (control word 0x1FB030, one word
+  0x250000), the count stored at 0x330 went to the delay memory, and read requests at 0x232 and 0x247 read ports
+  0x332–0x334 and 0x347–0x349: the count from 7 and 8 samples before, then the fraction 0x40000000, as 0x20A reads
+  0x30A–0x30C.
+- **A request reads whichever place's table is set** (mark 6): with only the table at 0x3014, a request at 0x232 for
+  0x20002800 read the count stored at 0x308, 7 and 8 samples back. The requests read the delay memory by address.
+- **The control word's low byte doesn't make a read port** (marks 4, 5, 9, 10): with 0x1F880A and words
+  0x22000A and 0x23000A third and fourth, 0x30A and 0x30B never got the count; with 0x1F8808 and eight words,
+  0x22000A fifth, 0x30C kept our marker. Every word we gave had bit 21 set. In 1.07's tables every write word has
+  it (0x22xxxx, 0x25xxxx) and every read word has it clear (Delay's 0x21CB4 and 0x37CB4, sessions 29–31; Comp's
+  0x020010 and 0x030010): **bit 21 says write**. The low byte is then 8 + the number of reads (Delay's 0x0C with
+  four, Comp's 0x0A with two, the others' 0x08 with none), which nothing seen contradicts. A read word at one of
+  the first four ports (Comp's) remains to be seen.
+- **Tape Echo after the Looper read 0** (mark 2): over 2 s with nothing playing, Tape Echo's ports (the second place
+  this time; the Looper had been in the first) held 0 in every audio word, and only the fraction ports moved (its
+  wow). Playing the pad through it (mark 3), the read ports followed the write ports, as on the model. The two
+  tables' words didn't overlap, so this doesn't show whether the chip keeps another effect's writes.
+- **Mark 11 tested nothing**: its read words had bit 21 set too, so 0x30A never read, before or after the table
+  was cleared. Whether clearing a table clears the delay memory or stops its pointer is still open.
+- In the reads of data memory, a few words (0x30A, 0x30C, 0x30F) alternated between our marker and older values
+  from one read to the next, as if the CPU read either of the two banks (session 4).
+
+On the model: a table word with bit 21 set writes, with it clear reads (the control word gives only the first port);
+the second place's table, ports and requests are measured, no longer guesses. A read at one of the first four
+ports is counted as a guess (Comp's two).
+
 ### On the chip: probe session 48 (2026-12-19)
 
 The forty-eighth run ([checklist](../plans/wsp-probe-session-48.md)): all 16 marks, no error. The probe pressed
@@ -1842,20 +1875,22 @@ word, so 1.07 sets every effect up alike on both, and the differences are the mo
   table words move by 0x30000 (Comp: 0x220000, 0x230000 in the first; 0x250000, 0x260000 in the second). 1.07
   clears the table of the place it leaves. Each of the 34 effects stores its output at one pair or the other.
   The model knew only the first place: an effect in the second had no delay memory. In session 48 that silenced
-  Pitch and the DJFX Looper, took Delay's echoes away, and made Tape Echo look right (with no echo at all).
-- **The control word gives the ports**: bits 14–8 the first write port and bits 7–0 the first read port, by offset
-  from 0x300. Delay's 0x1F880C writes 0x308–0x30B and reads 0x30C–0x30F, as sessions 29 and 30 measured; Comp's
-  0x1F880A writes 0x308 and 0x309 and reads 0x30A and 0x30B (its program stores the first two and loads the other
-  two), or 0x1FB032 in the second place. The model had taken the first four ports as writes always, so Comp read
-  nothing and multiplied its input by 0. The other effects' tables start both at 0x08 (or 0x30): Reverb's has
-  eight words, and its program stores 13 ports and loads 21 with no read request, so how its tail is read is open.
+  Pitch and the DJFX Looper and took Delay's echoes away. (Tape Echo, in the first place, echoed all along; first
+  written here as in the second.)
+- **Which table words read.** The model had taken the first four ports as writes always, so Comp (its program
+  stores 0x308 and 0x309 and loads 0x30A and 0x30B) read nothing and multiplied its input by 0. The rule first
+  taken here, the control word's low byte as the first read port (Comp's 0x1F880A), session 49 disproved: each
+  word's bit 21 says it (see session 49). Reverb's table has eight words, all writes, and its program stores 13
+  ports and loads 21 with no read request, so how its tail is read is open.
 - **Results on the fixed model**, the same session in the emulator (parts above −60 dB, the model against the chip):
   Delay within 0.3 dB, its echoes and tail too; the DJFX Looper within 0.3 dB; Tape Echo within 0.2 dB, tail too;
-  Pitch from −0.9 to +4 dB; Comp 4.5–5 dB louder throughout; Reverb within 0.7 dB but still no tail.
-- **What 1.07 leaves in the delay memory.** On the model, Tape Echo, chosen after the DJFX Looper in the second
-  place, played 0.75 s of the Looper's recording (−29 to −43 dB) before the test sound: the two tables are the same
-  (0x250000, 0x252800). The chip's recording is silent there. Either the chip or 1.07 clears the delay memory when
-  an effect changes, or it reads 0 for a time; nothing in the emulator writes the delay memory but the programs.
+  Pitch from −0.9 to +4 dB; Comp 4.5–5 dB louder throughout; Reverb from −2.0 to +0.7 dB but still no tail (with session 49's
+  rule its eight table words are all writes: −4.5 to +4.6 dB, no tail).
+- **What is left in the delay memory.** On the model, Tape Echo played 0.75 s of an earlier sound (−29 to −43 dB)
+  before the test sound; the chip's recording is silent there. (Not the Looper's recording through a shared table,
+  as first written here: the unit's working RAM shows the Looper in the second place and Tape Echo in the first.)
+  On the model the delay memory is one ring with one pointer, so each write port sweeps all of it in 2^21 samples
+  (47.5 s) and a read can meet any effect's writes from about that long before. See session 49.
 
 ### On the chip: probe session 47 (2026-12-18)
 
