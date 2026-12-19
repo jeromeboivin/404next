@@ -1831,6 +1831,32 @@ The same session ran in the emulator on the core model, and `scripts/compare-res
 - The recordings start at different times before the sound: 0.26 s on the unit, 0.75 s in the emulator; the
   emulated recordings are 0.5 s longer.
 
+**Why three effects were silent: the delay tables** (found in the emulator from 1.07's own programs and tables,
+after the session; working RAM read back on the unit after each effect was chosen matched the emulator's word for
+word, so 1.07 sets every effect up alike on both, and the differences are the model's):
+
+- **1.07 loads an effect in one of two places on core 1**, alternating from one effect to the next. In the first,
+  the program reads its input at 0x201/0x203 and stores its output at 0x210/0x212; its delay table is at 0x3014,
+  its delay ports from 0x308, its read requests at 0x20A–0x21F. In the second (where Filter+Drive is at start-up),
+  0x205/0x207 and 0x214/0x216, a table at 0x3050, ports from 0x330 and requests from 0x232: all 0x28 higher. The
+  table words move by 0x30000 (Comp: 0x220000, 0x230000 in the first; 0x250000, 0x260000 in the second). 1.07
+  clears the table of the place it leaves. Each of the 34 effects stores its output at one pair or the other.
+  The model knew only the first place: an effect in the second had no delay memory. In session 48 that silenced
+  Pitch and the DJFX Looper, took Delay's echoes away, and made Tape Echo look right (with no echo at all).
+- **The control word gives the ports**: bits 14–8 the first write port and bits 7–0 the first read port, by offset
+  from 0x300. Delay's 0x1F880C writes 0x308–0x30B and reads 0x30C–0x30F, as sessions 29 and 30 measured; Comp's
+  0x1F880A writes 0x308 and 0x309 and reads 0x30A and 0x30B (its program stores the first two and loads the other
+  two), or 0x1FB032 in the second place. The model had taken the first four ports as writes always, so Comp read
+  nothing and multiplied its input by 0. The other effects' tables start both at 0x08 (or 0x30): Reverb's has
+  eight words, and its program stores 13 ports and loads 21 with no read request, so how its tail is read is open.
+- **Results on the fixed model**, the same session in the emulator (parts above −60 dB, the model against the chip):
+  Delay within 0.3 dB, its echoes and tail too; the DJFX Looper within 0.3 dB; Tape Echo within 0.2 dB, tail too;
+  Pitch from −0.9 to +4 dB; Comp 4.5–5 dB louder throughout; Reverb within 0.7 dB but still no tail.
+- **What 1.07 leaves in the delay memory.** On the model, Tape Echo, chosen after the DJFX Looper in the second
+  place, played 0.75 s of the Looper's recording (−29 to −43 dB) before the test sound: the two tables are the same
+  (0x250000, 0x252800). The chip's recording is silent there. Either the chip or 1.07 clears the delay memory when
+  an effect changes, or it reads 0 for a time; nothing in the emulator writes the delay memory but the programs.
+
 ### On the chip: probe session 47 (2026-12-18)
 
 The forty-seventh run ([checklist](../plans/wsp-probe-session-47.md)): all 17 marks, no error; DJFX LOOPER on, the
@@ -1913,8 +1939,12 @@ register write), are made during start-up before any effect is chosen, in every 
   loads 0x20D and 0x20F as well, and stores at its input words 0x201 and 0x203. Core 0 stores 0x20C and 0x20E, which
   no other program loads (session 43's ring: they arrive at 0x20D and 0x20F a sample later), so COMP most likely
   takes a second feed from core 0, which the emulator doesn't give it.
+  *Not so (session 48):* COMP's delay table reads two ports where the model wrote them; with the control word read
+  as it is now, COMP sounds on the model without any feed from core 0.
 - **Every program's input and output words are the same:** 0x201/0x203 in, 0x210/0x212 out, and 0x224/0x226 stored,
   except Filter+Drive's (0x205/0x207 in, 0x214/0x216 out).
+  *Session 48:* these are the two places 1.07 loads an effect in, alternately; Filter+Drive, the start-up program,
+  was in the second, the others here in the first. Chosen after another effect, any of them can be in either.
 - **With guesses (11):**
 
   | Effect | What the model guesses |

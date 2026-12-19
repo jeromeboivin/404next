@@ -124,10 +124,11 @@ def compare(chip, emu, lag):
 
 
 def start(x):
-    """The first frame of the sound: the sweep's start (the first frame above -40 dB) less 0.25 s. 1.07 fades a
-    pad's first 128 frames in, so the click at 0 doesn't come through."""
+    """The first frame of the sound: the sweep's start (the first frame above -20 dB) less 0.25 s. 1.07 fades a
+    pad's first 128 frames in, so the click at 0 doesn't come through; and an echo of an earlier sound, left in the
+    delay memory, can come before it, quieter."""
     for i, v in enumerate(x):
-        if abs(v) > 328:
+        if abs(v) > 3277:
             return max(0, i - int(SWEEP[0] * RATE))
     return 0
 

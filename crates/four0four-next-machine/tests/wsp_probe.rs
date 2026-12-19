@@ -660,7 +660,8 @@ fn key_presses_buttons_on_1_07s_play_page() {
 
 /// Session 48 in the emulator: the effects on the core model, resampled as on the unit. About four minutes of
 /// machine time, so it runs only when asked: `cargo test --release --test wsp_probe -- --ignored session_48`.
-/// With WSP_PROBE_PADS set to a folder, it writes the resampled pads there as WAV files (A2.WAV ...).
+/// With WSP_PROBE_PADS set to a folder, it writes the resampled pads there as WAV files (A2.WAV ...); with
+/// WSP_PROBE_OUT set to a file, the results there, as the probe's PROBE.OUT.
 #[test]
 #[ignore]
 fn session_48_resamples_every_effect() {
@@ -679,7 +680,11 @@ fn session_48_resamples_every_effect() {
 
     let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
     until(&mut m, "End", ms(300_000));
-    let r = records(&results(&mut m));
+    let w = results(&mut m);
+    if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
+        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    let r = records(&w);
     assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
     assert_eq!(marks(&r), (1..=16).collect::<Vec<_>>());
 

@@ -62,6 +62,10 @@
 //!   0x8200, 0x8400 and 0x9060, session 46 0x90E0; session 47 format 11 0xC200);
 //! - format 01's register write in forms other than those sessions 33, 42 and 45 measured (those
 //!   1.07's effects, core 0 and the MFX use);
+//! - the second place 1.07 loads an effect in (session 48) has its delay table at 0x3050 and its
+//!   delay ports and read requests 0x28 above the first's, as 1.07's tables and programs give
+//!   them, not measured; and a delay table whose control word starts its reads where its writes
+//!   start (Reverb's) writes four ports and reads the rest;
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
 //!   shares its word as at 0x200 up; the two moving constants do nothing but count.
@@ -97,6 +101,16 @@ pub const WORDS: usize = 1024;
 pub const RAM_WORDS: usize = 192;
 /// The delay memory's words (8 MB).
 const DELAY_WORDS: usize = 1 << 21;
+/// The delay tables in the working RAM, one for each of the two places 1.07 loads an effect
+/// (session 48): the first at 0x3014, for an effect fed at 0x201, with its ports from 0x308 and
+/// its read requests at 0x20A–0x21F; the second at 0x3050, for an effect fed at 0x205, with all
+/// of these 0x28 higher. 1.07 alternates between the two from one effect to the next and clears
+/// the table it leaves.
+const TABLES: [usize; 2] = [0x14, 0x50];
+/// How much higher the second place's ports and read requests are.
+const SECOND: u16 = 0x28;
+/// Read-port groups a request can reach, by offset from 0x300 (the second place's to 0x347).
+const REQUESTS: usize = 0x48;
 
 /// The scale field's factors (second halfword bits 14–13; session 9).
 const SCALE: [i64; 4] = [1, 2, 4, 16];
@@ -153,7 +167,7 @@ pub struct Core {
     /// Read addresses a program set for groups of three read ports (by the first port's
     /// offset from 0x300), as the second register held them: word address above bit 12, fraction
     /// below.
-    pub read_address: [Option<u32>; 0x20],
+    pub read_address: [Option<u32>; REQUESTS],
     unmodelled: BTreeMap<&'static str, u64>,
 }
 
@@ -179,7 +193,7 @@ impl Core {
             written: 0,
             delay: Vec::new(),
             delay_pointer: 0,
-            read_address: [None; 0x20],
+            read_address: [None; REQUESTS],
             unmodelled: BTreeMap::new(),
         }
     }
@@ -416,7 +430,7 @@ impl Core {
     fn pass(&mut self, skip: bool, mut watch: impl FnMut(usize, &Core)) {
         // A request reads in the sample it is made only (session 47: after the Looper's program was
         // cleared, its requests at 0x20D, 0x210 and 0x213 no longer wrote over 0x20C's ports).
-        self.read_address = [None; 0x20];
+        self.read_address = [None; REQUESTS];
         let mut pc = 0usize;
         let mut jump: Option<usize> = None; // where the pass goes after the step that runs next
         let mut end_after = false;
@@ -578,10 +592,15 @@ impl Core {
             // register as an address for that port and the two after it. DJFX Looper gives the
             // address just before, and reads the three ports just after. Sessions 32 and 35
             // measured the ports 1.07's five effects use, session 47 those of MFX 20 and 21.
+            // The second place's requests are 0x28 higher (session 48, from 1.07's programs).
             if format != 3 && kind == 0 && (0x20A..0x220).contains(&addr) {
                 if !MEASURED_PORTS.contains(&addr) {
                     self.guess("a read request at a port sessions 32, 35 and 47 didn't measure");
                 }
+                self.read_address[(addr - 0x200) as usize] = Some(before.1 as u32);
+            }
+            if format != 3 && kind == 0 && (0x20A + SECOND..0x220 + SECOND).contains(&addr) {
+                self.guess("a read request in the second place (the first's + 0x28)");
                 self.read_address[(addr - 0x200) as usize] = Some(before.1 as u32);
             }
 
@@ -630,33 +649,54 @@ impl Core {
     }
 
     /// The delay memory's transfers, once a sample (session 29): with a table in the working RAM
-    /// at 0x3014 (a control word, then one word a port), data words 0x308–0x30B are written to and
-    /// 0x30C–0x30F read from the 8 MB memory at the port's word + a pointer that goes down by one a
-    /// sample, modulo 2^21. Seen with 1.07's Delay table: 0x30C reading what 0x308 held, and 0x30E
-    /// what 0x309 held, 0x15886 + 4 samples before (sessions 29, 30), and 0x30A and 0x30B writing
-    /// at their words (read back by a request, session 35); nothing moving with the table cleared.
+    /// (a control word, then one word a port: [`TABLES`]), data words from the first write port are
+    /// written to, and from the first read port read from, the 8 MB memory at the port's word + a
+    /// pointer that goes down by one a sample, modulo 2^21. Seen with 1.07's Delay table: 0x30C
+    /// reading what 0x308 held, and 0x30E what 0x309 held, 0x15886 + 4 samples before (sessions 29,
+    /// 30), and 0x30A and 0x30B writing at their words (read back by a request, session 35); nothing
+    /// moving with the table cleared.
+    ///
+    /// The control word's bits 14–8 are the first write port and bits 7–0 the first read port, by
+    /// offset from 0x300 (session 48, from 1.07's tables: Delay's 0x880C writes 0x308–0x30B and
+    /// reads 0x30C up; Comp's 0x880A writes 0x308, 0x309 and reads 0x30A, 0x30B, or in the second
+    /// place 0xB032, 0x330 up and 0x332 up). With both the same (0x8808, the other effects') the
+    /// model keeps four writes, then reads, a guess once a read port's word is set.
     fn delay_transfers(&mut self) {
-        if self.ram[0x14] == 0 {
+        let active = TABLES.map(|t| self.ram[t] != 0);
+        if !active.contains(&true) {
             return;
         }
         if self.delay.is_empty() {
             self.delay = vec![0; DELAY_WORDS];
         }
         let p = self.delay_pointer;
-        for i in 0..8 {
-            let entry = self.ram[0x15 + i];
-            if entry == 0 {
-                continue;
+        for (&t, _) in TABLES.iter().zip(active).filter(|(_, on)| *on) {
+            let control = self.ram[t];
+            let (write, read) = ((control >> 8 & 0x7F) as usize, (control & 0xFF) as usize);
+            let writes = if read > write { read - write } else { 4 };
+            if t != TABLES[0] {
+                self.guess("the second place's delay table and ports (the first's + 0x28)");
             }
-            // The reads land 3 samples later than the table's distance alone gives (session 30).
-            let at = (p
-                .wrapping_add(entry)
-                .wrapping_add(if i < 4 { 0 } else { 3 }) as usize)
-                & (DELAY_WORDS - 1);
-            if i < 4 {
-                self.delay[at] = self.data[0x308 + i];
-            } else {
-                self.data[0x308 + i] = self.delay[at];
+            if read <= write && self.ram[t + 1 + writes..t + 9].iter().any(|&e| e != 0) {
+                self.guess("a delay table whose reads start where its writes do");
+            }
+            for i in 0..8 {
+                let entry = self.ram[t + 1 + i];
+                let port = 0x300 + write + i;
+                if entry == 0 || port >= 0x380 {
+                    continue;
+                }
+                // The reads land 3 samples later than the table's distance alone gives (session 30).
+                let at = (p
+                    .wrapping_add(entry)
+                    .wrapping_add(if i < writes { 0 } else { 3 })
+                    as usize)
+                    & (DELAY_WORDS - 1);
+                if i < writes {
+                    self.delay[at] = self.data[port];
+                } else {
+                    self.data[port] = self.delay[at];
+                }
             }
         }
         // A read address gives its port the word there, the next port the word after (older),
@@ -2186,6 +2226,71 @@ mod tests {
         c.data[0x30C] = 0x005A_5A00;
         c.run_sample();
         assert_eq!(c.data[0x30C], 0x005A_5A00);
+    }
+
+    /// A count stored at `write` each sample comes back at `read`, `distance` + 3 samples later,
+    /// with the table `table` at working RAM `at`; and what else `read` held before.
+    fn round_trip(at: usize, table: &[u32], write: usize, read: usize, distance: usize) -> Core {
+        let mut c = Core::new();
+        c.ram[at..at + table.len()].copy_from_slice(table);
+        c.data[write] = 0x1234_5600;
+        c.run_sample();
+        c.data[write] = 0;
+        for _ in 1..distance + 3 {
+            c.run_sample();
+            assert_eq!(c.data[read], 0, "{read:#x}");
+        }
+        c.run_sample();
+        assert_eq!(c.data[read], 0x1234_5600, "{read:#x}");
+        c
+    }
+
+    #[test]
+    fn the_control_word_says_where_the_reads_start() {
+        // Session 48, from 1.07's tables: Comp's 0x880A writes 0x308 and 0x309, and reads 0x30A
+        // and 0x30B (its program stores the first two and loads the other two).
+        let c = round_trip(
+            0x14,
+            &[0x001F_880A, 0x0022_0000, 0x0023_0000, 0x0022_000A],
+            0x308,
+            0x30A,
+            10,
+        );
+        assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+    }
+
+    #[test]
+    fn the_second_place_has_its_table_at_0x3050_and_its_ports_0x28_higher() {
+        // Session 48, from 1.07's tables: Comp loaded in the second place has 0xB032 at 0x3050,
+        // writes 0x330 and 0x331, reads 0x332 and 0x333; the table at 0x3014 is cleared.
+        let c = round_trip(
+            0x50,
+            &[0x001F_B032, 0x0025_0000, 0x0026_0000, 0x0025_000A],
+            0x330,
+            0x332,
+            10,
+        );
+        assert_eq!(c.data[0x308..0x30C], [0; 4]);
+        assert!(
+            c.unmodelled()
+                .contains_key("the second place's delay table and ports (the first's + 0x28)")
+        );
+        // And a read request 0x28 above 0x20A reads three ports 0x28 above 0x30A.
+        let mut c = Core::new();
+        c.ram[0x50..0x52].copy_from_slice(&[0x001F_B030, 0x0022_0000]);
+        c.program[..5].copy_from_slice(&[
+            [0x0060, 0, 0x2000],
+            [0x0450, 0, 0x0002],
+            [0x0440, 0, 0x0008],
+            [0, 0x0232, 0],
+            [0xC000, 0x0C00, 0],
+        ]);
+        for t in 0..20u32 {
+            c.data[0x330] = t << 8;
+            c.run_sample();
+        }
+        assert_eq!(c.data[0x332..0x335], [13 << 8, 12 << 8, 0x4000_0000]);
+        assert_eq!(c.data[0x30A..0x30D], [0; 3]);
     }
 
     #[test]

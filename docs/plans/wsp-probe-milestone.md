@@ -289,6 +289,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   `scripts/compare-resamples.py` to compare with the same session on the core model. Run 2026-12-19: all 16 marks,
   no error, every pad resampled. EQUALIZER, ISOLATOR and SUBSONIC match the model to the last bits; three are
   silent on the model (PITCH, COMP, DJFX LOOPER). Findings in `wsp.md` (On the chip: probe session 48).
+  Afterwards, from 1.07's tables: core 1 has two places for an effect, each with its own delay table and ports, and
+  a table's control word says which ports read; with both on the model, the three sound and 9 of the 15 effects
+  match the chip within 0.5 dB part by part. To measure: the second place's table and ports, and whether the delay
+  memory is cleared when the effect changes.
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

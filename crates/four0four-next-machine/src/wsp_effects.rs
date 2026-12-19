@@ -4,9 +4,10 @@
 //! - **The send.** With an effect on, 1.07 puts the voices on the block's channels 0/1 instead of
 //!   4/5 (seen with each of the five effects). Those frames go into the effect's input words, one
 //!   sample of the program runs, and the output words come back in their place.
-//! - **Input and output words** (found with `wsp-run`): Filter+Drive, the effect that loads
-//!   0x205, reads 0x205/0x207 and stores 0x214/0x216; the other four read 0x201/0x203 and store
-//!   0x210/0x212. A frame goes in as its 16-bit sample in the top half of the word, and comes out
+//! - **Input and output words** (found with `wsp-run`): 1.07 loads an effect in one of two places,
+//!   alternating from one effect to the next (session 48). In the second, where Filter+Drive is
+//!   at start-up, a program reads 0x205/0x207 and stores 0x214/0x216; in the first it reads
+//!   0x201/0x203 and stores 0x210/0x212. A frame goes in as its 16-bit sample in the top half of the word, and comes out
 //!   as the top half. These are in the small ring the two cores share (session 43): core 0
 //!   stores a sample at 0x204 for core 1 to load at 0x205 the sample after, and loads what core 1
 //!   stored at 0x214 at 0x215. So a frame is written at the input words before its sample, and
@@ -74,13 +75,14 @@ struct Engine {
 }
 
 /// The effect's input words and the words core 0 loads its output from (one up from where it is
-/// stored), by the program: Filter+Drive is the one that loads 0x205.
+/// stored), by where 1.07 loaded the program: the second place's store their output at 0x214
+/// (session 48: each of the 34 effects stores at 0x214/0x216 or at 0x210/0x212).
 fn ports(core: &Core) -> ([u16; 2], [u16; 2]) {
-    let filter = core
+    let second = core
         .program
         .iter()
-        .any(|&[_, hw1, _]| hw1 >> 10 & 7 == 4 && hw1 & 0x3FF == 0x205);
-    if filter {
+        .any(|&[_, hw1, _]| (1..=3).contains(&(hw1 >> 10 & 7)) && hw1 & 0x3FF == 0x214);
+    if second {
         ([0x205, 0x207], [0x215, 0x217])
     } else {
         ([0x201, 0x203], [0x211, 0x213])

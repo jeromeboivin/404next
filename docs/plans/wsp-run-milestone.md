@@ -483,7 +483,11 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     SUBSONIC match the chip to the last bits** (residual −34 to −40 dB). Tape Echo, Bit Crash and Octave keep every
     part's level but not the waveform. Reverb, Distortion and Voice Trans are off by a few dB. Delay gives no echo.
     Filter+Drive and the sound before any effect are a steep low-pass on the model where the chip passes the
-    sound dry. PITCH, COMP and DJFX LOOPER are silent on the model.
+    sound dry. PITCH, COMP and DJFX LOOPER are silent on the model. *Then:* the model gets the second place's delay
+    table and ports (0x3050, 0x28 higher) and the read ports from the table's control word. All 15 sound; EQ,
+    ISOLATOR, SUBSONIC, BIT CRASH, OCTAVE, DELAY, DJFX LOOPER and TAPE ECHO match within 0.5 dB in every part,
+    REVERB too except its tail. Left: REVERB's tail, COMP 5 dB loud, PITCH, VOICE TRANS and DISTORTION a few dB
+    off, FILTER+DRIVE and the start-up sound low-passed, and the delay memory not cleared between effects.
 
 ## Exit criteria
 
