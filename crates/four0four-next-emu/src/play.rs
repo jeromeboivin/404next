@@ -6,7 +6,10 @@
 //! - Drag a knob up or down; double-click it to centre it. VOLUME sets the host output level.
 //! - The back panel: POWER switches the unit off and on (the flash and the card keep their
 //!   contents), MIDI IN picks a host MIDI port, LINE IN and LINE OUT show what is connected.
-//! - The front edge: the SD slot pulls the card out or puts it back.
+//! - The front edge: the SD slot pulls the card out or puts it back. With the card out, WAV or
+//!   AIFF files dropped on a pad go on the card as a computer would put them there: on that pad
+//!   of the bank whose LED is lit, and several fill the pads from there on. Put the card back and
+//!   switch off and on: 1.07 reads the card's pads when it starts.
 //! - Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5, banks on 6–0.
 //!
 //! The machine runs on a thread of its own, paced by the wall clock, and hands its sound to the
@@ -27,6 +30,7 @@ use four0four_next_machine::card::Card;
 use four0four_next_machine::clock::{CPU_HZ, ms};
 use four0four_next_machine::panel::{BUTTONS, Button, KNOBS};
 use four0four_next_machine::{Machine, Options, Stop, midi};
+use four0four_next_pads::{PADS_PER_BANK, PadId, Pads};
 
 use crate::audio_out::{AudioFeed, AudioOut, Device};
 use crate::debugger::{Capture, Inputs, boot};
@@ -262,6 +266,8 @@ pub struct Player {
     shown_speed: f64,
     shown_at: Option<Instant>,
     slow: bool,
+    /// What the last drop of files did, shown for a while.
+    note: Option<(String, Instant)>,
 }
 
 impl Player {
@@ -327,6 +333,7 @@ impl Player {
             knob_moves: vec![],
             power_clicked: false,
             card_clicked: false,
+            note: None,
             removed: None,
             card_out,
             art,
@@ -479,6 +486,76 @@ impl Player {
         }
     }
 
+    /// The bank whose LED is lit, A to E; A if none is.
+    fn lit_bank(&self) -> char {
+        self.controls
+            .iter()
+            .zip(&self.view.lights)
+            .find_map(|((c, _), &(level, _))| match c {
+                Control::Button(b) if b.name.starts_with("BANK ") && level > 0.5 => {
+                    b.name.chars().nth(5)
+                }
+                _ => None,
+            })
+            .unwrap_or('A')
+    }
+
+    /// Puts files dropped on the window on the pads of the card that is out of the slot: from
+    /// the pad under the pointer (pad 1 if none is), in the bank whose LED is lit.
+    fn drop_files(&mut self, files: Vec<egui::DroppedFile>, at: Option<Control>) {
+        let note = |text: String| Some((text, Instant::now()));
+        let bank = self.lit_bank();
+        let Some(card) = self.removed.as_mut() else {
+            self.note = note("pull the card out (the SD slot) to put samples on it".into());
+            return;
+        };
+        let first: u8 = match at {
+            Some(Control::Button(b)) => b.name.parse().ok().filter(|n| (1..=12).contains(n)),
+            _ => None,
+        }
+        .unwrap_or(1);
+        let mut pads = match Pads::open(card) {
+            Ok(p) => p,
+            Err(e) => {
+                self.note = note(format!("card: {e}"));
+                return;
+            }
+        };
+        let mut done = Vec::new();
+        let mut number = first;
+        for f in files {
+            if usize::from(number) > PADS_PER_BANK {
+                self.note = note(format!("{}; no pad left in bank {bank}", done.join(", ")));
+                return;
+            }
+            let name = f
+                .path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map_or(f.name.clone(), |n| n.to_string_lossy().into_owned());
+            let bytes = match (&f.bytes, &f.path) {
+                (Some(b), _) => Ok(b.to_vec()),
+                (None, Some(path)) => std::fs::read(path).map_err(|e| e.to_string()),
+                (None, None) => Err("no contents".into()),
+            };
+            let id = PadId::new(bank, number).expect("a pad of the bank");
+            let result =
+                bytes.and_then(|b| pads.import_file_bytes(id, &b).map_err(|e| e.to_string()));
+            match result {
+                Ok(()) => done.push(format!("{name} on {id}")),
+                Err(e) => {
+                    done.push(format!("{name}: {e}"));
+                    continue;
+                }
+            }
+            number += 1;
+        }
+        self.note = note(format!(
+            "{}; put the card back and switch off and on to play",
+            done.join(", ")
+        ));
+    }
+
     fn under(&self, p: Pos2) -> Option<Control> {
         self.controls
             .iter()
@@ -549,6 +626,14 @@ impl Player {
             && let Some(c) = target.filter(|c| c.is_knob())
         {
             self.set_knob(c, 0.5);
+        }
+        let dropped = ui.input(|i| i.raw.dropped_files.clone());
+        if !dropped.is_empty() {
+            let at = ui
+                .input(|i| i.pointer.latest_pos())
+                .map(to_art)
+                .and_then(|p| self.under(p));
+            self.drop_files(dropped, at);
         }
         if response.clicked() {
             match target {
@@ -742,8 +827,17 @@ impl Player {
             }
             ui.label(small(format!(
                 "card {}",
-                if self.view.card_in { "in" } else { "out" }
+                if self.view.card_in {
+                    "in"
+                } else {
+                    "out: drop WAV/AIFF files on a pad"
+                }
             )));
+            if let Some((text, at)) = &self.note
+                && at.elapsed() < Duration::from_secs(8)
+            {
+                ui.colored_label(Color32::LIGHT_BLUE, small(text.clone()));
+            }
             ui.label(small(format!("MIDI {} messages", self.midi_port.count())));
             if !self.sticky.is_empty() {
                 ui.label(small(format!("held: {}", self.sticky.join(", "))));

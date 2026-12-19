@@ -63,6 +63,23 @@ pull the card out or put it back at the SD slot, pick a host MIDI port at MIDI I
 output level. `--card-out official/card.img` keeps the card when the window closes (a sparse file: a 4 GB card
 takes only what is on it), and `--card official/card.img` brings it back.
 
+Samples go on pads as a computer puts them on a real card, with no import on the SP-404 (the pad format in
+`crates/four0four-next-pads`, after the SP404SXWaveConverter): `--pad A1=kick.wav` (repeatable) before power-on,
+or, in the play window, pull the card out at the SD slot and drop WAV or AIFF files on a pad (on the bank whose
+LED is lit; several fill the pads from there on), then put the card back and switch off and on. Files up to
+44.1 kHz, mono or stereo, 8 or 16 bits go on as they are; others are mixed down to stereo, resampled to 44.1 kHz
+and rounded to 16 bits. The same on a real card's folder or a card image:
+
+```sh
+cargo run --release -p four0four-next-emu -- pads /run/media/$USER/SP-404SX list        # the pads that hold a sample
+cargo run --release -p four0four-next-emu -- pads /run/media/$USER/SP-404SX import A1 kick.wav A2 snare.aif
+cargo run --release -p four0four-next-emu -- pads official/card.img export A1 a1.wav    # a pad's sample, as a plain WAV
+cargo run --release -p four0four-next-emu -- pads official/card.img clear B             # empty bank B (or every pad)
+```
+
+Scripted sessions put sounds on pads the same way (`[pads]`, and `put_on_pad` with the card out:
+`tests/scripts/README.md`).
+
 The debugger window has a live panel. A click presses a pad or button. A right-click keeps a button held,
 through ⟲ Reset too: hold MARK and reset to see the version, or CANCEL to turn protection off. Drag a knob
 to turn it, and double-click it to centre it. Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5,

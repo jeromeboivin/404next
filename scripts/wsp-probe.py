@@ -16,7 +16,7 @@ The text form has one record a line, `#` starting a comment; numbers are decimal
     READDIFF core index count value                         REG core offset size value
     READREG core offset size count                          STEP core n hw0 hw1 hw2
     COEF core n value           CLEAR core first count      READSTEP core first count   RESTORE core
-    SEND pattern
+    SEND pattern                KEY button down
 
 Data rules: results of READSTEP on 1.07's programs, and of READMEM on its tables, hold Roland's data. Keep those
 result files local, as the rest of 1.07; results of our own programs can be committed.
@@ -33,6 +33,7 @@ COMMANDS = {
     'READREG': (5, True, 3), 'WAIT': (6, False, 1), 'SPIN': (7, False, 1), 'STEP': (8, True, 4),
     'COEF': (9, True, 2), 'CLEAR': (10, True, 2), 'READSTEP': (11, True, 2), 'RESTORE': (12, True, 0),
     'FILL': (13, True, 3), 'READDIFF': (14, True, 3), 'CAPTURE': (15, False, 1), 'SEND': (16, False, 1),
+    'KEY': (17, False, 2),
 }
 NAMES = {code: name for name, (code, _, _) in COMMANDS.items()}
 ERRORS = {1: 'no PROBE.IN, or not one', 2: 'unknown command', 3: 'bad core, size or count', 4: 'results full',
@@ -5303,6 +5304,114 @@ def session47():
     return '\n'.join(lines) + '\n'
 
 
+# Session 48's effects, in the order it resamples them: (name, how to choose it, bank, destination pad). 'fx n'
+# taps FX n; 'mfx n' holds MFX (and FX 5 for 13-24) and taps pad ((n - 1) % 12) + 1, as 1.07 chooses MFX n.
+SESSION48_EFFECTS = [
+    ('dry', None, 'A', 2), ('MFX 7 DISTORTION', 'mfx 7', 'A', 3), ('MFX 13 EQUALIZER', 'mfx 13', 'A', 4),
+    ('MFX 14 BIT CRASH', 'mfx 14', 'A', 5), ('MFX 1 REVERB', 'mfx 1', 'A', 6), ('MFX 11 OCTAVE', 'mfx 11', 'A', 7),
+    ('MFX 21 PITCH', 'mfx 21', 'A', 8), ('MFX 12 COMP', 'mfx 12', 'A', 9), ('FX 1 FILTER+DRIVE', 'fx 1', 'A', 10),
+    ('FX 2 VOICE TRANS', 'fx 2', 'A', 11), ('FX 3 DELAY', 'fx 3', 'A', 12), ('FX 4 ISOLATOR', 'fx 4', 'B', 2),
+    ('FX 5 DJFX LOOPER', 'fx 5', 'B', 3), ('MFX 2 TAPE ECHO', 'mfx 2', 'B', 4), ('MFX 23 SUBSONIC', 'mfx 23', 'B', 5),
+]
+SESSION48_RECORD_MS = 6000       # each resample's length, from the pad on: the sound and its tail
+
+
+def sound48():
+    """Session 48's test sound, as a mono 16-bit 44.1 kHz WAV file: a click at 0, a logarithmic sweep from 50 Hz to
+    15 kHz from 0.25 to 1.25 s, a 440 Hz tone from 1.5 to 2 s, a noise burst from 2.25 to 2.5 s, then silence to
+    3 s. Each part at about -12 dB, the click at -6 dB. Our own sound, the same on every run."""
+    import math
+    rate = 44100
+    out = [0] * (3 * rate)
+    out[0] = 16000
+    a, b = 0.25 * rate, 1.25 * rate
+    f0, f1 = 50.0, 15000.0
+    k = math.log(f1 / f0)
+    for i in range(int(a), int(b)):
+        t = (i - a) / rate
+        phase = 2 * math.pi * f0 * (b - a) / rate / k * (math.exp(k * t * rate / (b - a)) - 1)
+        out[i] = round(8000 * math.sin(phase) * min(1.0, (i - a) / 441, (b - i) / 441))
+    for i in range(int(1.5 * rate), 2 * rate):
+        out[i] = round(8000 * math.sin(2 * math.pi * 440 * (i - 1.5 * rate) / rate))
+    seed = 1
+    for i in range(int(2.25 * rate), int(2.5 * rate)):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        out[i] = (seed >> 15) % 16001 - 8000
+    data = struct.pack(f'<{len(out)}h', *out)
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' +
+            struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * 2, 2, 16) + b'data' + struct.pack('<I', len(data)) + data)
+
+
+def session48():
+    """The forty-eighth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 26): 1.07's
+    effects on the chip, to compare with the core model. The probe presses the panel's keys (KEY): for each effect in
+    SESSION48_EFFECTS it chooses the effect and resamples pad A1 (B1 in bank B), which holds sound48(), onto the
+    effect's destination pad, the three CTRL knobs fully right. 1.07 switches the effect off after a resample; the
+    source pad is played once after each, so that the next effect stays on through its own (as the emulator
+    shows). Working RAM is read after each effect is chosen: the parameters 1.07 gave it. Nothing is written to the
+    cores."""
+    lines = ['# WSP probe, session 48 (docs/plans/wsp-probe-session-48.md). Made by scripts/wsp-probe.py session48.',
+             '# The CTRL knobs fully right; pads A1 and B1 hold the test sound (sound48), A2-A12 and B2-B5 empty.',
+             '# The probe presses the keys; the display is the Play page\'s until the end.', '']
+    add = lines.append
+    ids = {'RESAMPLE': 33, 'REC': 32, 'MFX': 30, 'BANK A': 15, 'BANK B': 16}
+    ids.update({f'FX {n}': 24 + n for n in range(1, 6)})
+    ids.update({str(n): n for n in range(1, 13)})
+
+    def down(key):
+        add(f'KEY {ids[key]} 1')
+
+    def up(key):
+        add(f'KEY {ids[key]} 0')
+
+    def tap(key):
+        down(key)
+        add('WAIT 100')
+        up(key)
+        add('WAIT 100')
+
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    for n, (name, choose, bank, dest) in enumerate(SESSION48_EFFECTS, 1):
+        add('')
+        add(f'MARK {n}   # {name}: onto {bank}{dest}')
+        if bank == 'B':
+            tap('BANK B')
+        if choose:
+            kind, number = choose.split()
+            number = int(number)
+            if kind == 'fx':
+                tap(f'FX {number}')
+            else:
+                down('MFX')
+                add('WAIT 100')
+                if number > 12:
+                    down('FX 5')
+                    add('WAIT 100')
+                tap(str((number - 1) % 12 + 1))
+                if number > 12:
+                    up('FX 5')
+                    add('WAIT 100')
+                up('MFX')
+                add('WAIT 100')
+        add('READMEM 1 0x3000 192')
+        tap('RESAMPLE')
+        tap('REC')
+        tap(str(dest))
+        tap('REC')
+        add('WAIT 300')
+        tap('1')
+        add(f'WAIT {SESSION48_RECORD_MS}')
+        tap('REC')
+        add('WAIT 2500   # the sample written')
+        tap('1')
+        add('WAIT 3500   # played once: the next effect stays on')
+        if bank == 'B':
+            tap('BANK A')
+    add('')
+    add(f'MARK {len(SESSION48_EFFECTS) + 1}   # the end')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -5449,6 +5558,11 @@ def main():
     g46 = sub.add_parser('session46', help="the forty-sixth session's experiments, as text")
     g46.add_argument('-o', help='file to write (default: standard output)')
     g46.add_argument('--asm', help='also write them as an experiment file here')
+    g48 = sub.add_parser('session48', help="the forty-eighth session's experiments, as text")
+    g48.add_argument('-o', help='file to write (default: standard output)')
+    g48.add_argument('--asm', help='also write them as an experiment file here')
+    s48 = sub.add_parser('sound48', help="session 48's test sound, as a WAV file")
+    s48.add_argument('-o', required=True)
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
     g47.add_argument('-o', help='file to write (default: standard output)')
     g47.add_argument('--asm', help='also write them as an experiment file here')
@@ -5460,6 +5574,8 @@ def main():
         print(f'results: at most {bound(open(args.text).read())} bytes (the probe keeps up to {OUT_MAX})')
     elif args.cmd == 'show':
         show(open(args.results, 'rb').read())
+    elif args.cmd == 'sound48':
+        open(args.o, 'wb').write(sound48())
     else:
         text = {'session1': session1, 'session2': session2, 'session3': session3,
                 'session4': session4, 'session5': session5,
@@ -5470,7 +5586,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

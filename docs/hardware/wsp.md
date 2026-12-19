@@ -1794,6 +1794,43 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 48 (2026-12-19)
+
+The forty-eighth run ([checklist](../plans/wsp-probe-session-48.md)): all 16 marks, no error. The probe pressed
+the keys itself (KEY): with the knobs fully right, the unit chose 15 effects and resampled a 3 s test sound
+(`scripts/wsp-probe.py sound48`: a click, a sweep from 50 Hz to 15 kHz, a 440 Hz tone, a noise burst) through each.
+The same session ran in the emulator on the core model, and `scripts/compare-resamples.py` compared the pads
+(residual: the difference's level against the chip's, once aligned; then the level of each part of the sound).
+
+| Effect | Residual | On the model |
+|---|---|---|
+| MFX 13 EQUALIZER | −39 dB | the same to the last bits |
+| FX 4 ISOLATOR | −40 dB | the same |
+| MFX 23 SUBSONIC | −34 dB | the same |
+| MFX 2 TAPE ECHO | −2 dB | every part at the same level (within 0.2 dB), echoes in the tail too; the waveform drifts apart |
+| MFX 14 BIT CRASH | −3 dB | every part at the same level; the waveform differs |
+| MFX 11 OCTAVE | 0 dB | every part at the same level; the waveform differs |
+| MFX 1 REVERB | −3 dB | louder by 1–4 dB below 1.5 kHz, quieter above; no tail after 3 s (the chip's: −46 dB) |
+| MFX 7 DISTORTION | −8 dB | 2–4 dB louder throughout |
+| FX 2 VOICE TRANS | +3 dB | 4 dB louder from 88 Hz to 1.5 kHz |
+| FX 3 DELAY | −5 dB | about the dry sound: no echo, no tail (the chip's: −43 dB) |
+| FX 1 FILTER+DRIVE | −5 dB | a far steeper low-pass (−98 dB against −30 dB at 8.5–15 kHz); the same as the model's dry sound |
+| none, before any effect | −2 dB | the same low-pass; on the chip the sound is dry, flat at −15.3 dB |
+| MFX 21 PITCH, MFX 12 COMP, FX 5 DJFX LOOPER | 0 dB | silent; the chip's are about as loud as the sound |
+
+- The three exact matches are the first whole effects checked against the chip end to end: 1.07's own program,
+  chosen by 1.07, on the model, through 1.07's resampling. The model's level is 0.06 dB under the chip's (a gain
+  of 1.007 to match), in all three.
+- **Before any effect is chosen, core 1 passes the sound dry on the chip.** The model runs the program core 1 holds
+  at start-up, which shapes it as Filter+Drive does on the model. That program is where the model's start-up
+  guesses are (format 01 with a register write, about 48,000 a second).
+- The model's Filter+Drive is its start-up sound: Filter+Drive with the knobs fully right is a gentle low-pass on
+  the chip.
+- Tape Echo, Bit Crash and Octave keep every level: what differs is the phase or timing (a modulation's phase,
+  where a sample-rate reduction falls, the pitch shifter's grains), which a residual counts in full.
+- The recordings start at different times before the sound: 0.26 s on the unit, 0.75 s in the emulator; the
+  emulated recordings are 0.5 s longer.
+
 ### On the chip: probe session 47 (2026-12-18)
 
 The forty-seventh run ([checklist](../plans/wsp-probe-session-47.md)): all 17 marks, no error; DJFX LOOPER on, the

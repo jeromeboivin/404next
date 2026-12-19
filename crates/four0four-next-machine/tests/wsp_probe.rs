@@ -596,3 +596,117 @@ fn session_47_runs_to_the_end() {
     let Some((r, _, _)) = run_session("session47") else { return };
     assert_eq!(marks(&r), (1..=17).collect::<Vec<_>>());
 }
+
+const KEY: u8 = 17;
+
+/// The probe opened on a card that holds `sound` on pads A1 and B1 (1.07 ignores the effect buttons while no pad
+/// holds a sample), with effects on and the CTRL knobs fully right.
+fn open_probe_with_sound(input: &[u8], sound: &[u8]) -> Option<Machine> {
+    let (update, probe) = build()?;
+    let mut card = format_card(update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
+    {
+        let mut pads = four0four_next_pads::Pads::open(&mut card).unwrap();
+        for pad in ["A1", "B1"] {
+            pads.import_file_bytes(pad.parse().unwrap(), sound).unwrap();
+        }
+    }
+    card.create_dir("/404NEXT").unwrap();
+    card.write_file("/404NEXT/BROWSER.BIN", probe).unwrap();
+    card.write_file("/404NEXT/PROBE.IN", input).unwrap();
+    let mut m = power_on(update, Some(card), &[]).unwrap();
+    m.bus.wsp.set_effects(true);
+    for k in 0..3 {
+        m.bus.knob(k, 1023);
+    }
+    wait(&mut m, ms(3200)).unwrap();
+    m.bus.button(b("FUNC"), true);
+    wait(&mut m, ms(100)).unwrap();
+    tap(&mut m, b("SUB PAD")).unwrap();
+    m.bus.button(b("FUNC"), false);
+    Some(m)
+}
+
+/// A 16-bit mono WAV file of a 0.5 s tone.
+fn tone_file() -> Vec<u8> {
+    let tone: Vec<i16> = (0..22_050).map(|i| ((f64::from(i) * 0.06).sin() * 8000.0) as i16).collect();
+    four0four_next_machine::wav::write(44_100, 1, &tone)
+}
+
+#[test]
+fn key_presses_buttons_on_1_07s_play_page() {
+    // FX 1 tapped by the probe: 1.07's Play page gets it (the effect's LED lights) while the experiments run, and
+    // the display is the Play page's; a real tap of FX 3 meanwhile reaches it too. Then End.
+    let input = experiments(&[
+        (MARK, 0, 1, 0, 0),
+        (WAIT, 0, 300, 0, 0),
+        (KEY, 0, 25, 1, 0),
+        (WAIT, 0, 100, 0, 0),
+        (KEY, 0, 25, 0, 0),
+        (WAIT, 0, 2000, 0, 0),
+        (MARK, 0, 2, 0, 0),
+    ]);
+    let Some(mut m) = open_probe_with_sound(&input, &tone_file()) else { return };
+    wait(&mut m, ms(1000)).unwrap();
+    assert!(four0four_next_machine::operate::lit(&mut m, b("FX 1")));
+    tap(&mut m, b("FX 3")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    assert!(four0four_next_machine::operate::lit(&mut m, b("FX 3")));
+    until(&mut m, "End", ms(3000));
+    assert_eq!(marks(&records(&results(&mut m))), [1, 2]);
+    // A button out of range is an error.
+    let Some(mut m) = open_probe(Some(&experiments(&[(KEY, 0, 45, 1, 0)]))) else { return };
+    until(&mut m, "E03", ms(2000));
+}
+
+/// Session 48 in the emulator: the effects on the core model, resampled as on the unit. About four minutes of
+/// machine time, so it runs only when asked: `cargo test --release --test wsp_probe -- --ignored session_48`.
+/// With WSP_PROBE_PADS set to a folder, it writes the resampled pads there as WAV files (A2.WAV ...).
+#[test]
+#[ignore]
+fn session_48_resamples_every_effect() {
+    if build().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sp404-probe-session48-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = root().join("scripts/wsp-probe.py");
+    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound48.wav"));
+    run(&["session48", "-o", dir.join("s48.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&["sound48", "-o", sound.to_str().unwrap()]);
+    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    until(&mut m, "End", ms(300_000));
+    let r = records(&results(&mut m));
+    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert_eq!(marks(&r), (1..=16).collect::<Vec<_>>());
+
+    let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
+    let mut pads = four0four_next_pads::Pads::open(card).unwrap();
+    let out = std::env::var("WSP_PROBE_PADS").ok().map(PathBuf::from);
+    for pad in ["A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "B2", "B3", "B4", "B5"] {
+        let a = pads.sample(pad.parse().unwrap()).unwrap_or_else(|e| panic!("{pad}: {e}"));
+        assert!(a.frames() > 44_100 * 5, "{pad}: {} frames", a.frames());
+        if let Some(out) = &out {
+            std::fs::create_dir_all(out).unwrap();
+            let s = a.samples();
+            let mut f = b"RIFF".to_vec();
+            let data: Vec<u8> = s.iter().flat_map(|v| v.to_le_bytes()).collect();
+            f.extend((36 + data.len() as u32).to_le_bytes());
+            f.extend(b"WAVEfmt ");
+            f.extend(16u32.to_le_bytes());
+            f.extend(1u16.to_le_bytes());
+            f.extend(a.channels.to_le_bytes());
+            f.extend(44_100u32.to_le_bytes());
+            f.extend((44_100 * 2 * u32::from(a.channels)).to_le_bytes());
+            f.extend((2 * a.channels).to_le_bytes());
+            f.extend(16u16.to_le_bytes());
+            f.extend(b"data");
+            f.extend((data.len() as u32).to_le_bytes());
+            f.extend(data);
+            std::fs::write(out.join(format!("{pad}.WAV")), f).unwrap();
+        }
+    }
+}

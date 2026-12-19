@@ -340,6 +340,27 @@ impl Card {
     }
 }
 
+/// The card's files for the pads crate (`four0four_next_pads::Pads`): import a sample to a pad,
+/// clear a bank, read a pad's sample back.
+impl four0four_next_pads::Storage for Card {
+    fn read(&mut self, path: &str) -> io::Result<Vec<u8>> {
+        self.read_file(path)
+    }
+    fn write(&mut self, path: &str, bytes: &[u8]) -> io::Result<()> {
+        self.write_file(path, bytes)
+    }
+    fn remove(&mut self, path: &str) -> io::Result<()> {
+        Card::remove(self, path)
+    }
+    fn files(&mut self, dir: &str) -> io::Result<Vec<String>> {
+        Ok(self
+            .list(dir)?
+            .into_iter()
+            .filter_map(|(name, size)| size.map(|_| name))
+            .collect())
+    }
+}
+
 fn is_fat_partition(kind: u8) -> bool {
     matches!(kind, 0x01 | 0x04 | 0x06 | 0x0B | 0x0C | 0x0E)
 }

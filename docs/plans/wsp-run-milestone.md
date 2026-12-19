@@ -474,6 +474,16 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     the model now does; 0xC200 and the signed product as the model had them. **All 29 effects now run on the model
     with no counted guess** from their choice on; what's left are the start-up guesses before any choice, and core
     0, which isn't run.
+26. **The effects, chip against model.** Probe session 48 ([checklist](wsp-probe-session-48.md)): the probe presses
+    the panel's keys (its new KEY command, through 1.07's key-scan report), so the unit itself chooses 15 effects
+    (none, MFX 7, 13, 14, 1, 11, 21, 12, FX 1 to 5, MFX 2 and 23) and resamples a test sound through each, the knobs
+    fully right; the emulator runs the same session on the core model (`session_48_resamples_every_effect`), and
+    `scripts/compare-resamples.py` compares the pads, level by part of the sound and residual. *2026-12-19.* Run
+    on the unit: all 16 marks, no error, every pad resampled. **MFX 13 EQUALIZER, FX 4 ISOLATOR and MFX 23
+    SUBSONIC match the chip to the last bits** (residual −34 to −40 dB). Tape Echo, Bit Crash and Octave keep every
+    part's level but not the waveform. Reverb, Distortion and Voice Trans are off by a few dB. Delay gives no echo.
+    Filter+Drive and the sound before any effect are a steep low-pass on the model where the chip passes the
+    sound dry. PITCH, COMP and DJFX LOOPER are silent on the model.
 
 ## Exit criteria
 

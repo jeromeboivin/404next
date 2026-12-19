@@ -33,6 +33,7 @@ use crate::operate::{display, format_card, lit, power_on, wait};
 use crate::panel::{Button, Display, KNOBS, button};
 use crate::wav;
 use crate::wsp::RATE_1_07;
+use four0four_next_pads::{PadId, Pads};
 
 /// How long `tap`, `hold`, `release` and `turn` take: long enough for the key scan, which
 /// debounces over two 1 ms passes, and the knob scan to see them.
@@ -63,6 +64,8 @@ pub struct Script {
     sounds: BTreeMap<String, Sound>,
     /// Files put on the card before power-on: path, sound.
     files: Vec<(String, String)>,
+    /// Pads given a sound before power-on, as a computer would put it there: pad, sound.
+    pads: Vec<(PadId, String)>,
     /// The build's own files put on the card before power-on: path, the file's name next to the
     /// update file, and its bytes once [`Script::load_build_files`] found them.
     build_files: Vec<(String, String, Option<Vec<u8>>)>,
@@ -121,6 +124,7 @@ enum Action {
     ExpectSilence,
     ExpectSound(u64),
     ExpectSample { pad: String, sound: String, played: bool },
+    PutOnPad { pad: PadId, sound: String },
 }
 
 fn names(bs: &[&Button]) -> String {
@@ -193,6 +197,7 @@ impl fmt::Display for Action {
             Action::ExpectPlays(sound) => write!(f, "expect_plays = {sound:?}"),
             Action::ExpectSilence => write!(f, "expect_silence = true"),
             Action::ExpectSound(t) => write!(f, "expect_sound = {:?}", duration(*t)),
+            Action::PutOnPad { pad, sound } => write!(f, "put_on_pad = \"{pad}\", holds = {sound:?}"),
             Action::ExpectSample { pad, sound, played } => {
                 write!(f, "expect_sample = {pad:?}, holds = {sound:?}")?;
                 if *played {
@@ -217,6 +222,8 @@ struct RawScript {
     sounds: BTreeMap<String, RawSound>,
     #[serde(default)]
     files: BTreeMap<String, String>,
+    #[serde(default)]
+    pads: BTreeMap<String, String>,
     #[serde(default)]
     build_files: BTreeMap<String, String>,
     step: Vec<Spanned<RawStep>>,
@@ -274,6 +281,7 @@ struct RawStep {
     expect_silence: Option<bool>,
     expect_sound: Option<String>,
     expect_sample: Option<String>,
+    put_on_pad: Option<String>,
     holds: Option<String>,
     as_played: Option<bool>,
 }
@@ -379,6 +387,7 @@ impl RawStep {
             ("expect_silence", self.expect_silence.is_some()),
             ("expect_sound", self.expect_sound.is_some()),
             ("expect_sample", self.expect_sample.is_some()),
+            ("put_on_pad", self.put_on_pad.is_some()),
         ];
         let given: Vec<&str> = actions.iter().filter(|a| a.1).map(|a| a.0).collect();
         let action = match given[..] {
@@ -395,7 +404,7 @@ impl RawStep {
                 &["until_display", "until_empty"],
             ),
             ("after", self.after.is_some(), &["line_in"]),
-            ("holds", self.holds.is_some(), &["expect_sample"]),
+            ("holds", self.holds.is_some(), &["expect_sample", "put_on_pad"]),
             ("as_played", self.as_played.is_some(), &["expect_sample"]),
         ];
         for (key, set, owners) in modifiers {
@@ -498,6 +507,12 @@ impl RawStep {
                 pad: pad(&p)?,
                 sound: plain(name, "holds")?,
                 played: self.as_played.unwrap_or(false),
+            }
+        } else if let Some(p) = self.put_on_pad {
+            let name = self.holds.ok_or("`put_on_pad` needs `holds`")?;
+            Action::PutOnPad {
+                pad: pad(&p)?.parse().map_err(|e| format!("{e}"))?,
+                sound: sound(name)?,
             }
         } else {
             unreachable!("one action was given")
@@ -617,6 +632,19 @@ impl Script {
             }
             files.push((path, sound));
         }
+        let mut pads = Vec::new();
+        for (p, sound) in raw.pads {
+            if !sounds.contains_key(&sound) {
+                return Err(format!("{file}: pads: no sound {sound:?} in [sounds]"));
+            }
+            if card != Some(Source::Sp404) {
+                return Err(format!("{file}: pads: pads need a card the SP-404 formatted"));
+            }
+            let id = pad(&p)
+                .and_then(|p| p.parse::<PadId>().map_err(|e| e.to_string()))
+                .map_err(|e| format!("{file}: pads: {e}"))?;
+            pads.push((id, sound));
+        }
         let mut build_files = Vec::new();
         for (path, name) in raw.build_files {
             if card.is_none() {
@@ -642,6 +670,7 @@ impl Script {
             held,
             sounds,
             files,
+            pads,
             build_files,
             steps,
         })
@@ -717,6 +746,14 @@ impl<'a> Runner<'a> {
                 for (path, sound) in &script.files {
                     card.write_file(path, &script.sounds[sound].file())
                         .map_err(|e| format!("{}: files: {path}: {e}", script.file))?;
+                }
+                if !script.pads.is_empty() {
+                    let mut pads = Pads::open(&mut card)
+                        .map_err(|e| format!("{}: pads: {e}", script.file))?;
+                    for (id, sound) in &script.pads {
+                        pads.import_file_bytes(*id, &script.sounds[sound].file())
+                            .map_err(|e| format!("{}: pads: {id}: {e}", script.file))?;
+                    }
                 }
                 for (path, name, bytes) in &script.build_files {
                     let bytes = bytes.as_ref().ok_or_else(|| {
@@ -804,6 +841,16 @@ impl<'a> Runner<'a> {
             Action::RemoveCard => {
                 session.removed = Some(m.bus.sdhi.remove().ok_or("no card in the slot")?);
                 Ok(())
+            }
+            Action::PutOnPad { pad, sound } => {
+                // As a computer does it, with the card out of the SP-404.
+                let card = session
+                    .removed
+                    .as_mut()
+                    .ok_or("the card is in the slot: `remove_card` first")?;
+                Pads::open(card)
+                    .and_then(|mut p| p.import_file_bytes(*pad, &script.sounds[sound].file()))
+                    .map_err(|e| format!("{pad}: {e}"))
             }
             Action::PowerCycle(_) => unreachable!("run() power cycles"),
             Action::Wait(t) => wait(m, *t),

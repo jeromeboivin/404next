@@ -41,6 +41,9 @@ aiff = false       # its file is an AIFF instead of a WAV
 [files]            # put on the card before power-on, as the sounds' files (whatever the name says)
 "/ROLAND/IMPORT/TONE.WAV" = "tone"
 
+[pads]             # sounds put straight onto pads before power-on, as a computer writes them
+A1 = "tone"        # (the pads crate, `four0four-next-pads`; needs an `sp404` card)
+
 [build_files]      # the build's own files, put on the card before power-on: the file of that name
 "/404NEXT/BROWSER.BIN" = "BROWSER.BIN"   # next to the update file (a script fails without it)
 
@@ -83,6 +86,7 @@ step cannot pass unnoticed.
 | `expect_steady = "REC"` | Over the next 1.5 s, each LED stays lit. |
 | `remove_card = true` | Takes the card out of the slot. |
 | `insert_card = "removed"` | Puts a card in the slot: the one taken out, or a new `sp404` or `pc` card. |
+| `put_on_pad = "A2"`, `holds = "tone"` | Puts the sound on the pad of the card taken out, as a computer would: 1.07 sees it after a power cycle. |
 | `power_cycle = true`, `held = ["MARK"]` | Switches off and on: the flash and the card stay as they are; `held` are down at power-on. |
 | `midi = [0x90, 47, 100]` | Sends bytes to MIDI IN (here a note-on, channel 1). |
 | `line_in = "noise"`, `after = "100ms"` | Plays a sound into the line input, starting after `after` (default at once). A 44.1 kHz, 16-bit sound. |

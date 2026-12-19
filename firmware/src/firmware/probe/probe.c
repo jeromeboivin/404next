@@ -31,7 +31,15 @@
      SEND     16  a = pattern                      what the CPU sends the WSP from the next block on: 0 what 1.07
                                                    mixes, 1 channel c (0-7) at (c + 1) * 0x0800 in every frame,
                                                    2 the same plus the frame's number (0-31)
+     KEY      17  a = button, b = 1 down, 0 up     a panel button, as the key scan reports it (button ids: 0 SUB
+                                                   PAD, 1-12 the pads, 15-19 the banks, 20 FUNC, 25-29 FX 1-5,
+                                                   30 MFX, 32 REC, 33 RESAMPLE, 34 CANCEL; up to 44)
    * core 1 only. SEND ends with the experiments, as 1.07's mixer comes back.
+   A session with a KEY in it drives the unit (choose effects, resample): the Play page is 1.07's until the
+   experiments end, its events (the panel's and the KEYs') going to 1.07's own handler and 1.07 drawing the display.
+   Its records run from the UI task's knob scan, every 10 ms on every page, instead of the 100 ms tick, which 1.07
+   pauses on some pages (resampling); waits count 10 ms a scan. Core 1 is put back at the end only if the
+   experiments wrote to it: 1.07 changes its effects itself.
    PROBE.OUT: the magic "WPO1", then for MARK and each read a header word (command << 24 | core << 16 | n), the
    record's a, and n result words. A CAPTURE block is 128 words: 8 channels of 32 16-bit samples, one channel after
    another, two to a word. An error ends the results with the header 0xEE000000 and the word code << 16 | the
@@ -56,6 +64,17 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_CLOSE   ((void (*)(int fd))0x0C0D2B8C)
 #define R_MALLOC  ((void *(*)(unsigned n))0x0C0EFF70)
 #define R_FREE    ((void (*)(void *p))0x0C0F0010)
+/* The key scan's report (id, pressed): it queues the event for the UI task, as a key press does. */
+#define R_KEY     (*(void (*volatile *)(int id, int pressed))0x0C1389C8)
+/* 1.07's own Play page event handler and refresh, as the fork's hooks call them (src/tools/build.py PEV_FN,
+   PREF_FN). */
+#define R_PEV     ((int (*)(void *page, struct event *e))0x0C0C5384)
+#define R_PREF    ((int (*)(void *page))0x0C0C53F4)
+/* The UI task's loop calls the knob scan through this literal (reloaded each time), when the A/D converter's
+   10 ms conversion is in. */
+#define KNOB_LIT  (*(volatile unsigned *)0x0C0D1C48)
+#define KNOB_SCAN 0x0C0AD538u
+#define KNOB_MS   10
 
 /* 1.07's WSP driver (CWSPDrv): its two objects, one per core, and the methods that reach the memories through
    the index register. Each masks interrupts around its register accesses, so 1.07's own writes can't come
@@ -88,6 +107,7 @@ typedef void (*streamfn)(void *stream);
 #define OSTREAM    ((volatile unsigned char *)0x0C17931C)
 
 #define BTN_CANCEL 34
+#define BTN_LAST   44
 #define IN_MAX     0x4000u       /* bytes of experiments: 1023 records */
 #define OUT_MAX    0x40000u      /* bytes of results, at most */
 #define OUT_MIN    0x8000u
@@ -95,9 +115,9 @@ typedef void (*streamfn)(void *stream);
 #define CAP_MS     2000          /* the most a capture may take */
 
 enum { C_MARK = 1, C_MEM, C_READMEM, C_REG, C_READREG, C_WAIT, C_SPIN, C_STEP, C_COEF, C_CLEAR, C_READSTEP,
-       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE, C_SEND };
+       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE, C_SEND, C_KEY };
 enum { E_IN = 1, E_CMD, E_ARG, E_FULL, E_OUT, E_MEM, E_CAP, E_MIX };
-enum { S_LOAD, S_RUN, S_DONE };
+enum { S_LOAD, S_RUN, S_SAVE, S_DONE };
 
 static const char t_in[] = "/404NEXT/PROBE.IN";
 static const char t_out[] = "/404NEXT/PROBE.OUT";
@@ -114,6 +134,9 @@ static struct {
     unsigned nout;               /* words of results */
     int wait;                    /* ms still to wait */
     int err;
+    int keys;                    /* a session with KEYs: the Play page is 1.07's until the end, records run in
+                                    the knob scan */
+    int wrote;                   /* core 1 was written to: put it back at the end */
     char txt[4];
 } p;
 
@@ -226,6 +249,7 @@ static int run(const unsigned char *r) {
     switch (cmd) {
     case C_MEM: case C_REG: case C_STEP: case C_COEF: case C_CLEAR: case C_RESTORE: case C_FILL:
         if (core != 1) return -E_ARG;
+        p.wrote = 1;
     }
     switch (cmd) {
     case C_MARK:
@@ -319,6 +343,10 @@ static int run(const unsigned char *r) {
         send_kind = (int)a;
         *MIXP = (unsigned)send_stub;
         return 0;
+    case C_KEY:
+        if (a > BTN_LAST || b > 1) return -E_ARG;
+        R_KEY((int)a, (int)b);
+        return 0;
     }
     return -E_CMD;
 }
@@ -341,6 +369,7 @@ static void load(void) {
     p.out[p.nout++] = 0x57504F31u;                                   /* "WPO1" */
     if (n < 4 || (n - 4) % REC || be32(b) != 0x57504931u) { fail(E_IN); return; }   /* "WPI1" */
     p.nin = (n - 4) / REC;
+    for (i = 0; i < (unsigned)p.nin; i++) if (b[4 + i * REC] == C_KEY) p.keys = 1;
     for (i = 0; i < STEPS; i++) W_READ_STEP(W_DRV(1), i, p.prog + 3 * i);
     for (i = 0; i < IRAM_LEN; i++) W_READ_IRAM(W_DRV(1), IRAM + i, p.iram + i);
     p.state = S_RUN;
@@ -355,8 +384,11 @@ static void save(void) {
     if (!ok && !p.err) p.err = E_OUT;
 }
 
+static void knob_unhook(void);
+
 static void pr_open(void) {
     p.in = 0; p.out = 0; p.nout = 0; p.rec = 0; p.wait = 0; p.err = 0; p.nin = 0; p.outmax = 0;
+    p.keys = 0; p.wrote = 0;
     cap.left = 0;
     send_end();
     p.state = S_LOAD;
@@ -364,21 +396,23 @@ static void pr_open(void) {
 }
 
 static void pr_close(void) {
+    knob_unhook();
     if (p.in) R_FREE(p.in);
     p.in = 0; p.out = 0;
     R_SETPAGE(0, 1);
 }
 
-/* Everything waits while the experiments run; then CANCEL closes. */
+/* Everything waits while the experiments run (in a session with KEYs, it goes to 1.07's Play page instead); then
+   CANCEL closes. */
 static int pr_event(void *page, struct event *e) {
-    (void)page;
+    if (p.keys && p.state != S_DONE) { R_PEV(page, e); return 0; }
     if (p.state != S_DONE || e->type != 0 || !e->val || e->id != BTN_CANCEL) return 0;
     pr_close();
     return -1;
 }
 
 static int pr_refresh(void *page) {
-    (void)page;
+    if (p.keys && p.state != S_DONE) return R_PREF(page);
     if (p.state == S_DONE) {
         if (p.err) { num('E', (unsigned)p.err); if (p.err < 10) p.txt[1] = '0'; R_SHOWS(p.txt, 1); }
         else R_SHOWS(t_end, 1);
@@ -386,31 +420,53 @@ static int pr_refresh(void *page) {
     return 0;
 }
 
-/* The background task, every 100 ms: the experiments run here, between waits. */
-static void pr_tick(int ms) {
+/* The experiments, `ms` after the last call: the records up to the next wait; S_SAVE once they have ended. */
+static void step(int ms) {
     int r;
-    if (p.state == S_LOAD) load();
-    if (p.state == S_RUN) {
-        if (cap.left > 0) {
-            if ((cap.ms += ms) <= CAP_MS) return;
-            cap_end();
-            p.rec--;                                                 /* the capture's record */
-            fail(E_CAP);
-        } else if (STREAM_FN == cap_hook) cap_end();
-        if (!p.err) {
-            if (p.wait > 0 && (p.wait -= ms) > 0) return;
-            p.wait = 0;
-            while (p.rec < p.nin) {
-                r = run(p.in + 4 + p.rec * REC);
-                if (r < 0) { fail(-r); break; }
-                p.rec++;
-                if (r) return;
-            }
+    if (cap.left > 0) {
+        if ((cap.ms += ms) <= CAP_MS) return;
+        cap_end();
+        p.rec--;                                                     /* the capture's record */
+        fail(E_CAP);
+    } else if (STREAM_FN == cap_hook) cap_end();
+    if (!p.err) {
+        if (p.wait > 0 && (p.wait -= ms) > 0) return;
+        p.wait = 0;
+        while (p.rec < p.nin) {
+            r = run(p.in + 4 + p.rec * REC);
+            if (r < 0) { fail(-r); break; }
+            p.rec++;
+            if (r) return;
         }
-        send_end();
-        restore();
     }
-    if (p.state != S_DONE) {
+    send_end();
+    if (p.wrote) restore();
+    p.state = S_SAVE;
+}
+
+/* The knob scan's hook (UI task, every 10 ms): 1.07's scan, then a session with KEYs. */
+static void knob_hook(void) {
+    ((void (*)(void))KNOB_SCAN)();
+    if (p.keys && p.state == S_RUN) step(KNOB_MS);
+}
+
+static void knob_unhook(void) {
+    if (KNOB_LIT == (unsigned)knob_hook) KNOB_LIT = KNOB_SCAN;
+}
+
+/* The background task, every 100 ms: loading, the experiments of a session without KEYs between waits, saving. */
+static void pr_tick(int ms) {
+    if (p.state == S_LOAD) {
+        load();
+        if (p.state == S_RUN && p.keys) {
+            if (KNOB_LIT != KNOB_SCAN) fail(E_ARG);
+            else { KNOB_LIT = (unsigned)knob_hook; return; }
+        }
+    }
+    if (p.state == S_RUN && !p.keys) step(ms);
+    if (p.state == S_RUN && p.err) p.state = S_SAVE;
+    if (p.state == S_LOAD || p.state == S_SAVE) {
+        knob_unhook();
         if (p.out) save();
         p.state = S_DONE;
     }

@@ -9,6 +9,8 @@ rust-version.workspace = true
 [dependencies]
 sh2a = { path = "../sh2a" }
 four0four-next-image = { path = "../four0four-next-image" }
+# Pads on the card: PAD_INFO.BIN and the pad samples (import, clear, read back).
+four0four-next-pads = { path = "../four0four-next-pads" }
 # FAT file system for the emulated SD card. No chrono: files get a fixed date, so runs stay deterministic.
 fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
 # Scripted panel sessions (`script.rs`) are TOML. No `display` feature: scripts are only read.

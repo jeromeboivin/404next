@@ -284,6 +284,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   Run 2026-12-18: all 17 marks, no error. Every port read as 0x20A; a request reads only in its own sample (the
   model had kept it); 0xC200 and the signed product as the model had them. Findings in `wsp.md` (On the chip: probe
   session 47).
+  Session 48 ([checklist](wsp-probe-session-48.md), `session48`), the knobs fully right: the probe presses the
+  keys (KEY, new) to choose 15 effects and resample a test sound (`sound48`) through each onto its own pad, for
+  `scripts/compare-resamples.py` to compare with the same session on the core model. Run 2026-12-19: all 16 marks,
+  no error, every pad resampled. EQUALIZER, ISOLATOR and SUBSONIC match the model to the last bits; three are
+  silent on the model (PITCH, COMP, DJFX LOOPER). Findings in `wsp.md` (On the chip: probe session 48).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

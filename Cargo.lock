@@ -1346,6 +1346,7 @@ dependencies = [
  "eframe",
  "four0four-next-image",
  "four0four-next-machine",
+ "four0four-next-pads",
  "midir",
  "resvg",
 ]
@@ -1363,10 +1364,15 @@ version = "0.1.0"
 dependencies = [
  "fatfs",
  "four0four-next-image",
+ "four0four-next-pads",
  "serde",
  "sh2a",
  "toml",
 ]
+
+[[package]]
+name = "four0four-next-pads"
+version = "0.1.0"
 
 [[package]]
 name = "futures-core"
