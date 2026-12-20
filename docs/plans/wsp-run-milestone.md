@@ -514,6 +514,14 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     Tremolo's pulses then last as on the chip, to the sample; CHORUS, TREMOLO/PAN, WAH, SLICER+FLG, CHROMATIC PS,
     PITCH and VOICE TRANS come within about 1 dB, COMP from 5.3 to 2.1 dB loud (`wsp.md`, A register's magnitude).
     Open: COMP's 2 dB, RADIO TUNING, the drive effects, FLANGER, PHASER, VINYL SIM, NOISE GEN.
+30. **The magnitude and COMP on the chip.** Probe session 51 ([checklist](wsp-probe-session-51.md)) resamples a
+    440 Hz staircase (−60 to 0 dBFS) through COMP, for its curve, attack and release against the model's. It then
+    measures single steps of our own: bits 10–8 = 4 to 7 with the second and third registers negative, and the
+    forms COMP's level detector and gain use, with their inputs' signs changed (the ring store loaded into C and
+    used the next step, and format 11's jump on a sign, too). *Run 2026-12-20:* all 43 single steps match the
+    model, so the magnitude is no longer a guess. COMP matches below its knee; above it the model is 2.0–2.3 dB
+    loud at every level, and the detector's level parameter × 1.32 makes it match within 0.1 dB (`wsp.md`, probe
+    session 51). The parameter 1.07 writes, not the arithmetic, is what differs.
 
 ## Exit criteria
 

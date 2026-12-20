@@ -67,8 +67,6 @@
 //!   table longer than eight words (Reverb's 34) runs to its first zero word; and its reads are
 //!   made at their words and arrive 3 samples later, not made 3 words further on (session 30's
 //!   3 samples; Reverb's stages need it so), which no probe has told apart;
-//! - bits 10–8 = 6 and 7 add the register's magnitude (session 26 measured them with positive
-//!   registers only; session 50's recordings of 1.07's Tremolo, Chorus and Pitch need it);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
 //!   shares its word as at 0x200 up; the two moving constants do nothing but count.
@@ -378,12 +376,8 @@ impl Core {
             a = a.saturating_neg(); // sessions 22–23
         }
         // Bits 10–8 pick what is added (sessions 13, 23 and 25). With bit 10 set, bit 8 picks the
-        // second or third register (session 26) and bit 9 takes its magnitude: session 26 saw
-        // only positive registers, and 1.07's Tremolo, Chorus and Pitch (session 50's recordings)
-        // match the chip only so; Tremolo's pulses are twice as long, as R + |phase| makes them.
-        if addend >= 6 && (if addend == 6 { self.second } else { self.third }) < 0 {
-            self.guess("bits 10-8 = 6 or 7 with the register negative: its magnitude");
-        }
+        // second or third register (session 26) and bit 9 takes its magnitude, 0x80000000's
+        // saturated (session 51; session 50's recordings of Tremolo, Chorus and Pitch first).
         let y = match addend {
             0 => 0,
             1 => self.x,
@@ -1922,14 +1916,17 @@ mod tests {
 
     #[test]
     fn bits_10_8_6_and_7_add_the_registers_magnitude() {
-        // Not a probe's: session 26 saw positive registers only. 1.07's Tremolo, Chorus and Pitch
-        // match session 50's recordings of the chip only with the magnitude (wsp.md).
+        // Session 51, parts 6, 8, 10 and 14 (the third register negative; the result 0x30000000).
         let second = |third: i32, hw0: u16| {
             session_26(0x0800_0000, third, op(0, false, 0x2F9, 0, hw0, 0)).data[0x301]
         };
         assert_eq!(second(-0x00DF_EE00, 0x0700), 0x00DF_EE00);
         assert_eq!(second(-0x00DF_EE00, 0x0770), 0x30DF_EE00);
         assert_eq!(second(-0x00DF_EE00, 0x0500), (-0x00DF_EE00i32) as u32);
+        assert_eq!(second(-0x0C00_0000, 0x0700), 0x0C00_0000);
+        assert_eq!(second(-0x0C00_0000, 0x0770), 0x3C00_0000);
+        assert_eq!(second(-0x0C00_0000, 0x0F70), 0x2400_0000);
+        assert_eq!(second(i32::MIN, 0x0700), 0x7FFF_FFFF);
     }
 
     #[test]

@@ -78,12 +78,9 @@ fn core_1_runs_on_the_model_and_names_the_guesses_it_needs() {
         core.run_sample();
     }
     // Every guess the run made, per sample. Since session 27 none is on a step every pass runs:
-    // what is left sits behind conditions, and comes up less than once a sample. Except one: the
-    // magnitude bits 10-8 = 6 and 7 add, which session 50's recordings gave and no probe has
-    // measured with a negative register (wsp.md, A register's magnitude).
-    const MAGNITUDE: &str = "bits 10-8 = 6 or 7 with the register negative: its magnitude";
+    // what is left sits behind conditions, and comes up less than once a sample.
     for (what, n) in core.unmodelled() {
         eprintln!("{:>8.3} a sample  {what}", *n as f64 / 44_100.0);
     }
-    assert!(core.unmodelled().iter().all(|(&what, &n)| what == MAGNITUDE || n < 44_100));
+    assert!(core.unmodelled().iter().all(|(_, &n)| n < 44_100));
 }

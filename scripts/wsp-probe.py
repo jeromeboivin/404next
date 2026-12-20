@@ -5660,6 +5660,227 @@ def session49():
     return '\n'.join(lines) + '\n'
 
 
+SESSION51_RECORD_MS = 9000       # the staircase resample's length, from the pad on
+SESSION51_LEVELS = (-60, -54, -48, -42, -36, -30, -24, -18, -12, -6, 0)
+
+
+def sound51():
+    """Session 51's staircase, as a mono 16-bit 44.1 kHz WAV file: a 440 Hz tone at each of SESSION51_LEVELS dBFS
+    (0 dBFS = 32000) for 0.4 s with 0.2 s of silence after it, from 0.1 s; then, from 6.7 s, the tone at 0, -12 and
+    -24 dBFS for 0.3 s each with no gap, so that each step down shows the release; silence to 8 s. 2 ms fades in
+    and out of silence. Our own sound, the same on every run."""
+    import math
+    rate = 44100
+    out = [0.0] * int(8 * rate)
+
+    def tone(start, parts):
+        i = int(start * rate)
+        first = i
+        for level, seconds in parts:
+            for _ in range(int(seconds * rate)):
+                out[i] = 32000 * 10 ** (level / 20) * math.sin(2 * math.pi * 440 * (i - first) / rate)
+                i += 1
+        fade = int(0.002 * rate)
+        for n in range(fade):
+            out[first + n] *= n / fade
+            out[i - 1 - n] *= n / fade
+
+    for n, level in enumerate(SESSION51_LEVELS):
+        tone(0.1 + 0.6 * n, [(level, 0.4)])
+    tone(6.7, [(0, 0.3), (-12, 0.3), (-24, 0.3)])
+    data = struct.pack(f'<{len(out)}h', *(round(v) for v in out))
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' +
+            struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * 2, 2, 16) + b'data' + struct.pack('<I', len(data)) + data)
+
+
+# Session 51's words, written to both banks of 0x2F0-0x2FB: the registers' sources, positive and negative.
+SESSION51_WORDS = {0x2F0: 0x60000000, 0x2F1: 0xA0000000, 0x2F2: 0x01234567, 0x2F3: 0xFEDCBA99, 0x2F4: 0x50000000,
+                   0x2F5: 0xC8000000, 0x2F6: 0x02000000, 0x2F7: 0xFC000000, 0x2F8: 0x00ABC000, 0x2F9: 0x30000000,
+                   0x2FA: 0xD0000000, 0x2FB: 0x7FFF0000}
+
+
+def session51():
+    """The fifty-first session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 30). Part 1
+    (mark 1), 1.07's MFX 12 COMP with the knobs fully right: pad A1, which holds sound51() (a 440 Hz staircase from
+    -60 to 0 dBFS), resampled through it onto A2, for COMP's static curve, attack and release, chip against model.
+    Then, core 1's program cleared, single steps in an observer as in session 42, our own steps and words. Part 2,
+    the magnitude (docs/hardware/wsp.md, 2026-12-20): bits 10-8 = 4 to 7 with the second and third registers
+    negative, alone, after the result and taken from it. Part 3, the forms COMP's level detector and gain use, each
+    with the signs of its inputs changed, a store into the ring loaded into C and C's top half used at once, and
+    format 11's jump on a sign written one to three steps before. Core 1 is put back by the probe at the end."""
+    lines = ['# WSP probe, session 51 (docs/plans/wsp-probe-session-51.md). Made by scripts/wsp-probe.py session51.',
+             '# The CTRL knobs fully right; pad A1 holds the staircase (sound51), A2 is empty.',
+             "# The probe presses the keys; the display is the Play page's until the end. Core 1 is written to from",
+             '# MARK 2, and put back at the end.', '']
+    add = lines.append
+    ids = {'RESAMPLE': 33, 'REC': 32, 'MFX': 30}
+    ids.update({str(n): n for n in range(1, 13)})
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def tap(key, after=100):
+        add(f'KEY {ids[key]} 1')
+        add('WAIT 100')
+        add(f'KEY {ids[key]} 0')
+        add(f'WAIT {after}')
+
+    # Part 1: 1.07's COMP, as in session 50.
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    new_mark('MFX 12 COMP chosen, the knobs turned fully right; A1 (the staircase) resampled through it onto A2')
+    add(f'KEY {ids["MFX"]} 1')
+    add('WAIT 100')
+    tap('12')
+    add(f'KEY {ids["MFX"]} 0')
+    add('WAIT 100')
+    for knob in range(3):
+        add(f'KNOB {knob} 0')
+    add('WAIT 200')
+    for knob in range(3):
+        add(f'KNOB {knob} 127')
+    add('WAIT 300   # the knobs turned fully right: the effect takes them')
+    tap('RESAMPLE')
+    tap('REC')
+    tap('2')
+    tap('REC', 400)
+    tap('1', 100 + SESSION51_RECORD_MS)
+    tap('REC', 2600)                   # the sample written
+    tap('1', 6000)                     # played once, as after each resample of session 50
+
+    # Parts 2 and 3: our own steps.
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    def store(addr, f=1):
+        return (0x0000, f << 10 | addr, 0x4000)
+
+    def put(program, first):
+        for n, (hw0, hw1, hw2) in enumerate(program):
+            add(f'STEP 1 {first + n} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+    plain = step(bit15=False)
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    x_once = step(coef=0x4000, scale=1)                     # the result = X x 1.0
+    x_by_v = step(hw0=0x0001, bit15=False, coef=0)          # the result = X x V
+    word = {v: a for a, v in SESSION51_WORDS.items()}
+
+    def setup(x=0x60000000, result=0x4000, second=0x1000, third=0x0800, b=0x01234567, r=0x02000000, c=0x50000000):
+        # X loaded, the result X x `result` (Q15), the third and the second register `third` and `second` << 16,
+        # C, R and B loaded; two plain steps.
+        return [k(4, word[x]), step(coef=result), step(hw0=0x1060, coef=third, bit15=False),
+                step(hw0=0x0060, coef=second, bit15=False), k(7, word[c]), k(6, word[r]), k(5, word[b]), plain, plain]
+
+    # One layout for every part: the setup at steps 0-8, the steps under test from 9 (up to 8, plain steps after
+    # them), then three plain steps and the observer from 20. Only the steps that differ from the part before are
+    # written, so that the session fits the probe's records.
+    tail = [plain, plain, plain, store(0x260), store(0x261, 2), store(0x262, 3), x_by_v, plain, plain, plain,
+            store(0x264), x_once, plain, plain, plain, store(0x263)]
+    held = [None] * 64
+
+    def observe(comment, program):
+        # The program (the setup and the steps under test); the result, the second and the third register stored
+        # at 0x260-0x262; then X x V at 0x264 and X at 0x263.
+        new_mark(comment)
+        assert len(program) <= 17, len(program)
+        program = program + [plain] * (17 - len(program)) + tail
+        for n, s in enumerate(program):
+            if held[n] != s:
+                put([s], n)
+                held[n] = s
+        add('WAIT 10')
+        for _ in range(2):
+            add('READMEM 1 0x260 5')
+
+    def one(comment, test, **registers):
+        observe(comment, setup(**registers) + [test])
+
+    add('')
+    add("# Parts 2 and 3: 1.07's program cleared; the words set (8 times: both banks) and read back")
+    new_mark("core 1's program cleared; the words at 0x2F0-0x2FB set and read back")
+    add('CLEAR 1 0 1536')
+    add('WAIT 100')
+    for _ in range(8):
+        for a, v in sorted(SESSION51_WORDS.items()):
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 12')
+
+    # Part 2: the magnitude. X 0x60000000, the result 0x30000000, the second register 0xD0000000, the third
+    # 0xF4000000, unless said; each step format 00, bit 15 clear, coefficient 0, at 0x2F8.
+    neg = dict(second=0xD000, third=0xF400)
+    t = lambda hw0: step(addr=0x2F8, coef=0, hw0=hw0, bit15=False)
+    for hw0, what in ((0x0400, 'the second register (4)'), (0x0500, 'the third (5)'),
+                      (0x0600, '6: the second, or its magnitude'), (0x0700, '7: the third, or its magnitude'),
+                      (0x0670, 'the result + 6'), (0x0770, 'the result + 7'), (0x0E70, 'the result - 6 (bit 11)'),
+                      (0x0F70, 'the result - 7 (bit 11)'), (0x1700, '7 into the third register (bit 12)'),
+                      (0x06F0, 'minus the result + 6 (bit 7)')):
+        one(f'{hw0:#06x}, {what}: the second register 0xD0000000, the third 0xF4000000', t(hw0), **neg)
+    one('0x0600 with the second register 0x80000000 (its magnitude out of range)', t(0x0600), second=0x8000)
+    one('0x0700 with the third register 0x80000000', t(0x0700), third=0x8000)
+    one('format 01 0x4600, both operands kind 0: the second register 0xD0000000',
+        (0x4600, 0x02F8, 0x02F8), **neg)
+    one('0x0600, bit 15, x4 (scale 3), coefficient 0xD000: X 0x60000000, the second 0xD0000000',
+        step(addr=0x2F8, coef=0xD000, hw0=0x0600, scale=3), **neg)
+
+    # Part 3: the forms COMP's detector and gain use, each with its inputs' signs changed.
+    f = lambda hw0, coef=0, bit15=False, scale=0, kind=0, addr=0x2F8: step(kind, bit15, addr, coef, hw0, scale)
+    one('0x0009, x2 (scale 1): the second register (0xD0000000) x V (0.625)', f(0x0009, scale=1), **neg)
+    one('0x0009, x2: the second register (0x10000000) x V (0xC800)', f(0x0009, scale=1), c=0xC8000000)
+    one('0x0079: the result (0xD0000000) into the second; the second (0x10000000) x V (0.625)', f(0x0079),
+        result=0xC000)
+    one('0x0079: the result (0x30000000); the second (0xD0000000) x V (0xC800)', f(0x0079), c=0xC8000000, **neg)
+    one('0x1470: the result (0xD0000000) + the second (0xD0000000) into the third', f(0x1470), result=0xC000, **neg)
+    one('0x1470: the result (0x30000000) + the second (0xD0000000)', f(0x1470), **neg)
+    one('0x000A, bit 15, coefficient 0x8000: the third (0x08000000) x -1.0', f(0x000A, 0x8000, True))
+    one('0x000A, bit 15, coefficient 0x8000: the third (0xF4000000) x -1.0', f(0x000A, 0x8000, True), **neg)
+    one('0x000A, bit 15, coefficient 0x8000: the third (0x80000000) x -1.0', f(0x000A, 0x8000, True), third=0x8000)
+    one('0x007A, bit 15, x2, coefficient 0x3000: the result (0xD0000000); the third (0xF4000000)',
+        f(0x007A, 0x3000, True, 1), result=0xC000, **neg)
+    one('0x007A, bit 15, x2, coefficient 0x3000: the result (0x30000000); the third (0x08000000)',
+        f(0x007A, 0x3000, True, 1))
+    one('0x007B: the result (0x30000000); the third (0xF4000000) x V (0xC800)', f(0x007B), c=0xC8000000, **neg)
+    one('0x007B: the result (0xD0000000); the third (0x08000000) x V (0.625)', f(0x007B), result=0xC000)
+    one('0x000C, bit 15, x4 (scale 2), coefficient 0x6000: the result (0xD0000000)', f(0x000C, 0x6000, True, 2),
+        result=0xC000)
+    one('0x000C, bit 15, x4, coefficient 0x6000: the result (0x30000000)', f(0x000C, 0x6000, True, 2))
+    one('0x00F2, bit 15, coefficient 0x0040: minus the result (0x30000000); B (0xFEDCBA99) x 0x0040',
+        f(0x00F2, 0x0040, True), b=0xFEDCBA99)
+    one('0x00F2, bit 15, coefficient 0x0040: minus the result (0xD0000000); B (0x01234567)',
+        f(0x00F2, 0x0040, True), result=0xC000)
+    one('0x00F1: minus the result (0x30000000); X (0xA0000000) x V (0.625)', f(0x00F1), x=0xA0000000,
+        result=0xC000)
+    one('0x00F1: minus the result (0xD0000000); X (0x60000000) x V (0xC800)', f(0x00F1), result=0xC000,
+        c=0xC8000000)
+    one('0x0100: the second register = X (0xA0000000)', f(0x0100), x=0xA0000000)
+
+    # A store into the ring, loaded into C, C's top half used: the third (0xF4000000) stored at ring 0x050, C
+    # loaded from there, then 0x007B (the third x V); right after each other, or a plain step between.
+    s = store(0x050, 3)
+    for comment, steps in (('one after the other', [s, k(7, 0x050), f(0x007B)]),
+                           ('a plain step after the store', [s, plain, k(7, 0x050), f(0x007B)]),
+                           ('a plain step after the load', [s, k(7, 0x050), plain, f(0x007B)])):
+        observe(f'the third (0xF4000000) stored at ring 0x050, C loaded from it, 0x007B (the third x V): {comment}',
+                setup(**neg) + steps)
+
+    # Format 11's jump: 0xC002 with condition 9 (negative) and distance 4, after 0x0100 (the second register = X)
+    # one, two or three steps before. The step after it sets the third register to 0x22220000 (it runs anyway);
+    # the next sets the second to 0x33330000: kept if no jump.
+    for x in (0xA0000000, 0x60000000):
+        for gap in (0, 1, 2):
+            program = setup(x=x) + [f(0x0100)] + [k(7, word[0x50000000])] * gap + [
+                (0xC002, 4 << 4 | 9, 0x0000), step(hw0=0x1060, coef=0x2222, bit15=False),
+                step(hw0=0x0060, coef=0x3333, bit15=False), plain, plain]
+            observe(f'X {x:#010x}, 0x0100, {gap} C load(s), format 11 0xC002 jumping 4 if negative: the second '
+                    f'0x33330000 if no jump', program)
+    add('CLEAR 1 0 64')
+    new_mark('the end: core 1 put back by the probe')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -5817,6 +6038,11 @@ def main():
     g50.add_argument('--asm', help='also write them as an experiment file here')
     g49.add_argument('-o', help='file to write (default: standard output)')
     g49.add_argument('--asm', help='also write them as an experiment file here')
+    g51 = sub.add_parser('session51', help="the fifty-first session's experiments, as text")
+    g51.add_argument('-o', help='file to write (default: standard output)')
+    g51.add_argument('--asm', help='also write them as an experiment file here')
+    s51 = sub.add_parser('sound51', help="session 51's staircase, as a WAV file")
+    s51.add_argument('-o', required=True)
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
     g47.add_argument('-o', help='file to write (default: standard output)')
     g47.add_argument('--asm', help='also write them as an experiment file here')
@@ -5830,6 +6056,8 @@ def main():
         show(open(args.results, 'rb').read())
     elif args.cmd == 'sound48':
         open(args.o, 'wb').write(sound48())
+    elif args.cmd == 'sound51':
+        open(args.o, 'wb').write(sound51())
     else:
         text = {'session1': session1, 'session2': session2, 'session3': session3,
                 'session4': session4, 'session5': session5,
@@ -5840,7 +6068,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

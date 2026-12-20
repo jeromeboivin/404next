@@ -311,6 +311,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   the chip and on the model alike. Of the 15 MFX, C.CANCELER, RING MOD, FUZZ and OVERDRIVE match within 0.3 to
   2.5 dB; the modulation effects, WAH, VINYL SIM, the pitch shifters' high bands and COMP are off; BPM LOOPER was
   silent on both. Findings in `wsp.md` (On the chip: probe session 50).
+  Session 51 ([checklist](wsp-probe-session-51.md), `session51`): COMP's curve from a 440 Hz staircase (−60 to 0
+  dBFS) resampled through it, then single steps of our own: bits 10–8 = 4 to 7 with negative registers (the
+  magnitude), and the forms COMP's detector and gain use, with their inputs' signs changed. Run 2026-12-20: all 46
+  marks, no error; every single step as the model has it; COMP 2.0–2.3 dB loud above its knee on the model, which
+  the detector's level parameter × 1.32 accounts for. Findings in `wsp.md` (On the chip: probe session 51).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

@@ -1794,6 +1794,42 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 51 (2026-12-20)
+
+The fifty-first run ([checklist](../plans/wsp-probe-session-51.md)): all 46 marks, no error. Part 1 resampled a
+440 Hz staircase (−60 to 0 dBFS in 6 dB steps, then 0, −12, −24 dBFS without gaps) through MFX 12 COMP with the
+knobs fully right; parts 2 and 3 ran 43 single steps of our own in an observer, as in session 42.
+
+- **The magnitude is measured.** Bits 10–8 = 6 and 7 add |second register| and |third register|, alone, after the
+  result, taken from it with bit 11, into the third register with bit 12, after the negated result, in format 01,
+  and with a product written; 4 and 5 add them as they are. The magnitude of 0x80000000 saturates to 0x7FFFFFFF.
+  The model had all of it (from session 50's recordings), and no longer counts it as a guess.
+- **COMP's forms behave as modelled, with either sign:** 0x0009 (×2), 0x0079, 0x1470, 0x000A × −1.0 (0x80000000
+  saturates to 0x7FFFFFFF), 0x007A, 0x007B, 0x000C at ×4, 0x00F2, 0x00F1 and 0x0100. A word stored into the ring,
+  loaded into C by the next step and used as V by the one after reads the new word, with or without a plain step
+  between. Format 11's jump on a negative second register doesn't see a write made on the step just before it, and
+  does see one made two or three steps before. All 43 parts match the model word for word.
+- **COMP's curve: the model is 2.0–2.3 dB loud above the knee, the same at every level.** Below it (−60 and −54
+  dBFS) the chip and the model are within 0.1 dB, so the output path and the makeup are right. Above it, the
+  steady level, the attack (50–100 ms into each tone) and the release after each step down are all off by the same
+  amount, with the same slope. Run offline on the staircase, core 1's program read out of the emulator reproduces
+  the emulator; changing one thing at a time against the chip:
+
+  | Change | Gap above the knee (model − chip) |
+  |---|---|
+  | none | +2.0 to +2.3 dB |
+  | attack × 2 / × 4 | +1.5 to +0.8 / +0.9 to −0.3 dB (the attack's start fits at × 4, the steady level doesn't) |
+  | release halved | +1.9 to +0.8 dB, and the lowest steps compress |
+  | threshold × 0.76 / × 0.5 | +0.8 to +1.0 / −1.1 to −0.2 dB, and −54 dBFS compresses |
+  | **the detector's level parameter × 1.32** | **within 0.1 dB at every level, attack, steady and release** |
+
+  So the chip's detector runs 2.4 dB hotter than the model's: as if the parameter 1.07 smooths into the detector
+  (0.7, times 16, against the threshold) were about 0.92. Every step on that path now matches the chip on its own,
+  so the difference is in the parameter's value, which 1.07 writes into the program from the knobs, or in something
+  1.07 computes it from. Session 50 pointed the same way: turning the knobs made COMP 5.5 dB louder on the chip
+  and 3.9 dB in the emulator, although working RAM was the same on both. Core 1's program as 1.07 leaves it on the
+  chip, with COMP chosen and the knobs turned, would tell.
+
 ### A register's magnitude, and the effects it fixed (2026-12-20)
 
 Found from session 50's recordings of the chip, without a new probe session: core 1's program and memory read out
@@ -1838,7 +1874,8 @@ On the model now, against the chip (session 50, levels of every part of the soun
 - FILTER+DRIVE, and the start-up program a resample goes through with no effect on, use the magnitude too, about
   six times a sample: Filter+Drive's 8.5–15 kHz band went from +4.3 to +2.2 dB; the plain sound is as it was.
   The model counts the magnitude as a guess whenever the register is negative, so it is now a guess on a step
-  every pass runs (`tests/wsp_run.rs` names it), until a probe measures one step with a negative register.
+  every pass runs (`tests/wsp_run.rs` names it), until a probe measures one step with a negative register. (Session 51
+  measured it: no longer a guess.)
 - **Open:** COMP's 2 dB, RADIO TUNING's level, the drive effects' 1–2.5 dB at the lowest and highest bands,
   FLANGER, PHASER, VINYL SIM and NOISE GEN.
 
