@@ -5881,6 +5881,68 @@ def session51():
     return '\n'.join(lines) + '\n'
 
 
+SESSION52_EFFECTS = [
+    ('MFX 22 C.CANCELER', 'mfx 22'), ('MFX 12 COMP', 'mfx 12'), ('MFX 17 RADIO TUNING', 'mfx 17'),
+    ('MFX 8 OVERDRIVE', 'mfx 8'), ('MFX 9 FUZZ', 'mfx 9'), ('MFX 7 DISTORTION', 'mfx 7'),
+    ('FX 1 FILTER+DRIVE', 'fx 1'), ('MFX 4 FLANGER', 'mfx 4'), ('MFX 5 PHASER', 'mfx 5'),
+    ('MFX 16 VINYL SIM', 'mfx 16'), ('MFX 15 NOISE GEN', 'mfx 15'),
+]
+
+
+def session52():
+    """The fifty-second session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 31): the
+    programs 1.07 leaves on core 1. For each effect in SESSION52_EFFECTS (the ones still off on the model, and
+    C.CANCELER, which matches, as a control) the probe chooses it and turns the knobs as in session 50, then reads
+    core 1's whole program, its data memory and working RAM, to compare with the emulator's: session 51 found COMP's
+    arithmetic as the model has it but a parameter 1.07 writes 2.4 dB apart. Nothing is resampled or written to
+    the cores. The results hold 1.07's programs: they stay in out/."""
+    lines = ['# WSP probe, session 52 (docs/plans/wsp-probe-session-52.md). Made by scripts/wsp-probe.py session52.',
+             '# The CTRL knobs fully right. The probe presses the keys and turns the knobs; nothing is resampled.', '']
+    add = lines.append
+    ids = {'MFX': 30}
+    ids.update({f'FX {n}': 24 + n for n in range(1, 6)})
+    ids.update({str(n): n for n in range(1, 13)})
+
+    def tap(key):
+        add(f'KEY {ids[key]} 1')
+        add('WAIT 100')
+        add(f'KEY {ids[key]} 0')
+        add('WAIT 100')
+
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    for n, (name, choose) in enumerate(SESSION52_EFFECTS, 1):
+        add('')
+        add(f'MARK {n}   # {name} chosen, the knobs turned; core 1 read')
+        kind, number = choose.split()
+        number = int(number)
+        if kind == 'fx':
+            tap(f'FX {number}')
+        else:
+            add(f'KEY {ids["MFX"]} 1')
+            add('WAIT 100')
+            if number > 12:
+                add(f'KEY {ids["FX 5"]} 1')
+                add('WAIT 100')
+            tap(str((number - 1) % 12 + 1))
+            if number > 12:
+                add(f'KEY {ids["FX 5"]} 0')
+                add('WAIT 100')
+            add(f'KEY {ids["MFX"]} 0')
+            add('WAIT 100')
+        for knob in range(3):
+            add(f'KNOB {knob} 0')
+        add('WAIT 200')
+        for knob in range(3):
+            add(f'KNOB {knob} 127')
+        add('WAIT 1000   # the knobs turned fully right, and the parameters smoothed')
+        add('READSTEP 1 0 1536')
+        add('READMEM 1 0 0x400')
+        add('READMEM 1 0x3000 192')
+    add('')
+    add(f'MARK {len(SESSION52_EFFECTS) + 1}   # the end')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -6043,6 +6105,9 @@ def main():
     g51.add_argument('--asm', help='also write them as an experiment file here')
     s51 = sub.add_parser('sound51', help="session 51's staircase, as a WAV file")
     s51.add_argument('-o', required=True)
+    g52 = sub.add_parser('session52', help="the fifty-second session's experiments, as text")
+    g52.add_argument('-o', help='file to write (default: standard output)')
+    g52.add_argument('--asm', help='also write them as an experiment file here')
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
     g47.add_argument('-o', help='file to write (default: standard output)')
     g47.add_argument('--asm', help='also write them as an experiment file here')
@@ -6068,7 +6133,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51, 'session52': session52}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

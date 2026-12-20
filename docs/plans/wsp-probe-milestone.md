@@ -316,6 +316,11 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   magnitude), and the forms COMP's detector and gain use, with their inputs' signs changed. Run 2026-12-20: all 46
   marks, no error; every single step as the model has it; COMP 2.0–2.3 dB loud above its knee on the model, which
   the detector's level parameter × 1.32 accounts for. Findings in `wsp.md` (On the chip: probe session 51).
+  Session 52 ([checklist](wsp-probe-session-52.md), `session52`): core 1's program, data and working RAM read after
+  each effect still off on the model is chosen and the knobs turned, with C.CANCELER as a control. Run 2026-12-20:
+  all 12 marks, no error; programs and working RAM the same on both sides for all 11. The level-dependent effects'
+  gaps come from the send: core 1 gets the bus × 4/3, its output comes back × 3/4. Findings in `wsp.md` (On the
+  chip: probe session 52, and the send's gain).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

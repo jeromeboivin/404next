@@ -12,6 +12,14 @@
 //!   stores a sample at 0x204 for core 1 to load at 0x205 the sample after, and loads what core 1
 //!   stored at 0x214 at 0x215. So a frame is written at the input words before its sample, and
 //!   the output is read after it one word up, where core 0 would load it.
+//! - **The send's gain.** Core 1 gets the bus × 4/3, and its output comes back × 3/4. Linear
+//!   effects can't show it; those that depend on level do. Sessions 51 and 52 found 1.07's
+//!   programs, coefficients included, the same on the chip and in the emulator, and every step
+//!   of COMP's detector and gain the same in isolation; yet COMP, OVERDRIVE, FUZZ, DISTORTION,
+//!   FILTER+DRIVE and RADIO TUNING came out 1.4 to 2.6 dB loud. Run offline on the chip's own dry resample
+//!   with this gain they match the chip's resamples within 0.2 dB in every band (COMP's level
+//!   staircase to 0.0 dB), in the emulator too, and the linear ones don't move. On the chip core 0 makes the send and
+//!   takes the return (below); where in its program the 4/3 comes from isn't known.
 //! - **Keeping up with 1.07.** The model starts from core 1's memories as the emulator holds them,
 //!   and every CPU write to core 1's program, data memory or working RAM after that is passed on, in
 //!   order with the blocks. CPU reads still see the emulator's memories: what the program itself
@@ -41,6 +49,9 @@ pub type Frames = [[i16; 2]; FRAMES];
 
 /// The working RAM's first index.
 const RAM: u16 = 0x3000;
+/// What core 1 gets of the bus, and the reverse of what core 0 takes of its return (sessions 51,
+/// 52: see the module's notes).
+const SEND_GAIN: f64 = 4.0 / 3.0;
 /// The DC blocker's pole: a high-pass at 5 Hz at 44.1 kHz.
 const POLE: f64 = 1.0 - std::f64::consts::TAU * 5.0 / 44_100.0;
 
@@ -89,6 +100,12 @@ fn ports(core: &Core) -> ([u16; 2], [u16; 2]) {
     }
 }
 
+/// The effect's input word for a frame's sample: the sample in the top half, × SEND_GAIN,
+/// saturated.
+fn send(sample: i16) -> u32 {
+    (((sample as i64) << 16) * 4 / 3).clamp(i32::MIN as i64, i32::MAX as i64) as i32 as u32
+}
+
 fn work(mut e: Engine, jobs: Receiver<Job>, done: Sender<Done>) {
     while let Ok(job) = jobs.recv() {
         let reply = match job {
@@ -111,11 +128,11 @@ fn work(mut e: Engine, jobs: Receiver<Job>, done: Sender<Done>) {
                 let (input, output) = *e.io.get_or_insert_with(|| ports(&e.core));
                 for f in frames.iter_mut() {
                     for c in 0..2 {
-                        e.core.write(input[c], ((f[c] as i32) << 16) as u32);
+                        e.core.write(input[c], send(f[c]));
                     }
                     e.core.run_sample();
                     for c in 0..2 {
-                        let x = (e.core.read(output[c]) as i32) as f64 / 65536.0;
+                        let x = (e.core.read(output[c]) as i32) as f64 / 65536.0 / SEND_GAIN;
                         let (x1, y1) = e.blocker[c];
                         let y = x - x1 + POLE * y1;
                         e.blocker[c] = (x, y);
@@ -298,10 +315,10 @@ mod tests {
         e.word(0x2F8, 0x0010_0000);
         let out = e.exchange(block([0, 0])).unwrap();
         assert_eq!(out[0], [1000, 1000]);
-        // Both channels had the same history; now the left one reads 0x2F8's 16 and the right
-        // one the input's 0.
+        // Both channels had the same history; now the left one reads 0x2F8's 16, which comes back
+        // × 3/4, and the right one the input's 0.
         let out = e.exchange(block([0, 0])).unwrap();
-        assert_eq!(out[0][0] - out[0][1], 16);
+        assert_eq!(out[0][0] - out[0][1], 12);
     }
 
     #[test]

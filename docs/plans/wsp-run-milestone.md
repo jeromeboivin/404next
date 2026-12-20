@@ -522,6 +522,14 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     model, so the magnitude is no longer a guess. COMP matches below its knee; above it the model is 2.0–2.3 dB
     loud at every level, and the detector's level parameter × 1.32 makes it match within 0.1 dB (`wsp.md`, probe
     session 51). The parameter 1.07 writes, not the arithmetic, is what differs.
+31. **The programs 1.07 leaves.** Probe session 52 ([checklist](wsp-probe-session-52.md)) chooses each effect still
+    off on the model (COMP, RADIO TUNING, the drive effects, FLANGER, PHASER, VINYL SIM, NOISE GEN) and C.CANCELER
+    as a control, turns the knobs, and reads core 1's program, data memory and working RAM, to find the parameters
+    1.07 writes differently on the chip and in the emulator. *Run 2026-12-20:* the programs and working RAM are the
+    same on both sides for all 11, so the parameters aren't it. What is left is the routing core 0 does on the
+    chip: core 1 gets the bus × 4/3 and its output comes back × 3/4. With that gain, OVERDRIVE, FUZZ, DISTORTION,
+    RADIO TUNING, COMP and FILTER+DRIVE match the chip within 0.2 dB in every band, in sessions 48, 50 and 51
+    alike (`wsp.md`, probe session 52). Open: FLANGER, PHASER, VINYL SIM and NOISE GEN's dry path.
 
 ## Exit criteria
 

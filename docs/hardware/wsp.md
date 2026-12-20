@@ -1794,6 +1794,49 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 52, and the send's gain (2026-12-20)
+
+The fifty-second run ([checklist](../plans/wsp-probe-session-52.md)): all 12 marks, no error. For each effect still
+off on the model, and C.CANCELER as a control, the probe chose it, turned the knobs as in session 50, and read core
+1's program, data memory and working RAM. The same session in the emulator read what 1.07 left there.
+
+- **1.07 leaves the same programs on both sides.** For all 11 effects the program, coefficients included, and the
+  working RAM are the same word for word on the chip and in the emulator. So session 51's guess was wrong: COMP's
+  2.4 dB isn't a parameter 1.07 writes differently. The chip's data memory, which the program keeps running (one
+  second of silence), agrees with the model's too: COMP's smoothed detector parameter is 0.7 on both, and the
+  smoothed gain settles at the same 0x7FFFFC00. (The host's read of 1024 words takes several samples, so the ring
+  moves under it.)
+- **The send's gain: core 1 gets the bus × 4/3, and its output comes back × 3/4.** With the programs and every
+  measured step the same, the one thing left between the bus and core 1 is the routing, which core 0 does on the
+  chip and the emulator doesn't model: it put 1.07's frames straight into core 1's input words. A gain there, undone
+  on the way back, changes nothing for a linear effect, and everything for one that depends on level. Run offline
+  on the chip's own dry resample (session 50) and on the staircase (session 51), with core 1's input × 4/3 and its
+  output × 3/4, the level-dependent effects match the chip:
+
+  | Effect (session 50) | Before, the worst band | With the send's gain |
+  |---|---|---|
+  | MFX 8 OVERDRIVE | +2.5 dB | within 0.1 dB in every band |
+  | MFX 9 FUZZ | +1.4 dB | within 0.1 dB |
+  | MFX 7 DISTORTION | +1.9 dB | within 0.1 dB |
+  | MFX 17 RADIO TUNING | +2.6 dB | within 0.2 dB |
+  | MFX 12 COMP | +2.1 dB | within 0.1 dB; the staircase to 0.0 dB at every level |
+  | FX 1 FILTER+DRIVE | +2.5 dB | within 0.1 dB |
+  | MFX 3 CHORUS (linear) | within 0.4 dB | the same |
+
+  1.32 fits COMP's staircase within 0.1 dB, and 4/3 to 0.0 dB. The emulator now puts the gain where it hands
+  frames to core 1 (`wsp_effects.rs`). Sessions 48, 50 and 51 run again in the emulator, against the chip:
+  - Session 50: OVERDRIVE, FUZZ, DISTORTION, RADIO TUNING, COMP and FILTER+DRIVE within 0.1 dB in every band
+    (FILTER+DRIVE's top bands were +2.5 dB). The linear effects are as they were. NOISE GEN's and VINYL SIM's tails,
+    their noise alone, went from +2.5 dB to 0.0, but their sweeps' low bands from −1 to −3.5 dB and from −16 to
+    −18.5 dB: something else is off in those two.
+  - Session 48 (the knobs not turned): DISTORTION from +2.5 to 0.0 dB, COMP from +2.1 to 0.0, FILTER+DRIVE from
+    +2.5 to 0.0. All 15 within 0.3 dB, but VOICE TRANS's lowest band (−1.2 dB) and REVERB's tone (−3 dB), as before.
+  - Session 51: COMP's staircase within 0.1 dB at every level, attack and release.
+- **Open:** FLANGER and PHASER (as before), VINYL SIM and NOISE GEN's dry path, and where in core 0's program the
+  send's gain is made. Where core 0's program makes it is still open: it builds the send and takes
+  the return through level words in its 16-bit area (0x4000 pairs, as 1.07 leaves them), with products the probe
+  has measured, and running core 0's routing on the model would show it.
+
 ### On the chip: probe session 51 (2026-12-20)
 
 The fifty-first run ([checklist](../plans/wsp-probe-session-51.md)): all 46 marks, no error. Part 1 resampled a
