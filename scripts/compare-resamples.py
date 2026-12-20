@@ -31,7 +31,6 @@ PARTS = ([('click', 0.0, 0.05)] +
            SWEEP[0] + i * (SWEEP[1] - SWEEP[0]) / 10, SWEEP[0] + (i + 1) * (SWEEP[1] - SWEEP[0]) / 10)
           for i in range(10)] +
          [('tone 440 Hz', 1.5, 2.0), ('noise', 2.25, 2.5), ('tail 3-6 s', 3.0, 6.0)])
-DEFAULT_PADS = ['A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10', 'A11', 'A12', 'B2', 'B3', 'B4', 'B5']
 
 
 def read_wav(path):
@@ -137,9 +136,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('chip')
     ap.add_argument('emulator')
-    ap.add_argument('--pads', default=','.join(DEFAULT_PADS))
+    ap.add_argument('--pads', help="pads to compare, as A2,A3 (default: every pad's file in the chip's folder)")
     a = ap.parse_args()
-    for pad in a.pads.split(','):
+    found = sorted((f[:-4] for f in os.listdir(a.chip) if f.endswith('.WAV')), key=lambda p: (p[0], int(p[1:])))
+    for pad in a.pads.split(',') if a.pads else found:
         paths = [os.path.join(d, f'{pad}.WAV') for d in (a.chip, a.emulator)]
         missing = [p for p in paths if not os.path.exists(p)]
         if missing:

@@ -304,6 +304,13 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   `wsp.md` (On the chip: probe session 49). Reverb's tail followed without a session, from 1.07's tables and
   session 48's recording (`wsp.md`, 1.07's Reverb on the model): 9 of the 15 now match within 0.5 dB. Then the
   plain sound (`wsp.md`, The plain sound and Filter+Drive on the model): 10 of the 15, FILTER+DRIVE close.
+  Session 50 ([checklist](wsp-probe-session-50.md), `session50`): the 15 MFX never compared and five off ones
+  resampled as in session 48, the probe turning the knobs after each choice with its new KNOB command (1.07's
+  knob-scan report, knob 0-2 and a position 0-127). Run 2026-12-19: all 22 marks, no error. The working RAM the
+  same word for word on both sides after every choice; the knobs change COMP, VOICE TRANS, DISTORTION and PITCH on
+  the chip and on the model alike. Of the 15 MFX, C.CANCELER, RING MOD, FUZZ and OVERDRIVE match within 0.3 to
+  2.5 dB; the modulation effects, WAH, VINYL SIM, the pitch shifters' high bands and COMP are off; BPM LOOPER was
+  silent on both. Findings in `wsp.md` (On the chip: probe session 50).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

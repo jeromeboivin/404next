@@ -1794,6 +1794,54 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 50 (2026-12-19)
+
+The fiftieth run ([checklist](../plans/wsp-probe-session-50.md)): all 22 marks, no error. As in session 48, the
+probe chose each effect and resampled the 3 s test sound through it; this time it also turned the three CTRL knobs
+after each choice, to 0 and then fully right, with its new KNOB command (it calls 1.07's knob-scan report, the
+function pointer at 0x0C138998, with a knob 0–2 and a position 0–127). The same session ran in the emulator on the
+core model (`session_50_the_other_effects_with_the_knobs_turned`), and `scripts/compare-resamples.py` compared the
+21 pads. Channel 0 below; channel 1 is the same within 0.5 dB, except CHORUS (−2.3 to +1.2 dB) and TREMOLO/PAN.
+
+- **1.07 sets every effect up alike on both.** The working RAM read after each choice (192 words from 0x3000,
+  delay tables included) is the same word for word on the chip and in the emulator, for all 21.
+- **The knobs matter, and the model follows them.** Against session 48 (knobs not moved after the choice), the
+  chip's own resamples changed: COMP 5.5 dB louder, VOICE TRANS 6.7 dB, DISTORTION 12 dB, PITCH different,
+  FILTER+DRIVE the same to −50 dB. The emulator's moved the same way (COMP +3.9 dB, VOICE TRANS +3.8, DISTORTION
+  +10.3, FILTER+DRIVE the same). So the gaps left are in how the model runs the programs, not in settings.
+
+| Effect | Residual | Levels, the model against the chip |
+|---|---|---|
+| none (dry) | −38 dB | within 0.1 dB, as after the plain-sound fix |
+| MFX 22 C.CANCELER | −28 dB | within 0.1 dB |
+| MFX 19 RING MOD | +3 dB | within 0.3 dB in every part; the waveform differs |
+| MFX 9 FUZZ | −15 dB | within 1.3 dB (the most at 50–88 Hz) |
+| MFX 8 OVERDRIVE | −12 dB | within 0.3 dB above 156 Hz, +2.5 dB at 50–88 Hz |
+| FX 1 FILTER+DRIVE | −14 dB | within 0.7 dB from 156 Hz to 8.5 kHz, +2 dB below, +4.3 dB above (as before) |
+| MFX 7 DISTORTION | −11 dB | 0.3 to 2 dB louder (was 2.4–3.6) |
+| FX 2 VOICE TRANS | 0 dB | 0.1 to 2.3 dB quieter |
+| MFX 17 RADIO TUNING | +4 dB | 1.6 to 2.4 dB louder throughout |
+| MFX 3 CHORUS | −2 dB | 0.9 to 2.2 dB quieter |
+| MFX 15 NOISE GEN | −2 dB | −1.1 to +3.2 dB |
+| MFX 6 TREMOLO/PAN | +2 dB | 2.7 to 4.5 dB quieter |
+| MFX 5 PHASER | +2 dB | −2.4 to +5.6 dB |
+| MFX 12 COMP | −5 dB | 4.2 to 5.3 dB louder from 88 Hz up (as in session 48) |
+| MFX 4 FLANGER | +5 dB | −2.2 to +7 dB |
+| MFX 21 PITCH | +3 dB | within 0.3 dB below 2.7 kHz except 277–490 Hz (−1.4); +3.6 and +11 dB at 2.7–8.5 kHz |
+| MFX 20 CHROMATIC PS | +4 dB | within 1 dB below 8.5 kHz, +10.5 dB above |
+| MFX 16 VINYL SIM | +4 dB | −17.6 dB at 156–277 Hz, up to +5 dB elsewhere |
+| MFX 10 WAH | +5 dB | −37 to +10 dB: the filter's sweep falls elsewhere |
+| MFX 18 SLICER+FLG | +2 dB | within 2 dB below 8.5 kHz, +52 dB above |
+| MFX 24 BPM LOOPER | — | silent on both (−86 dB on the chip): the test sound doesn't start a loop |
+
+- A residual near 0 dB or above with levels that agree (RING MOD, NOISE GEN) means the same sound with a different
+  waveform: a modulation's phase, or noise. The modulation effects (CHORUS, FLANGER, PHASER, TREMOLO/PAN, WAH,
+  SLICER+FLG) start their LFO wherever it is when the pad starts, which may explain part of their level
+  differences too (a guess: not measured).
+- BPM LOOPER needs a test of its own.
+- **Open:** COMP's +5 dB, the high bands of PITCH, CHROMATIC PS and SLICER+FLG, WAH and VINYL SIM; and how each
+  modulation effect's LFO starts.
+
 ### The plain sound and Filter+Drive on the model (2026-12-19)
 
 The resample with no effect on lost almost everything above 1.5 kHz on the model (−20 to −77 dB against the chip),

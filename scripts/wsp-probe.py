@@ -16,7 +16,7 @@ The text form has one record a line, `#` starting a comment; numbers are decimal
     READDIFF core index count value                         REG core offset size value
     READREG core offset size count                          STEP core n hw0 hw1 hw2
     COEF core n value           CLEAR core first count      READSTEP core first count   RESTORE core
-    SEND pattern                KEY button down
+    SEND pattern                KEY button down             KNOB knob position
 
 Data rules: results of READSTEP on 1.07's programs, and of READMEM on its tables, hold Roland's data. Keep those
 result files local, as the rest of 1.07; results of our own programs can be committed.
@@ -33,7 +33,7 @@ COMMANDS = {
     'READREG': (5, True, 3), 'WAIT': (6, False, 1), 'SPIN': (7, False, 1), 'STEP': (8, True, 4),
     'COEF': (9, True, 2), 'CLEAR': (10, True, 2), 'READSTEP': (11, True, 2), 'RESTORE': (12, True, 0),
     'FILL': (13, True, 3), 'READDIFF': (14, True, 3), 'CAPTURE': (15, False, 1), 'SEND': (16, False, 1),
-    'KEY': (17, False, 2),
+    'KEY': (17, False, 2), 'KNOB': (18, False, 2),
 }
 NAMES = {code: name for name, (code, _, _) in COMMANDS.items()}
 ERRORS = {1: 'no PROBE.IN, or not one', 2: 'unknown command', 3: 'bad core, size or count', 4: 'results full',
@@ -5412,6 +5412,88 @@ def session48():
     return '\n'.join(lines) + '\n'
 
 
+SESSION50_EFFECTS = [
+    ('dry', None, 'A', 2), ('MFX 3 CHORUS', 'mfx 3', 'A', 3), ('MFX 4 FLANGER', 'mfx 4', 'A', 4),
+    ('MFX 5 PHASER', 'mfx 5', 'A', 5), ('MFX 6 TREMOLO/PAN', 'mfx 6', 'A', 6), ('MFX 8 OVERDRIVE', 'mfx 8', 'A', 7),
+    ('MFX 9 FUZZ', 'mfx 9', 'A', 8), ('MFX 10 WAH', 'mfx 10', 'A', 9), ('MFX 15 NOISE GEN', 'mfx 15', 'A', 10),
+    ('MFX 16 VINYL SIM', 'mfx 16', 'A', 11), ('MFX 17 RADIO TUNING', 'mfx 17', 'A', 12),
+    ('MFX 18 SLICER+FLG', 'mfx 18', 'B', 2), ('MFX 19 RING MOD', 'mfx 19', 'B', 3),
+    ('MFX 20 CHROMATIC PS', 'mfx 20', 'B', 4), ('MFX 22 C.CANCELER', 'mfx 22', 'B', 5),
+    ('MFX 24 BPM LOOPER', 'mfx 24', 'B', 6), ('MFX 12 COMP', 'mfx 12', 'B', 7), ('MFX 21 PITCH', 'mfx 21', 'B', 8),
+    ('FX 2 VOICE TRANS', 'fx 2', 'B', 9), ('MFX 7 DISTORTION', 'mfx 7', 'B', 10),
+    ('FX 1 FILTER+DRIVE', 'fx 1', 'B', 11),
+]
+
+
+def session50():
+    """The fiftieth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 28): the 15 MFX never
+    compared with the chip, and five that were off, resampled as in session 48 (SESSION50_EFFECTS), but with the
+    knobs turned after each effect is chosen (KNOB: each to 0, then fully right), so that the effect takes the
+    knobs' settings and not those it had stored, which differ between the unit and the emulator. Working RAM is
+    read after the knobs are turned. Nothing is written to the cores."""
+    lines = ['# WSP probe, session 50 (docs/plans/wsp-probe-session-50.md). Made by scripts/wsp-probe.py session50.',
+             '# The CTRL knobs fully right; pads A1 and B1 hold the test sound (sound48), A2-A12 and B2-B11 empty.',
+             '# The probe presses the keys and turns the knobs; the display is the Play page\'s until the end.', '']
+    add = lines.append
+    ids = {'RESAMPLE': 33, 'REC': 32, 'MFX': 30, 'BANK A': 15, 'BANK B': 16}
+    ids.update({f'FX {n}': 24 + n for n in range(1, 6)})
+    ids.update({str(n): n for n in range(1, 13)})
+
+    def down(key):
+        add(f'KEY {ids[key]} 1')
+
+    def up(key):
+        add(f'KEY {ids[key]} 0')
+
+    def tap(key, after=100):
+        down(key)
+        add('WAIT 100')
+        up(key)
+        add(f'WAIT {after}')
+
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    for n, (name, choose, bank, dest) in enumerate(SESSION50_EFFECTS, 1):
+        add('')
+        add(f'MARK {n}   # {name}: onto {bank}{dest}')
+        if bank == 'B' and SESSION50_EFFECTS[n - 2][2] == 'A':
+            tap('BANK B')
+        if choose:
+            kind, number = choose.split()
+            number = int(number)
+            if kind == 'fx':
+                tap(f'FX {number}')
+            else:
+                down('MFX')
+                add('WAIT 100')
+                if number > 12:
+                    down('FX 5')
+                    add('WAIT 100')
+                tap(str((number - 1) % 12 + 1))
+                if number > 12:
+                    up('FX 5')
+                    add('WAIT 100')
+                up('MFX')
+                add('WAIT 100')
+            for knob in range(3):
+                add(f'KNOB {knob} 0')
+            add('WAIT 200')
+            for knob in range(3):
+                add(f'KNOB {knob} 127')
+            add('WAIT 300   # the knobs turned fully right: the effect takes them')
+        add('READMEM 1 0x3000 192')
+        tap('RESAMPLE')
+        tap('REC')
+        tap(str(dest))
+        tap('REC', 400)
+        tap('1', 100 + SESSION48_RECORD_MS)
+        tap('REC', 2600)                   # the sample written
+        tap('1', 3600)                     # played once: the next effect stays on
+    tap('BANK A')
+    add('')
+    add(f'MARK {len(SESSION50_EFFECTS) + 1}   # the end')
+    return '\n'.join(lines) + '\n'
+
+
 def session49():
     """The forty-ninth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 27): the two places
     1.07 loads an effect in, and what is left in the delay memory. Part 1 (marks 1-3), 1.07's own effects, the probe
@@ -5730,6 +5812,9 @@ def main():
     s48 = sub.add_parser('sound48', help="session 48's test sound, as a WAV file")
     s48.add_argument('-o', required=True)
     g49 = sub.add_parser('session49', help="the forty-ninth session's experiments, as text")
+    g50 = sub.add_parser('session50', help="the fiftieth session's experiments, as text")
+    g50.add_argument('-o', help='file to write (default: standard output)')
+    g50.add_argument('--asm', help='also write them as an experiment file here')
     g49.add_argument('-o', help='file to write (default: standard output)')
     g49.add_argument('--asm', help='also write them as an experiment file here')
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
@@ -5755,7 +5840,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

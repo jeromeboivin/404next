@@ -501,6 +501,14 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     levels at 0x388/0x389 take the first bus from the effect's return or as it is, and the emulator's session now
     turns the knobs on the Play page; the plain resample matches the chip within 0.1 dB, FILTER+DRIVE within
     0.7 dB up to 8.5 kHz.
+28. **The other effects, the knobs turned.** Probe session 50 ([checklist](wsp-probe-session-50.md)) resamples the
+    15 MFX never compared with the chip, and COMP, PITCH, VOICE TRANS, DISTORTION and FILTER+DRIVE again, with the
+    probe turning the knobs after each effect is chosen (its new KNOB command calls 1.07's knob-scan report), so
+    both sides take the knobs' settings. In session 48 the working RAM was already the same on both sides for these
+    five, so their few dB may lie elsewhere. *Run 2026-12-19:* the working RAM is the same on both sides for all 21;
+    the knobs move the chip and the model the same way (DISTORTION 12 and 10 dB louder), and DISTORTION is now
+    within 2 dB. C.CANCELER, RING MOD, FUZZ and OVERDRIVE match closely; COMP stays 5 dB loud, and the modulation
+    effects, WAH, VINYL SIM and the pitch shifters' high bands are off (`wsp.md`, probe session 50).
 
 ## Exit criteria
 

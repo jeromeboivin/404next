@@ -695,10 +695,16 @@ fn session_48_resamples_every_effect() {
     assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
     assert_eq!(marks(&r), (1..=16).collect::<Vec<_>>());
 
+    resampled(&mut m, &["A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "B2", "B3", "B4", "B5"]);
+}
+
+/// Checks that each of `pads` holds a resample (over 5 s), and with WSP_PROBE_PADS set to a folder, writes each there
+/// as a 16-bit WAV file named after the pad.
+fn resampled(m: &mut Machine, list: &[&str]) {
     let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
     let mut pads = four0four_next_pads::Pads::open(card).unwrap();
     let out = std::env::var("WSP_PROBE_PADS").ok().map(PathBuf::from);
-    for pad in ["A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "B2", "B3", "B4", "B5"] {
+    for &pad in list {
         let a = pads.sample(pad.parse().unwrap()).unwrap_or_else(|e| panic!("{pad}: {e}"));
         assert!(a.frames() > 44_100 * 5, "{pad}: {} frames", a.frames());
         if let Some(out) = &out {
@@ -721,6 +727,40 @@ fn session_48_resamples_every_effect() {
             std::fs::write(out.join(format!("{pad}.WAV")), f).unwrap();
         }
     }
+}
+
+/// Session 50 in the emulator: all its marks with no error, and the 21 resamples (the probe turns the knobs with
+/// KNOB after choosing each effect). About six minutes, so it runs only when asked:
+/// `cargo test --release --test wsp_probe -- --ignored session_50`. With WSP_PROBE_PADS set to a folder, it writes
+/// the resampled pads there; with WSP_PROBE_OUT set to a file, the results there.
+#[test]
+#[ignore]
+fn session_50_the_other_effects_with_the_knobs_turned() {
+    if build().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sp404-probe-session50-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = root().join("scripts/wsp-probe.py");
+    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound48.wav"));
+    run(&["session50", "-o", dir.join("s50.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&["sound48", "-o", sound.to_str().unwrap()]);
+    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    until(&mut m, "End", ms(420_000));
+    let w = results(&mut m);
+    if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
+        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    let r = records(&w);
+    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert_eq!(marks(&r), (1..=22).collect::<Vec<_>>());
+    let mut pads: Vec<String> = (2..=12).map(|n| format!("A{n}")).collect();
+    pads.extend((2..=11).map(|n| format!("B{n}")));
+    resampled(&mut m, &pads.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
 /// Session 49 in the emulator: all its marks, with no error, and core 1's tables put back (the probe writes core 1

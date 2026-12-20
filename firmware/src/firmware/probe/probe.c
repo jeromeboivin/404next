@@ -34,8 +34,11 @@
      KEY      17  a = button, b = 1 down, 0 up     a panel button, as the key scan reports it (button ids: 0 SUB
                                                    PAD, 1-12 the pads, 15-19 the banks, 20 FUNC, 25-29 FX 1-5,
                                                    30 MFX, 32 REC, 33 RESAMPLE, 34 CANCEL; up to 44)
+     KNOB     18  a = knob, b = position (0-127)   a CTRL knob moved there, as the knob scan reports it (knobs
+                                                   0-2, the A/D converter's channels); the knob's real position
+                                                   is reported again only when it moves
    * core 1 only. SEND ends with the experiments, as 1.07's mixer comes back.
-   A session with a KEY in it drives the unit (choose effects, resample): the Play page is 1.07's until the
+   A session with a KEY or a KNOB in it drives the unit (choose effects, resample): the Play page is 1.07's until the
    experiments end, its events (the panel's and the KEYs') going to 1.07's own handler and 1.07 drawing the display.
    Its records run from the UI task's knob scan, every 10 ms on every page, instead of the 100 ms tick, which 1.07
    pauses on some pages (resampling); waits count 10 ms a scan. Core 1 is put back at the end only if the
@@ -66,6 +69,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_FREE    ((void (*)(void *p))0x0C0F0010)
 /* The key scan's report (id, pressed): it queues the event for the UI task, as a key press does. */
 #define R_KEY     (*(void (*volatile *)(int id, int pressed))0x0C1389C8)
+/* The knob scan's report (knob, position 0-127), as it makes it when a knob moves. */
+#define R_KNOB    (*(void (*volatile *)(int knob, int pos))0x0C138998)
 /* 1.07's own Play page event handler and refresh, as the fork's hooks call them (src/tools/build.py PEV_FN,
    PREF_FN). */
 #define R_PEV     ((int (*)(void *page, struct event *e))0x0C0C5384)
@@ -115,7 +120,7 @@ typedef void (*streamfn)(void *stream);
 #define CAP_MS     2000          /* the most a capture may take */
 
 enum { C_MARK = 1, C_MEM, C_READMEM, C_REG, C_READREG, C_WAIT, C_SPIN, C_STEP, C_COEF, C_CLEAR, C_READSTEP,
-       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE, C_SEND, C_KEY };
+       C_RESTORE, C_FILL, C_READDIFF, C_CAPTURE, C_SEND, C_KEY, C_KNOB };
 enum { E_IN = 1, E_CMD, E_ARG, E_FULL, E_OUT, E_MEM, E_CAP, E_MIX };
 enum { S_LOAD, S_RUN, S_SAVE, S_DONE };
 
@@ -347,6 +352,10 @@ static int run(const unsigned char *r) {
         if (a > BTN_LAST || b > 1) return -E_ARG;
         R_KEY((int)a, (int)b);
         return 0;
+    case C_KNOB:
+        if (a > 2 || b > 127) return -E_ARG;
+        R_KNOB((int)a, (int)b);
+        return 0;
     }
     return -E_CMD;
 }
@@ -369,7 +378,7 @@ static void load(void) {
     p.out[p.nout++] = 0x57504F31u;                                   /* "WPO1" */
     if (n < 4 || (n - 4) % REC || be32(b) != 0x57504931u) { fail(E_IN); return; }   /* "WPI1" */
     p.nin = (n - 4) / REC;
-    for (i = 0; i < (unsigned)p.nin; i++) if (b[4 + i * REC] == C_KEY) p.keys = 1;
+    for (i = 0; i < (unsigned)p.nin; i++) if (b[4 + i * REC] == C_KEY || b[4 + i * REC] == C_KNOB) p.keys = 1;
     for (i = 0; i < STEPS; i++) W_READ_STEP(W_DRV(1), i, p.prog + 3 * i);
     for (i = 0; i < IRAM_LEN; i++) W_READ_IRAM(W_DRV(1), IRAM + i, p.iram + i);
     p.state = S_RUN;
