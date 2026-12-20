@@ -16,8 +16,8 @@
 //!   half >> 15, as the low part of a 32-bit coefficient, where a store takes it whole (session
 //!   28). Bits 6–4 pick a value A for the register write (1: the second register, even when the
 //!   write goes to the third; session 28), bit 7 negates it, bits 10–8 pick what is added (X, B, R for 1, 2,
-//!   3; with bit 10, the second or the third register by bit 8) and bit 11 subtracts it instead,
-//!   saturated, or with bit 13 wrapped (sessions 34, 35); bit 12 sends the write to the third
+//!   3; with bit 10, the second or the third register by bit 8, its magnitude with bit 9) and bit 11
+//!   subtracts it instead, saturated, or with bit 13 wrapped (sessions 34, 35); bit 12 sends the write to the third
 //!   register (sessions 12–28). The kind
 //!   (second halfword bits 12–10) loads X (4), stores the result, the second or the third register
 //!   (1, 2, 3) at the address (bits 9–0), or sets a latch to the word there (5, 6, 7), touching
@@ -67,6 +67,8 @@
 //!   table longer than eight words (Reverb's 34) runs to its first zero word; and its reads are
 //!   made at their words and arrive 3 samples later, not made 3 words further on (session 30's
 //!   3 samples; Reverb's stages need it so), which no probe has told apart;
+//! - bits 10–8 = 6 and 7 add the register's magnitude (session 26 measured them with positive
+//!   registers only; session 50's recordings of 1.07's Tremolo, Chorus and Pitch need it);
 //! - the overflow (code 6, session 24) is lagged as the second register is;
 //! - a store to the 16-bit area keeps the word whole, and a first operand there in format 01
 //!   shares its word as at 0x200 up; the two moving constants do nothing but count.
@@ -375,16 +377,22 @@ impl Core {
             overflow = a == i32::MIN;
             a = a.saturating_neg(); // sessions 22–23
         }
-        // Bits 10–8 pick what is added (sessions 13, 23 and 25).
-        // With bit 10 set, bit 8 picks the second or third register and bit 9 is ignored
-        // (session 26).
+        // Bits 10–8 pick what is added (sessions 13, 23 and 25). With bit 10 set, bit 8 picks the
+        // second or third register (session 26) and bit 9 takes its magnitude: session 26 saw
+        // only positive registers, and 1.07's Tremolo, Chorus and Pitch (session 50's recordings)
+        // match the chip only so; Tremolo's pulses are twice as long, as R + |phase| makes them.
+        if addend >= 6 && (if addend == 6 { self.second } else { self.third }) < 0 {
+            self.guess("bits 10-8 = 6 or 7 with the register negative: its magnitude");
+        }
         let y = match addend {
             0 => 0,
             1 => self.x,
             2 => self.b,
             3 => self.r,
-            4 | 6 => self.second,
-            _ => self.third,
+            4 => self.second,
+            5 => self.third,
+            6 => self.second.saturating_abs(),
+            _ => self.third.saturating_abs(),
         };
         let (v, carry, over) = if sub {
             (
@@ -1910,6 +1918,18 @@ mod tests {
         assert_eq!(second(0x0670), 0x4000_0000);
         assert_eq!(second(0x0770), 0x30DF_EE00);
         assert_eq!(second(0x0B70), 0x2E00_0000);
+    }
+
+    #[test]
+    fn bits_10_8_6_and_7_add_the_registers_magnitude() {
+        // Not a probe's: session 26 saw positive registers only. 1.07's Tremolo, Chorus and Pitch
+        // match session 50's recordings of the chip only with the magnitude (wsp.md).
+        let second = |third: i32, hw0: u16| {
+            session_26(0x0800_0000, third, op(0, false, 0x2F9, 0, hw0, 0)).data[0x301]
+        };
+        assert_eq!(second(-0x00DF_EE00, 0x0700), 0x00DF_EE00);
+        assert_eq!(second(-0x00DF_EE00, 0x0770), 0x30DF_EE00);
+        assert_eq!(second(-0x00DF_EE00, 0x0500), (-0x00DF_EE00i32) as u32);
     }
 
     #[test]

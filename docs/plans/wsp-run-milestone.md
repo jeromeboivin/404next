@@ -509,6 +509,11 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     the knobs move the chip and the model the same way (DISTORTION 12 and 10 dB louder), and DISTORTION is now
     within 2 dB. C.CANCELER, RING MOD, FUZZ and OVERDRIVE match closely; COMP stays 5 dB loud, and the modulation
     effects, WAH, VINYL SIM and the pitch shifters' high bands are off (`wsp.md`, probe session 50).
+29. **A register's magnitude.** From session 50's recordings, core 1 read out of the emulator and run offline:
+    bits 10–8 = 6 and 7 add the second or third register's magnitude (session 26 saw positive registers only).
+    Tremolo's pulses then last as on the chip, to the sample; CHORUS, TREMOLO/PAN, WAH, SLICER+FLG, CHROMATIC PS,
+    PITCH and VOICE TRANS come within about 1 dB, COMP from 5.3 to 2.1 dB loud (`wsp.md`, A register's magnitude).
+    Open: COMP's 2 dB, RADIO TUNING, the drive effects, FLANGER, PHASER, VINYL SIM, NOISE GEN.
 
 ## Exit criteria
 

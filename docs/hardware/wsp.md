@@ -1794,6 +1794,54 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### A register's magnitude, and the effects it fixed (2026-12-20)
+
+Found from session 50's recordings of the chip, without a new probe session: core 1's program and memory read out
+of the emulator after 1.07 chose an effect with the knobs turned, then run offline through the core model on the
+chip's own dry resample, which reproduces the emulator's resample of COMP, DISTORTION, OVERDRIVE and FUZZ to −58
+dB or better. (Effects 1.07 keeps writing to as they play, or whose LFO starts elsewhere, need the whole emulator.)
+
+- **Bit 9 of bits 10–8 takes the register's magnitude.** With bit 10 set, 6 adds |second register| and 7 adds
+  |third register| (4 and 5 add them as they are). Session 26 measured 6 and 7 only with positive registers, so
+  the bit looked ignored. Tremolo/Pan, knobs fully right, shows it plainly: its gain is a pulse, on while R + the
+  phase of a ramp is positive (R = −0x58000000, steps that add the third register with 7). The pulses rise at the
+  same sample on the chip and the model, but last 464 samples on the chip against 232: on the chip they stay on past
+  the ramp's wrap until its magnitude falls under 0x58000000, as R + |phase| does. With the magnitude, the widths
+  match to the sample in both channels.
+- **COMP's detector is full-wave.** Its step taking |second register| turns the compressor's level detector
+  (the input × the gain × 0.7 × 16, against a threshold) from half-wave to full-wave, so it compresses more: from
+  5.3 dB too loud to 2.1 dB. Ruled out for the rest, on the model: the release (the gain climbs back by 1/32768 a
+  sample; onsets after a gap overshoot alike on both), the output path (the first 50 ms match), the 16-sample
+  look-ahead (no change at 0 or 64), latches landing a step later, a different scale on core 1's input (it fixes
+  COMP but leaves the drive effects 1 to 6 dB quiet), and the form of the knob's parameter. What is left is in
+  the detector and attack steps; our own steps on the chip would tell.
+- RADIO TUNING's static now has the chip's statistics (kurtosis 3.3 on both; it was 6.0), but is 2.4 dB louder.
+
+On the model now, against the chip (session 50, levels of every part of the sound; before → now):
+
+| Effect | Before | Now |
+|---|---|---|
+| MFX 3 CHORUS | −2.2 to −0.9 dB | −0.2 to 0 dB |
+| MFX 6 TREMOLO/PAN | −4.5 to −2.7 dB | −0.7 to 0 dB (−2 dB at 8.5–15 kHz) |
+| MFX 10 WAH | −37 to +10 dB | −0.4 to +0.1 dB (residual −13 dB) |
+| MFX 18 SLICER+FLG | −2.1 to +52 dB | −1.4 to +0.4 dB |
+| MFX 20 CHROMATIC PS | −1.0 to +10.5 dB | −1.2 to +0.3 dB (residual −11 dB) |
+| MFX 21 PITCH | −1.4 to +11 dB | −0.9 to +0.2 dB |
+| FX 2 VOICE TRANS | −2.3 to −0.1 dB | −0.2 to +0.5 dB |
+| MFX 12 COMP | +0.2 to +5.3 dB | +0.1 to +2.1 dB (residual −14 dB) |
+| MFX 8 OVERDRIVE | −0.1 to +2.5 dB | +0.3 to +2.5 dB (residual −15 dB, was −12) |
+
+- Unchanged: FLANGER (−2.2 to +7 dB), PHASER (−2.4 to +5.6), VINYL SIM (−17.6 at 156–277 Hz), NOISE GEN (−1.1
+  to +3.2), RADIO TUNING (+2.2 to +2.6), FUZZ (up to +1.3), DISTORTION (up to +1.9), FILTER+DRIVE.
+- Session 48's set: PITCH now within 0.3 dB, VOICE TRANS within 1.2 dB, COMP +2 dB; the effects that matched
+  match as before (EQ, ISOLATOR, SUBSONIC, DELAY, TAPE ECHO, BIT CRASH, OCTAVE, REVERB, the plain sound).
+- FILTER+DRIVE, and the start-up program a resample goes through with no effect on, use the magnitude too, about
+  six times a sample: Filter+Drive's 8.5–15 kHz band went from +4.3 to +2.2 dB; the plain sound is as it was.
+  The model counts the magnitude as a guess whenever the register is negative, so it is now a guess on a step
+  every pass runs (`tests/wsp_run.rs` names it), until a probe measures one step with a negative register.
+- **Open:** COMP's 2 dB, RADIO TUNING's level, the drive effects' 1–2.5 dB at the lowest and highest bands,
+  FLANGER, PHASER, VINYL SIM and NOISE GEN.
+
 ### On the chip: probe session 50 (2026-12-19)
 
 The fiftieth run ([checklist](../plans/wsp-probe-session-50.md)): all 22 marks, no error. As in session 48, the
