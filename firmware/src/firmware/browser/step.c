@@ -57,7 +57,7 @@ typedef int (*evfn)(void *page, struct event *e);
 /* The grids: a step's ticks and the steps on a page (16, 32, 8.3, 16.3). */
 static const unsigned char g_tick[4] = { 24, 12, 32, 16 };
 static const unsigned char g_steps[4] = { 8, 8, 12, 12 };
-static const char * const g_name[4] = { " 16", " 32", "8.3", "16.3" };
+static const char * const g_name[4] = { " 16", " 32", " 8.3", "16.3" };
 
 static const char t_stp[] = "STP";
 
@@ -78,6 +78,7 @@ static struct {
     const char *note; int nticks;
     int fd, iol;
     char txt[6];
+    unsigned char led[65];       /* each LED's state + 1 as last set, 0 unknown: a blink set again restarts */
     char path[40];
     unsigned char io[ST_IO];
 } st = { 0, 0, 0, 0, 0, 0, 0 };
@@ -87,6 +88,7 @@ static int st_npages(void) { return (int)se_div(se_ticks(&st.s), st_pticks()); }
 static unsigned st_t0(void) { return (unsigned)st.page * st_pticks(); }
 static int st_has(int n) { return PTN_BARS[4 * n] != 0; }
 static void st_say(const char *t) { st.note = t; st.nticks = 10; }
+static void st_led(int id, int v) { if (st.led[id] != v + 1) { st.led[id] = (unsigned char)(v + 1); R_LED(id, v); } }
 
 /* Step k of the page: its start, and where a hit of it goes (swing on the sixteenths' second of each eighth). */
 static unsigned st_step(int k) { return st_t0() + (unsigned)k * g_tick[st.grid]; }
@@ -155,6 +157,7 @@ static int st_request(void *q, int kind, int pad, int vel) {
 
 static void st_leds_off(void) {
     int i;
+    for (i = 0; i < 65; i++) st.led[i] = 0;
     for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
     for (i = 0; i < 5; i++) R_LED(LED_BANK + i, 0);
     R_LED(LED_REC, 0); R_LED(LED_QTZ, 0); R_LED(LED_LENGTH, 0); R_LED(LED_HOLD, 0);
@@ -163,6 +166,7 @@ static void st_leds_off(void) {
 /* The pattern pads of the bank of the current pattern. */
 static void st_begin(void) {
     int p = R_SEQGET(2, 0);
+    st_leds_off();
     st.on = 1; st.stage = 0; st.busy = 0; st.want = 0; st.err = 0; st.nticks = 0;
     st.pbank = p >= 0 && p < 120 ? (int)se_div((unsigned)p, 12) : 0;
     st.req = *REQ_PTR;
@@ -262,7 +266,7 @@ static int st_edit_event(struct event *e) {
             st.swing = k; st.qused = 1; st_edit();
             st_say(num('S', k));
         } else if (id == KNOB_CTRL3 && st.lenview) {
-            k = 1 + ((v * SE_BARS) >> 7);
+            k = v < 32 ? 1 + (v >> 2) : 9 + (v - 32) * 90 / 95;     /* 1..8 a few degrees each, then on to 99 */
             if (k != st.s.bars) { st.s.bars = k; st_edit(); if (st.page >= st_npages()) st.page = st_npages() - 1; }
         }
         return 0;
@@ -347,12 +351,12 @@ static void st_leds(void) {
             pb = bar + (unsigned)(i - 8) * SE_BEAT;
             v = st.playing && pos >= pb && pos < pb + SE_BEAT ? 2 : pb >= t0 && pb < t0 + st_pticks();
         }
-        R_LED(LED_PAD + i, v);
+        st_led(LED_PAD + i, v);
     }
-    for (i = 0; i < 5; i++) R_LED(LED_BANK + i, sub ? (st.sbank == i ? 1 : st.sbank == i + 5 ? 2 : 0) : 0);
-    R_LED(LED_REC, st.playing);
-    R_LED(LED_QTZ, st.grid != 0);
-    R_LED(LED_LENGTH, st.lenview);
+    for (i = 0; i < 5; i++) st_led(LED_BANK + i, sub ? (st.sbank == i ? 1 : st.sbank == i + 5 ? 2 : 0) : 0);
+    st_led(LED_REC, st.playing);
+    st_led(LED_QTZ, st.grid != 0);
+    st_led(LED_LENGTH, st.lenview);
 }
 
 static int st_refresh(void *page) {
@@ -375,9 +379,9 @@ static int st_refresh(void *page) {
     if (st.stage == 3) { R_DOTS_OFF(); st.stage = 0; }
     if (st.stage == 2) st_leds();
     else if (st.stage == 0) {
-        for (i = 0; i < 12; i++) R_LED(LED_PAD + i, st_has(st.pbank * 12 + i) ? 1 : 2);
-        for (i = 0; i < 5; i++) R_LED(LED_BANK + i, st.pbank == i ? 1 : st.pbank == i + 5 ? 2 : 0);
-        R_LED(LED_REC, 0); R_LED(LED_QTZ, 0); R_LED(LED_LENGTH, 0);
+        for (i = 0; i < 12; i++) st_led(LED_PAD + i, st_has(st.pbank * 12 + i) ? 1 : 2);
+        for (i = 0; i < 5; i++) st_led(LED_BANK + i, st.pbank == i ? 1 : st.pbank == i + 5 ? 2 : 0);
+        st_led(LED_REC, 0); st_led(LED_QTZ, 0); st_led(LED_LENGTH, 0);
     }
     if (st.nticks) { st.nticks--; R_SHOWS(st.note, 1); }
     else if (st.stage == 0) R_SHOWS(t_stp, 1);

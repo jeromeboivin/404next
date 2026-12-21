@@ -1,0 +1,128 @@
+name = "step entry: the 32nd and triplet grids, and swing on the sixteenths"
+
+[sounds.low]
+tone = 330.0
+seconds = 0.15
+
+[sounds.high]
+tone = 550.0
+seconds = 0.15
+
+[pads]
+A1 = "low"
+A2 = "high"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "5"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+# QUANTIZE: 32nds, eight steps a beat.
+[[step]]
+tap = "QUANTIZE"
+
+[[step]]
+expect_display = " 32"
+
+[[step]]
+expect_lit = "QUANTIZE"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "2"
+
+# Eighth triplets: all 12 pads, a bar a page.
+[[step]]
+tap = "QUANTIZE"
+
+[[step]]
+expect_display = " 8.3"
+
+[[step]]
+tap = "12"
+
+[[step]]
+expect_lit = ["1", "12"]
+
+# Sixteenth triplets, then sixteenths again.
+[[step]]
+tap = "QUANTIZE"
+
+[[step]]
+expect_display = "16.3"
+
+[[step]]
+tap = "QUANTIZE"
+
+[[step]]
+until_display = " 16"
+within = "1s"
+
+[[step]]
+expect_dark = "QUANTIZE"
+
+# QUANTIZE held + CTRL 2: swing 75, then the second sixteenth falls 12 ticks late.
+[[step]]
+hold = "QUANTIZE"
+
+[[step]]
+turn = "CTRL 2"
+to = 1023
+
+[[step]]
+expect_display = "S75"
+
+[[step]]
+release = "QUANTIZE"
+
+[[step]]
+until_display = " 1.1"
+within = "1.5s"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A5"
+bars = 1
+hits = ["A1@0:12", "A1@12:12", "A1@36:12", "A1@352:32"]
