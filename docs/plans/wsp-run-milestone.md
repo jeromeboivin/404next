@@ -530,6 +530,12 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     chip: core 1 gets the bus × 4/3 and its output comes back × 3/4. With that gain, OVERDRIVE, FUZZ, DISTORTION,
     RADIO TUNING, COMP and FILTER+DRIVE match the chip within 0.2 dB in every band, in sessions 48, 50 and 51
     alike (`wsp.md`, probe session 52). Open: FLANGER, PHASER, VINYL SIM and NOISE GEN's dry path.
+32. **Core 0's send path.** Core 0's program as 1.07 leaves it, run on the model from its bus inputs to core 1's
+    input words and back, shows where step 31's gain is made. *Done 2026-12-21:* each bus is scaled by 43/32 as it
+    is read (0x0AC0 at scale ×16), the send and return levels are ×1, and the dry sound keeps the 43/32. So core 1
+    gets the bus × 43/32 and its output comes back × 32/43 against the dry sound; the emulator now uses 43/32.
+    Core 0's levels are the same for every effect, so VINYL SIM's and NOISE GEN's dry path is in their own programs
+    (`wsp.md`, core 0's send and return).
 
 ## Exit criteria
 

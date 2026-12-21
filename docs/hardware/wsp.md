@@ -1794,6 +1794,32 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### Core 0's send and return, traced on the model (2026-12-21)
+
+Core 0's program as 1.07 leaves it at the Play page, run on the model with its first bus's two loads (0x3F0, 0x3F1,
+which read 0 on the model) moved to words we set, shows where session 52's gain comes from:
+
+- **Each bus is scaled by 43/32 as it is read.** The first bus's two words are loaded and multiplied by 0x0AC0 at
+  scale ×16 (step 457 for the left, 458 for the right): 2752 × 16 / 32768 = 1.34375, exact for a 16-bit sample
+  in the top half. The third bus's load (steps 318–319) carries the same coefficient. So the fit's 4/3 is 43/32:
+  COMP's staircase put it between 1.32 and 1.34.
+- **The send.** The scaled bus is stored in the ring, multiplied by the send level at 0x388 (× 2 at scale ×2:
+  0x4000 is ×1) and by one of two crossfade gains the ring holds (0x57, 0x59), and stored at 0x200/0x202 and
+  0x204/0x206, the two places' input words. Core 1 gets the bus × 43/32.
+- **The return** is loaded at 0x211/0x213 and 0x215/0x217 and multiplied by the levels at 0x387 and 0x38A (0x4000,
+  ×1), crossfaded the same way, and added to the scaled bus × the dry level at 0x389. So the return comes back
+  at ×1 while the dry sound keeps its 43/32: against the dry sound, which the emulator's output gain is matched
+  to, the effect's output is × 32/43.
+- **The scaled bus also goes to 0x20C/0x20E**, whatever the levels: what reads it there isn't known.
+- **The levels are the same for every effect.** In the emulator, with each of 12 MFX chosen and the knobs turned,
+  core 0's 16-bit area read 0x4000 at 0x388 and 0 at 0x389 every time (0 and 0x4000 with no effect chosen).
+  Choosing an effect changes 2 of core 0's steps, every other effect, as the two places alternate. So VINYL
+  SIM's and NOISE GEN's dry path isn't core 0's: it is in their own programs.
+
+The emulator's send gain is now 43/32 (`wsp_effects.rs`). Sessions 48, 50 and 51 run again against the chip:
+OVERDRIVE, FUZZ, DISTORTION, RADIO TUNING, COMP and FILTER+DRIVE within 0.1 dB in every band, the same −0.1 dB the
+dry resample shows in every run; COMP's staircase within 0.1 dB at every level. The others are as with 4/3.
+
 ### On the chip: probe session 52, and the send's gain (2026-12-20)
 
 The fifty-second run ([checklist](../plans/wsp-probe-session-52.md)): all 12 marks, no error. For each effect still
@@ -1832,10 +1858,8 @@ off on the model, and C.CANCELER as a control, the probe chose it, turned the kn
   - Session 48 (the knobs not turned): DISTORTION from +2.5 to 0.0 dB, COMP from +2.1 to 0.0, FILTER+DRIVE from
     +2.5 to 0.0. All 15 within 0.3 dB, but VOICE TRANS's lowest band (−1.2 dB) and REVERB's tone (−3 dB), as before.
   - Session 51: COMP's staircase within 0.1 dB at every level, attack and release.
-- **Open:** FLANGER and PHASER (as before), VINYL SIM and NOISE GEN's dry path, and where in core 0's program the
-  send's gain is made. Where core 0's program makes it is still open: it builds the send and takes
-  the return through level words in its 16-bit area (0x4000 pairs, as 1.07 leaves them), with products the probe
-  has measured, and running core 0's routing on the model would show it.
+- **Open:** FLANGER and PHASER (as before), and VINYL SIM and NOISE GEN's dry path. Where core 0 makes the gain:
+  found (above: 43/32, not 4/3).
 
 ### On the chip: probe session 51 (2026-12-20)
 
