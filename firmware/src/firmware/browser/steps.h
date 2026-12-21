@@ -21,8 +21,15 @@
 #define SE_NOTE   47             /* pad 1 of banks A and F */
 #define SE_VEL    127
 
-struct se_hit { unsigned short t, len; unsigned char p, v, x0, x1; };
+struct se_hit { unsigned short t, len; unsigned char p, v, x0, x1; } __attribute__((aligned(4)));
 struct se { struct se_hit *h; int n, max, bars; };
+
+/* A hit copied as two words: a struct assignment would call memcpy, which the extension doesn't have. */
+typedef unsigned __attribute__((may_alias)) se_word;
+static void se_cp(struct se_hit *d, const struct se_hit *s) {
+    ((se_word *)d)[0] = ((const se_word *)s)[0];
+    ((se_word *)d)[1] = ((const se_word *)s)[1];
+}
 
 static unsigned se_div(unsigned a, unsigned b) {
     unsigned q = 0, bit = 1;
@@ -48,7 +55,7 @@ static int se_at(const struct se *s, unsigned t) {
 static int se_add(struct se *s, unsigned t, int p, int len) {
     int i = se_at(s, t + 1), j;
     if (s->n >= s->max) return -1;
-    for (j = s->n; j > i; j--) s->h[j] = s->h[j - 1];
+    for (j = s->n; j > i; j--) se_cp(&s->h[j], &s->h[j - 1]);
     s->h[i].t = (unsigned short)t; s->h[i].p = (unsigned char)p; s->h[i].v = SE_VEL;
     s->h[i].len = (unsigned short)len; s->h[i].x0 = s->h[i].x1 = 0;
     s->n++;
@@ -56,7 +63,7 @@ static int se_add(struct se *s, unsigned t, int p, int len) {
 }
 
 static void se_del(struct se *s, int i) {
-    for (s->n--; i < s->n; i++) s->h[i] = s->h[i + 1];
+    for (s->n--; i < s->n; i++) se_cp(&s->h[i], &s->h[i + 1]);
 }
 
 /* Hits of pad p (any pad when p < 0) starting in [t0, t1). */
@@ -102,7 +109,7 @@ static void se_swing(struct se *s, int a, int b) {
         if (t - e == from) s->h[i].t = (unsigned short)(e + to);
     }
     for (i = 1; i < s->n; i++)             /* back in order: a hit moves past at most a few others */
-        for (j = i; j > 0 && s->h[j - 1].t > s->h[j].t; j--) { h = s->h[j]; s->h[j] = s->h[j - 1]; s->h[j - 1] = h; }
+        for (j = i; j > 0 && s->h[j - 1].t > s->h[j].t; j--) { se_cp(&h, &s->h[j]); se_cp(&s->h[j], &s->h[j - 1]); se_cp(&s->h[j - 1], &h); }
 }
 
 /* Writing: put is called with each record in turn. Hits past the pattern's end are left out. */
