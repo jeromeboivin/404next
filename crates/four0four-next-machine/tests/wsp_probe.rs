@@ -828,6 +828,73 @@ fn session_52_the_programs_1_07_leaves() {
     assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 1536).count(), 11);
 }
 
+/// Session 53 in the emulator: all its marks, with no error, the pass end read where session 52 found it, and the
+/// observer's words read. The CPU reads the emulator's memories, not the core model's, so the answers come from
+/// the model run offline on session 52's programs with the same observer. About a minute and a half, so it runs
+/// only when asked: `cargo test --release --test wsp_probe -- --ignored session_53`. With WSP_PROBE_OUT set to a
+/// file, it writes the results there.
+#[test]
+#[ignore]
+fn session_53_an_observer_after_1_07_s_program() {
+    if build().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sp404-probe-session53-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = root().join("scripts/wsp-probe.py");
+    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound53.wav"));
+    run(&["session53", "-o", dir.join("s53.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&["sound53", "-o", sound.to_str().unwrap()]);
+    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    until(&mut m, "End", ms(60_000));
+    let w = results(&mut m);
+    if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
+        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    let r = records(&w);
+    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert_eq!(marks(&r), (1..=5).collect::<Vec<_>>());
+    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 3);
+    assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 90);
+}
+
+/// Session 54 in the emulator: all its marks, with no error, the pass end read before each observer, and every
+/// read made. The CPU reads the emulator's memories, not the core model's: the test programs' answers on the model
+/// come from running them there offline, and 1.07's patched programs from session 52's. About two minutes, so it
+/// runs only when asked: `cargo test --release --test wsp_probe -- --ignored session_54`. With WSP_PROBE_OUT set to
+/// a file, it writes the results there.
+#[test]
+#[ignore]
+fn session_54_the_product_s_inputs_and_1_07_s_steps() {
+    if build().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sp404-probe-session54-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = root().join("scripts/wsp-probe.py");
+    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let input = dir.join("PROBE.IN");
+    run(&["session54", "-o", dir.join("s54.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    let input = std::fs::read(&input).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+
+    let Some(mut m) = open_probe(Some(&input)) else { return };
+    until(&mut m, "End", ms(90_000));
+    let w = results(&mut m);
+    if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
+        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    let r = records(&w);
+    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert_eq!(marks(&r), (1..=21).collect::<Vec<_>>());
+    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 3);
+    assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 2 + 11 * 2 + 7 * 10);
+}
+
 /// Session 49 in the emulator: all its marks, with no error, and core 1's tables put back (the probe writes core 1
 /// back from its background task: in the UI task, where a session with KEYs runs its records, 1.07 stopped). The
 /// CPU reads the emulator's memories, not the core model's, so the answers are the model's unit tests

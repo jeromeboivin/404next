@@ -536,6 +536,20 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     gets the bus × 43/32 and its output comes back × 32/43 against the dry sound; the emulator now uses 43/32.
     Core 0's levels are the same for every effect, so VINYL SIM's and NOISE GEN's dry path is in their own programs
     (`wsp.md`, core 0's send and return).
+33. **Where PHASER, FLANGER and VINYL SIM part.** Their LFO turns on the model but never reaches the audio
+    (PHASER's coefficient saturates, FLANGER's read address stays put), and VINYL SIM is a steady +1.5 dB. NOISE GEN
+    matches once its recordings are aligned (its noise hid the sound's start from the comparison), and BPM LOOPER is
+    silent on the chip too. Probe session 53 ([checklist](wsp-probe-session-53.md)) puts an observer of our own
+    after 1.07's program on the chip, which copies the words the program stores each sample; the same observer on
+    the model shows the first word that parts. Run 2026-12-21: the observer made the pass longer than a sample
+    holds, so most of what it showed was its own doing (`wsp.md`, sessions 53 and 54).
+34. **The square, and the negated result.** Probe session 54 ([checklist](wsp-probe-session-54.md)) ran test
+    programs of our own, which agree with the model to the bit, and emptied 1.07's steps one at a time under a
+    shorter observer. Two rules were missing from the model. The second register's input without bit 15 squares
+    it: × its own top half. And a negated result whose product shifted bits off is one less. PHASER and FLANGER
+    use both in their LFO. With them the model gives the chip's words exactly. In session 50 run again, FLANGER is
+    within 0.5 dB of the chip in every band and PHASER within −0.9 to +1.1 dB; no other effect moved by 0.1 dB.
+    VINYL SIM is still +1.5 dB, its cause open.
 
 ## Exit criteria
 

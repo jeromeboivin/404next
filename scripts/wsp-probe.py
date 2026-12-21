@@ -5943,6 +5943,274 @@ def session52():
     return '\n'.join(lines) + '\n'
 
 
+
+# Session 53's observer: what it watches in each effect (the ring words 1.07's program stores, as session 52 read
+# the programs in those places), with the first word watched again last, to tell a read made within one sample.
+SESSION53_EFFECTS = [
+    ('MFX 5 PHASER', 'mfx 5', [0x04F, 0x069, 0x06B, 0x063, 0x065, 0x067, 0x058, 0x051, 0x056, 0x053, 0x055, 0x059,
+                               0x05A, 0x05B, 0x05D, 0x05F, 0x04F]),
+    ('MFX 4 FLANGER', 'mfx 4', [0x0EF, 0x108, 0x0E3, 0x0E5, 0x0E7, 0x0E1, 0x0E2, 0x100, 0x102, 0x0E9, 0x0EB, 0x0F0,
+                                0x0ED, 0x0F2, 0x0F6, 0x0F4, 0x0F7, 0x0EF]),
+    ('MFX 22 C.CANCELER', 'mfx 22', None),
+    ('MFX 16 VINYL SIM', 'mfx 16', [0x205, 0x0C1, 0x0C2, 0x0DB, 0x0DD, 0x0DF, 0x0E0, 0x0E1, 0x0E3, 0x0E7, 0x0EA,
+                                    0x0F0, 0x0F3, 0x0F8, 0x0FD, 0x108, 0x0C5, 0x214, 0x205]),
+]
+SESSION53_END = 1073             # the step 1.07's pass end is at, in each of these effects (session 52)
+SESSION53_READS = 30
+
+
+def sound53():
+    """Session 53's tone, as a mono 16-bit 44.1 kHz WAV file: 440 Hz at -12 dBFS (0 dBFS = 32000) for 6 s, with 2 ms
+    fades. Our own sound, the same on every run."""
+    import math
+    rate = 44100
+    n = 6 * rate
+    fade = int(0.002 * rate)
+    out = [32000 * 10 ** (-12 / 20) * math.sin(2 * math.pi * 440 * i / rate) * min(1, i / fade, (n - 1 - i) / fade)
+           for i in range(n)]
+    data = struct.pack(f'<{n}h', *(round(v) for v in out))
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' +
+            struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * 2, 2, 16) + b'data' + struct.pack('<I', len(data)) + data)
+
+
+def _mfx_keys(add):
+    """For sessions with KEYs: tap(key, after) presses and lets go of a key, choose(number) chooses MFX `number` and
+    turns the three CTRL knobs fully left, then fully right (as session 50)."""
+    ids = {'MFX': 30}
+    ids.update({f'FX {n}': 24 + n for n in range(1, 6)})
+    ids.update({str(n): n for n in range(1, 13)})
+
+    def tap(key, after=100):
+        add(f'KEY {ids[key]} 1')
+        add('WAIT 100')
+        add(f'KEY {ids[key]} 0')
+        add(f'WAIT {after}')
+
+    def choose(number):
+        add(f'KEY {ids["MFX"]} 1')
+        add('WAIT 100')
+        if number > 12:
+            add(f'KEY {ids["FX 5"]} 1')
+            add('WAIT 100')
+        tap(str((number - 1) % 12 + 1))
+        if number > 12:
+            add(f'KEY {ids["FX 5"]} 0')
+            add('WAIT 100')
+        add(f'KEY {ids["MFX"]} 0')
+        add('WAIT 100')
+        for knob in range(3):
+            add(f'KNOB {knob} 0')
+        add('WAIT 200')
+        for knob in range(3):
+            add(f'KNOB {knob} 127')
+        add('WAIT 1000   # the knobs turned fully right, and the parameters smoothed')
+
+    return tap, choose
+
+
+# Steps of our own that run after 1.07's program (sessions 53, 54): a pass end, and a plain step after it.
+PASS_END = (0xC000, 0x0C00, 0x0000)
+PLAIN = (0x0000, 0x02F0, 0x4000)
+
+
+def _observer(words):
+    """Session 53's observer: for each word, a load of it, X x 1.0, three plain steps and a store of the result at
+    0x260 up; then a pass end."""
+    load = lambda a: (0x0000, 4 << 10 | a, 0x0000)
+    x_once = (0x0000, 0x8000 | 1 << 13 | 0x2F0, 0x4000)       # the result = X x 1.0
+    store = lambda a: (0x0000, 1 << 10 | a, 0x4000)
+    steps = []
+    for i, a in enumerate(words):
+        steps += [load(a), x_once, PLAIN, PLAIN, PLAIN, store(0x260 + i)]
+    return steps + [PASS_END, PLAIN]
+
+
+def _after_pass_end(add, steps):
+    """Writes `steps` where 1.07's pass end is (step SESSION53_END): the steps after it first, its own step last, so
+    the program never runs half of them."""
+    for k, (hw0, hw1, hw2) in list(enumerate(steps))[1:] + [(0, steps[0])]:
+        add(f'STEP 1 {SESSION53_END + k} {hw0:#06x} {hw1:#06x} {hw2:#06x}')
+
+
+def session53():
+    """The fifty-third session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 33): where 1.07's
+    PHASER, FLANGER and VINYL SIM part from the model. Each effect in SESSION53_EFFECTS is chosen, in session 52's
+    order so that it takes the same place, and the knobs turned fully right as in session 50. Then the probe puts
+    an observer of our own where 1.07's pass end was (step SESSION53_END): for each word watched, a load of it, X x
+    1.0, three plain steps and a store of the result at 0x260 up; and a pass end after it. 1.07's program runs on
+    unchanged before it, so each sample the observer copies the words the program stored that sample, which the
+    host reads in one piece (the ring moves under a host read; 0x260 up doesn't). The words are read
+    SESSION53_READS times. PHASER and FLANGER run with silence in (their LFO), VINYL SIM while pad A1 plays a
+    440 Hz tone (sound53). C.CANCELER is chosen between them only so that VINYL SIM takes the second place. Core 1
+    is put back by the probe at the end. The results hold 1.07's working values: they stay in out/."""
+    lines = ['# WSP probe, session 53 (docs/plans/wsp-probe-session-53.md). Made by scripts/wsp-probe.py session53.',
+             '# The CTRL knobs fully right; pad A1 holds a 440 Hz tone (sound53). The probe presses the keys and',
+             "# turns the knobs; the display is the Play page's until the end. Core 1 is put back at the end.", '']
+    add = lines.append
+    tap, choose = _mfx_keys(add)
+
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    for n, (name, mfx, words) in enumerate(SESSION53_EFFECTS, 1):
+        add('')
+        number = int(mfx.split()[1])
+        if words is None:
+            add(f'MARK {n}   # {name} chosen and the knobs turned, so that the next effect takes the second place')
+            choose(number)
+            continue
+        add(f'MARK {n}   # {name} chosen, the knobs turned; the observer at step {SESSION53_END} watches '
+            + ' '.join(f'{a:#05x}' for a in words))
+        choose(number)
+        add(f'READSTEP 1 {SESSION53_END - 2} 4   # the pass end still where session 52 found it')
+        _after_pass_end(add, _observer(words))
+        add('WAIT 100')
+        if 0x205 in words:
+            tap('1', 500)              # the tone playing (6 s): the reads made during it
+        for _ in range(SESSION53_READS):
+            add(f'READMEM 1 0x260 {len(words)}')
+    add('')
+    add(f'MARK {len(SESSION53_EFFECTS) + 1}   # the end: core 1 put back by the probe')
+    return '\n'.join(lines) + '\n'
+
+
+# Session 54's patches to 1.07's programs: each effect, the words its observer watches, and the steps emptied in
+# turn (each stage keeps the ones before). Emptied steps are all-zero steps of our own.
+SESSION54_EFFECTS = [
+    ('MFX 5 PHASER', 5, [0x04F, 0x058, 0x055, 0x059, 0x04F], [('step 31 emptied', [31]),
+                                                             ('steps 56 and 68 emptied too', [56, 68])]),
+    ('MFX 4 FLANGER', 4, [0x0EF, 0x100, 0x0E9, 0x0F6, 0x0EF], [('step 386 emptied', [386])]),
+    ('MFX 22 C.CANCELER', 22, None, []),
+    ('MFX 16 VINYL SIM', 16, [0x0F0, 0x0F1, 0x0F0], [('steps 439 and 440 emptied', [439, 440])]),
+]
+SESSION54_READS = 10
+
+
+def session54():
+    """The fifty-fourth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 34): what session
+    53 left open. (A) Test programs of our own, run after 1.07's program where its pass end was (step
+    SESSION53_END), as session 53's observer was: a session with KEYs can't clear core 1 and put it back. Bits 1-0 =
+    2 with the second-register input and bit 15 (0x000A, VINYL SIM's step 441 and PHASER's step 30): which third
+    register it takes when that was written 1 to 5 steps before, and after format 10 writes to it as VINYL SIM has
+    them; bits 1-0 = 2 with the X input (0x0002, FLANGER's step 386): which B; and FLANGER's and PHASER's forms
+    around the store that session 53 found holding the phase. (B) Patches to 1.07's programs: PHASER, FLANGER and
+    VINYL SIM chosen in session 53's order, each watched by session 53's observer, then steps emptied in turn
+    (SESSION54_EFFECTS), to see which step writes the word. No sound in; no pad played. Core 1 is put back by the
+    probe at the end. The results of (B) hold 1.07's working values: they stay in out/."""
+    lines = ['# WSP probe, session 54 (docs/plans/wsp-probe-session-54.md). Made by scripts/wsp-probe.py session54.',
+             '# The CTRL knobs fully right. The probe presses the keys and turns the knobs; the display is the',
+             "# Play page's until the end. Core 1 is put back at the end.", '']
+    add = lines.append
+    tap, choose = _mfx_keys(add)
+    mark = [0]
+
+    def new_mark(comment):
+        mark[0] += 1
+        add('')
+        add(f'MARK {mark[0]}   # {comment}')
+
+    def step(kind=0, bit15=True, addr=0x2F0, coef=0x4000, hw0=0x0000, scale=0):
+        return (hw0, (0x8000 if bit15 else 0) | scale << 13 | kind << 10 | addr, coef)
+
+    store = lambda addr, f=1: (0x0000, f << 10 | addr, 0x4000)
+    plain = PLAIN
+    k = lambda kind, addr: step(kind=kind, addr=addr, bit15=False, coef=0)
+    third = lambda v: (0x1060, 0x02F0, v)        # the third register = v << 16 (session 41)
+    second = lambda v: (0x0060, 0x02F0, v)       # the second register = v << 16
+    vinyl = lambda kind=0, addr=0x2F0: (0x000A, 0x8000 | kind << 10 | addr, 0x2800)
+
+    def setup(b=0x2F2):
+        # X 0x60000000, the result 0x30000000, the third 0x08000000, the second 0x10000000, C 0x1000C000, R
+        # 0x40000000, B from its word.
+        return [k(4, 0x2F5), step(coef=0x4000), third(0x0800), second(0x1000), k(7, 0x2F3), k(6, 0x2F1), k(5, b),
+                plain, plain]
+
+    def part(comment, program, reads):
+        new_mark(comment)
+        _after_pass_end(add, program + [PASS_END, plain])
+        add('WAIT 50')
+        for _ in range(2):
+            add(f'READMEM 1 0x260 {reads}')
+
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    new_mark('our words set (4 times) and read back')
+    for _ in range(4):
+        for a, v in sorted(SESSION46_WORDS.items()):
+            add(f'MEM 1 {a:#05x} {v:#010x}')
+        add('SPIN 2000')
+    for _ in range(2):
+        add('READMEM 1 0x2f0 8')
+
+    # (A1) 0x000A, coefficient 0x2800, the third register written 1 to 5 steps before; the result stored at 0x260
+    # up after three plain steps; then the second and the third register.
+    program = setup()
+    for i, (d, v) in enumerate(((1, 0x4000), (2, 0x2000), (3, 0x1000), (4, 0x0400), (5, 0x0200))):
+        program += [third(v)] + [plain] * (d - 1) + [vinyl(), plain, plain, plain, store(0x260 + i)]
+    program += [store(0x265, 2), store(0x266, 3)]
+    part('0x000A (bits 1-0 = 2, the second-register input, bit 15), coefficient 0x2800: the third register written '
+         '1, 2, 3, 4, 5 steps before; then the second and the third', program, 7)
+
+    # (A2) VINYL SIM's form: the second register set, format 10 0x9060 code 8 and 0x90E0 code 9 (coefficient 0x7FFF)
+    # writing the third, then what comes between, then 0x000A. The result, the third and the second stored.
+    for comment, sec, between, product in (
+            ('the second negative; two writes to the third between', 0xA000, [third(0xC000), third(0x2000)], vinyl()),
+            ('the second negative; nothing between', 0xA000, [], vinyl()),
+            ('the second negative; two plain steps between', 0xA000, [plain, plain], vinyl()),
+            ('the second positive; two writes to the third between', 0x1000, [third(0xC000), third(0x2000)],
+             vinyl()),
+            ('the second negative; two writes to the third between; 0x000A loads X', 0xA000,
+             [third(0xC000), third(0x2000)], vinyl(4, 0x2F6))):
+        program = setup() + [second(sec), plain, (0x9060, 8, 0x7FFF), (0x90E0, 9, 0x7FFF)] + between + [
+            product, plain, plain, plain, store(0x260), store(0x261, 3), store(0x262, 2)]
+        part('format 10 0x9060 code 8 and 0x90E0 code 9 (0x7FFF), then 0x000A (0x2800): ' + comment, program, 3)
+
+    # (A3) 0x0002 (bits 1-0 = 2, the X input, bit 15, scale x4), coefficient 0x4000: B set 1 to 3 steps before.
+    program = setup(b=0x2F1)
+    for i, (d, w) in enumerate(((1, 0x2F2), (2, 0x2F6), (3, 0x2F7))):
+        program += [k(5, w)] + [plain] * (d - 1) + [(0x0002, 0x8000 | 2 << 13 | 0x2F0, 0x4000), plain, plain, plain,
+                                                     store(0x260 + i)]
+    part('0x0002 (bits 1-0 = 2, the X input, bit 15, scale x4), coefficient 0x4000: B set 1, 2, 3 steps before',
+         program, 3)
+
+    # (A4) FLANGER's form around step 386: X loaded, 0x0160 (the second = the coefficient << 16 + X) setting B, then
+    # 0x0002 storing the second at 0x260; then the result, the second and the third.
+    for comment, gap in (('as in FLANGER', []), ('a plain step before the store', [plain])):
+        program = setup() + [k(4, 0x2F5), (0x0160, 5 << 10 | 0x2F2, 0x0095)] + gap + [
+            (0x0002, 0x8000 | 2 << 13 | 2 << 10 | 0x260, 0x4000), plain, plain, plain, store(0x261), store(0x262, 2),
+            store(0x263, 3)]
+        part('0x0160 then 0x0002 storing the second: ' + comment, program, 4)
+
+    # (A5) PHASER's form around step 31: the third written (0x1060, 0x7FFC, storing the second at 0x263), 0x000A
+    # with coefficient 0x4000, and the result stored at once; then again after three plain steps, and the third.
+    for comment, addr in (('at address 0, as in PHASER', 0x000), ('at 0x2F0', 0x2F0)):
+        program = setup() + [(0x1060, 2 << 10 | 0x263, 0x7FFC), (0x000A, 0x8000 | addr, 0x4000),
+                             (0x0000, 1 << 10 | 0x260, 0x0000), plain, plain, plain, store(0x261), store(0x262, 3)]
+        part('0x1060 writing the third, then 0x000A (0x4000) ' + comment + ', then the result stored at once',
+             program, 4)
+
+    # (B) 1.07's programs, watched by session 53's observer, then steps emptied in turn.
+    for name, number, words, patches in SESSION54_EFFECTS:
+        if words is None:
+            new_mark(f'{name} chosen and the knobs turned, so that the next effect takes the second place')
+            choose(number)
+            continue
+        new_mark(f'{name} chosen, the knobs turned; the observer at step {SESSION53_END} watches '
+                 + ' '.join(f'{a:#05x}' for a in words))
+        choose(number)
+        add(f'READSTEP 1 {SESSION53_END - 2} 4   # the pass end where session 52 found it, or our last steps')
+        _after_pass_end(add, _observer(words))
+        add('WAIT 100')
+        for _ in range(SESSION54_READS):
+            add(f'READMEM 1 0x260 {len(words)}')
+        for comment, steps in patches:
+            new_mark(f'{name}: {comment}')
+            for n in steps:
+                add(f'STEP 1 {n} 0x0000 0x0000 0x0000')
+            add('WAIT 100')
+            for _ in range(SESSION54_READS):
+                add(f'READMEM 1 0x260 {len(words)}')
+    new_mark('the end: core 1 put back by the probe')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -6108,6 +6376,14 @@ def main():
     g52 = sub.add_parser('session52', help="the fifty-second session's experiments, as text")
     g52.add_argument('-o', help='file to write (default: standard output)')
     g52.add_argument('--asm', help='also write them as an experiment file here')
+    g53 = sub.add_parser('session53', help="the fifty-third session's experiments, as text")
+    g53.add_argument('-o', help='file to write (default: standard output)')
+    g53.add_argument('--asm', help='also write them as an experiment file here')
+    s53 = sub.add_parser('sound53', help="session 53's tone, as a WAV file")
+    s53.add_argument('-o', required=True)
+    g54 = sub.add_parser('session54', help="the fifty-fourth session's experiments, as text")
+    g54.add_argument('-o', help='file to write (default: standard output)')
+    g54.add_argument('--asm', help='also write them as an experiment file here')
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
     g47.add_argument('-o', help='file to write (default: standard output)')
     g47.add_argument('--asm', help='also write them as an experiment file here')
@@ -6123,6 +6399,8 @@ def main():
         open(args.o, 'wb').write(sound48())
     elif args.cmd == 'sound51':
         open(args.o, 'wb').write(sound51())
+    elif args.cmd == 'sound53':
+        open(args.o, 'wb').write(sound53())
     else:
         text = {'session1': session1, 'session2': session2, 'session3': session3,
                 'session4': session4, 'session5': session5,
@@ -6133,7 +6411,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51, 'session52': session52}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51, 'session52': session52, 'session53': session53, 'session54': session54}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:

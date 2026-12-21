@@ -1794,6 +1794,58 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### On the chip: probe session 54 (2026-12-21)
+
+Session 54 ([checklist](../plans/wsp-probe-session-54.md)) ran test programs of our own after 1.07's program, then
+emptied steps in 1.07's PHASER, FLANGER and VINYL SIM one at a time, under a shorter observer than session 53's.
+All 21 marks ran with no error.
+
+- **Our test programs agree with the model to the bit,** in all 11. 0x000A takes the third register and 0x0002
+  takes B as the step before left them, written 1 to 5 steps earlier. VINYL SIM's order (format 10 0x9060 and
+  0x90E0, then 0x000A, in five variants) gives what the model gives. So do FLANGER's and PHASER's orders around
+  the stores session 53 pointed at.
+- **A pass of 1177 steps or more doesn't fit in a sample.** Session 53's observers ended the pass at 1177 to 1189
+  steps; session 54's ends it at 1105. With the shorter one, PHASER's 0x058 holds 0x3FFE0000 and FLANGER's 0x100
+  holds 0x7FFFFFFF, as on the model; the first and last word of a row also agree far more often. So session 53's
+  phase in those words, and VINYL SIM's steady 0x0F0, came from a pass running past its sample. Where the limit
+  lies between 1105 and 1177 isn't known; 1.07's programs end at 1073. The model doesn't limit a pass.
+- **The second register's input without bit 15 squares it.** Bits 3–2 = 2, bits 1–0 = 0, hw1 bit 15 clear: the
+  result is the second register × its own top half (signed), shifted right by 15, rounding down. The model wrote
+  0 (sessions 7–8, whose second register was 0). 1.07's effects that session 52 read use this form 6 times, all
+  with coefficient 0: PHASER (two steps), FLANGER (two) and VINYL SIM (two).
+- **A negated result is one less when its product shifted bits off.** PHASER negates the square (bit 7, the
+  result) before its coefficient is made, and the chip's value is one below the exact negation. FLANGER takes the
+  square without negating it and matches it exactly. So the result keeps the bits below the ones stored, and a
+  negation takes them along; session 23's 0x30000000 became 0xD0000000 because it had none.
+- **With these two, the model gives the chip's words exactly.** PHASER's coefficient at all 7 phases read (2 as
+  1.07 runs, 5 with steps 31, 56 and 68 emptied); FLANGER's 0x0F6 at all 6 (4 and 2), with 0x100 reading 0 once
+  step 386 is emptied, as on the model. VINYL SIM's 0x0F0 with steps 439 and 440 emptied is 0xD8005000
+  (−0.3125 × 0x80010000), as on the model. As 1.07 runs it, VINYL SIM's 0x0F0 is a slow ramp that starts at a time
+  of its own, so it doesn't compare word for word.
+- **In the emulator** (session 50 run again): FLANGER is within 0.5 dB of the chip in every band (it was up to 6.2
+  dB over), and PHASER within −0.9 to +1.1 dB (it was −2.4 to +5.6). No other effect moved by 0.1 dB. VINYL SIM
+  is still +1.5 dB: the cause is open.
+
+### On the chip: probe session 53 (2026-12-21)
+
+Session 53 ([checklist](../plans/wsp-probe-session-53.md)) put an observer of our own where 1.07's pass end was
+(step 1073), after PHASER, FLANGER and VINYL SIM were chosen. Each sample it copied the ring words the program
+stores to 0x260 up, where the host reads them in one piece. All 5 marks ran with no error. Each observer was in
+place before its reads, and all 90 reads were made. The same observer ran on the model on the emulator's programs,
+which are 1.07's as session 52 read them.
+
+- **Reading the rows.** The phase words, which step by 0xEDC5A a sample, date each word read: a row of 17 to 19
+  words spans about one sample.
+- **Values carried from the start.** PHASER's 0x051 holds 0x7FFFF7F9 on the chip and 0 on the model, and its 0x053
+  holds 0 on the chip and the increment on the model; FLANGER's 0x0ED is as 0x053. The program carries each from
+  sample to sample through the ring, so it keeps what the ring held when the effect started. Seeded with the
+  chip's values (0x052, 0x056, 0x057), the model gives the chip's. 0x051's sign picks the triangle's direction,
+  positive on both.
+- **The rest came from the observer's length.** PHASER's 0x058 and FLANGER's 0x100 held the phase of the same
+  sample, though the steps storing them come before it is computed, and VINYL SIM's 0x0F0 held a steady
+  0x27FFB000. Session 54 found these gone with a shorter observer: these observers made the pass 1177 to 1189
+  steps long, more than a sample holds.
+
 ### Core 0's send and return, traced on the model (2026-12-21)
 
 Core 0's program as 1.07 leaves it at the Play page, run on the model with its first bus's two loads (0x3F0, 0x3F1,

@@ -321,6 +321,18 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   all 12 marks, no error; programs and working RAM the same on both sides for all 11. The level-dependent effects'
   gaps come from the send: core 1 gets the bus × 4/3, its output comes back × 3/4. Findings in `wsp.md` (On the
   chip: probe session 52, and the send's gain).
+  Session 53 ([checklist](wsp-probe-session-53.md), `session53`): an observer of our own after 1.07's program,
+  where its pass end was, copies the ring words PHASER, FLANGER and VINYL SIM store each sample to where the host
+  reads them in one piece; compared with the same observer on the model. Run 2026-12-21: all 5 marks, no error.
+  Two words of PHASER's carry what the ring held when it started. Its other differences came from the observer
+  itself, which made the pass longer than a sample holds (session 54). Findings in `wsp.md` (On the chip: probe
+  session 53).
+  Session 54 ([checklist](wsp-probe-session-54.md), `session54`): test programs of our own after 1.07's program
+  for the product forms session 53 pointed at, and steps emptied in 1.07's PHASER, FLANGER and VINYL SIM one at a
+  time, under a shorter observer. Run 2026-12-21: all 21 marks, no error. The test programs agree with the model
+  to the bit. A pass of 1177 steps doesn't fit in a sample, 1105 does. The second register's input without bit 15
+  squares it, and a negated result takes the bits its product shifted off. Findings in `wsp.md` (On the chip:
+  probe session 54).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

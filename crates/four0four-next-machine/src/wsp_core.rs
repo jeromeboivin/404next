@@ -7,7 +7,9 @@
 //!   the second register, the result) × the coefficient (third halfword, signed Q15) × the scale
 //!   (second halfword bits 14–13: ×1, ×2, ×4, ×16), shifted right after the scale, rounding down
 //!   (session 37), and saturated; with second-halfword bit 15 set it
-//!   becomes the result. R, B and C are latches that kinds 6, 5 and 7 set (sessions 24–26); V is
+//!   becomes the result. Without bit 15 the R and result inputs write 0 (sessions 7–8), and the
+//!   second register's is squared: × its own top half (session 54). A product keeps the bits it
+//!   shifts off, so the result negated in a register write is one less when they aren't 0 (54). R, B and C are latches that kinds 6, 5 and 7 set (sessions 24–26); V is
 //!   C's top half, signed. Bits 1–0 = 1 swap the coefficient for V (with bit 15, for C's low half
 //!   as an unsigned fraction, its lowest 8 bits left out: session 38); 2 and 3 take B for the X
 //!   input and the third register for the second register's, times V with its sign bit set (2; V − 1.0 for V ≥ 0), the coefficient (2
@@ -153,6 +155,9 @@ pub struct Core {
     pub carry: bool,
     /// Whether the result came from a product with C's low half (bits 1–0 = 1 or 3, bit 15).
     pub result_low: bool,
+    /// Whether the product the result came from had bits below the ones kept, which a negation
+    /// takes with it (session 54).
+    pub result_frac: bool,
     /// Whether the last register write saturated (code 6; session 24).
     pub overflow: bool,
     /// R, the latch the R input reads (kinds 6 and 7 set it; session 24).
@@ -195,6 +200,7 @@ impl Core {
             third: 0,
             carry: false,
             result_low: false,
+            result_frac: false,
             overflow: false,
             r: 0,
             b: 0,
@@ -374,6 +380,11 @@ impl Core {
         if bit(7) {
             overflow = a == i32::MIN;
             a = a.saturating_neg(); // sessions 22–23
+            // Session 54: the result negated takes the bits its product shifted off with it, so
+            // what is kept is one less (0x30000000 became 0xD0000000 in session 23: none there).
+            if select == 7 && !self.result_low && self.result_frac && !overflow {
+                a -= 1;
+            }
         }
         // Bits 10–8 pick what is added (sessions 13, 23 and 25). With bit 10 set, bit 8 picks the
         // second or third register (session 26) and bit 9 takes its magnitude, 0x80000000's
@@ -554,14 +565,29 @@ impl Core {
             // Sessions 37, 38: the scale applies before the shift, which rounds down, with a Q15
             // coefficient and with C's low half alike.
             let scale = SCALE[(hw1 >> 13 & 3) as usize];
-            let p = (input * coef * scale) >> shift;
+            let full = input * coef * scale;
+            let p = full >> shift;
             let product = p.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+            let frac = full & ((1 << shift) - 1) != 0 && product as i64 == p;
             if hw1 & 0x8000 != 0 || hw0 & 3 != 0 {
                 self.result = product;
                 self.result_low = hw1 & 0x8000 != 0 && hw0 & 3 & 1 != 0;
+                self.result_frac = frac;
+            } else if hw0 >> 2 & 3 == 2 {
+                // Session 54: the second register's input without bit 15 is squared: × its own top
+                // half, signed, rounding down (session 8's 0 came with the second at 0).
+                if coef != 0 {
+                    self.guess("the second register squared, with a coefficient");
+                }
+                let full = self.second as i64 * (self.second >> 16) as i64;
+                let p = full >> 15;
+                self.result = p.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+                self.result_low = false;
+                self.result_frac = full & 0x7FFF != 0 && self.result as i64 == p;
             } else if hw0 & 0xC != 0 {
                 self.result = 0; // sessions 7–8: these write, and write 0 without bit 15
                 self.result_low = false;
+                self.result_frac = false;
             }
 
             // The kind: a load, or a store of a register as the step began. Format 01's third
@@ -1655,6 +1681,57 @@ mod tests {
         );
         assert_eq!(c.data[0x300], 0x0800_0000);
         assert_eq!(c.data[0x301], 0x0100_0000);
+    }
+
+    #[test]
+    fn the_second_register_s_input_without_bit_15_is_squared() {
+        // Session 54: 0x0008 (the second register's input, bits 1–0 = 0, no bit 15, coefficient 0)
+        // writes the second × its own top half, rounding down, as PHASER, FLANGER and VINYL SIM
+        // use it. Session 8 saw 0 with the second at 0.
+        let squared = |second: u16, low: u16| {
+            let c = run(
+                &[
+                    preset(second),
+                    [0x0440, 0x02F0, low],
+                    PLAIN,
+                    [0x0008, 0x02F0, 0],
+                    PLAIN,
+                    PLAIN,
+                    PLAIN,
+                    store(0x300, 1),
+                ],
+                1,
+            );
+            c.data[0x300]
+        };
+        assert_eq!(squared(0xA000, 0), 0x4800_0000);
+        // 0xA0010100 × 0xA001 is 0x23FF3FA10100, which 2^15 doesn't divide: rounded down.
+        assert_eq!(squared(0xA001, 0x01), 0x47FE_7F42);
+        assert_eq!(squared(0, 0), 0);
+    }
+
+    #[test]
+    fn a_negated_result_takes_the_bits_its_product_shifted_off() {
+        // Session 54: PHASER's 0x04F0 after its square gave one less than the negated result; with
+        // nothing shifted off, the exact negation (session 23's 0xD0000000).
+        let negated = |second: u16, low: u16| {
+            let c = run(
+                &[
+                    preset(second),
+                    [0x0440, 0x02F0, low],
+                    PLAIN,
+                    [0x0008, 0x02F0, 0],
+                    PLAIN,
+                    [0x00F0, 0x02F0, 0x4000],
+                    PLAIN,
+                    store(0x300, 2),
+                ],
+                1,
+            );
+            c.data[0x300]
+        };
+        assert_eq!(negated(0xA000, 0), 0xB800_0000);
+        assert_eq!(negated(0xA001, 0x01), !0x47FE_7F42u32);
     }
 
     #[test]
