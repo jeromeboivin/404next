@@ -1,6 +1,6 @@
 //! One WSP core run as a program, from what the probe measured on the chip (`docs/hardware/wsp.md`,
-//! "On the chip", sessions 1–30). The WSP run milestone (`docs/plans/wsp-run-milestone.md`) uses it
-//! offline, beside the bypass stand-in in `wsp.rs`; playback doesn't use it.
+//! "On the chip"). The emulator plays through it when effects are on (`wsp_effects.rs`), and the WSP
+//! run milestone (`docs/plans/wsp-run-milestone.md`) uses it offline.
 //!
 //! A step is three halfwords. The first halfword's bits 15–14 are the format:
 //! - **00**: a product and a register write. The multiplier takes the input bits 3–2 pick (X, R,
@@ -25,7 +25,10 @@
 //!   (1, 2, 3) at the address (bits 9–0), or sets a latch to the word there (5, 6, 7), touching
 //!   no data word nor the working RAM (sessions 23–25).
 //! - **10**: the second register's write alone, made only when the condition in the address's bits
-//!   3–0 holds; no product (sessions 6, 22). Bits 9–4 don't jump, as they do in format 11 (41). A condition tests the value the last register write
+//!   3–0 holds (sessions 6, 22). Bits 1–0 = 1 make a product too, X × V, whether or not it holds
+//!   (session 55). Bits 9–4 don't jump, as they do in format 11 (41). With bits 12–10 = 1 and
+//!   condition 1, the value written stops at 0: from above with address bit 4 clear, from below with
+//!   it set, as core 0's levels rest on the chip (sessions 1 and 2's reads). A condition tests the value the last register write
 //!   gave, to the second register or the third (session 35), as it stood two steps back.
 //! - **11**: the write, always, and a jump forward by the address's bits 9–4 after one more step,
 //!   when the condition holds (sessions 13, 17–20). Kind 3 ends the pass after one more step
@@ -43,8 +46,9 @@
 //! 43: what one stores at a, the other loads at a + 1 the sample after); 0x240–0x37F absolute (the
 //! CPU's two banks are one memory here: a program's store fills both, session 4); 0x380–0x3BF a
 //! halfword a word, which a load gets in its top half (session 40); 0x3C0–0x3DF constants a
-//! program reads (session 21); 0x3E0–0x3FF read 0, and what is stored there reaches nothing the
-//! CPU reads (session 43: the converters, most likely).
+//! program reads (session 21). In core 0, 0x3F0–0x3F7 give the block's eight channels and what is
+//! stored at 0x3E0 and 0x3E1 goes back to the CPU (sessions 44, 48); the rest of 0x3E0–0x3FF reads
+//! 0.
 //!
 //! What the probe hasn't measured is modelled by the nearest reading and counted in
 //! [`Core::unmodelled`], so a run says which guesses it leaned on:
@@ -136,6 +140,189 @@ fn constant(a: u16) -> u32 {
     }
 }
 
+/// What the multiplier writes to the result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Product {
+    /// Nothing.
+    #[default]
+    None,
+    /// The input × the coefficient × the scale.
+    Times,
+    /// The second register × its own top half.
+    Square,
+    /// 0.
+    Zero,
+}
+
+/// A memory operand whose address moves plainly: data word `offset` + ((base × `moves` + `a`) & `mask`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Operand {
+    kind: u8,
+    moves: u16,
+    a: u16,
+    mask: u16,
+    offset: u16,
+}
+
+/// Where [`Core::plain`] keeps the registers: 0, X, B, R, the second and the third register, the
+/// result, C, and the result as a register write takes it.
+const X: usize = 1;
+const B: usize = 2;
+const R: usize = 3;
+const SECOND_REGISTER: usize = 4;
+const THIRD: usize = 5;
+const RESULT: usize = 6;
+const C: usize = 7;
+const WRITTEN: usize = 8;
+
+/// A program step decoded, for [`Core::plain`]: only the forms that need no guess, condition,
+/// jump or read request, and whose addresses are ordinary words ([`Plain::of`]); the others run
+/// through [`Core::step`], which does the same for these too.
+#[derive(Clone, Copy, Debug, Default)]
+struct Plain {
+    /// The step's halfwords this was decoded from.
+    raw: [u16; 3],
+    /// Whether the step is one of these forms.
+    is: bool,
+    /// Whether it writes a register: slot `a` + `constant` (the coefficient as bits 6–4 = 4, 5
+    /// or 6 take it), negated or not, ± slot `y` or its magnitude, into slot `to`.
+    writes: bool,
+    a: u8,
+    constant: i32,
+    negate: bool,
+    /// Whether a negation takes the bits the result's product shifted off (session 54).
+    takes_frac: bool,
+    y: u8,
+    magnitude: bool,
+    sub: bool,
+    wrap: bool,
+    to: u8,
+    product: Product,
+    /// The multiplier's input slot and its coefficient (its own, V, C's low half, V with its sign
+    /// bit set).
+    input: u8,
+    times: u8,
+    coef: i32,
+    scale: u8,
+    shift: u8,
+    low: bool,
+    first: Operand,
+    second: Operand,
+}
+
+impl Operand {
+    /// The operand of kind `kind` at `addr`, if its address moves plainly.
+    fn of(kind: u16, addr: u16) -> Option<Operand> {
+        let (moves, mask, offset) = match addr {
+            _ if kind == 0 => (0, 0, 0),
+            0x000..=0x1FF => (1, 0x1FF, 0),
+            0x200..=0x23F => (1, 0x3F, 0x200),
+            0x240..=0x37F => (0, 0x3FF, 0),
+            _ => return None,
+        };
+        Some(Operand {
+            kind: kind as u8,
+            moves,
+            a: addr,
+            mask,
+            offset,
+        })
+    }
+}
+
+impl Plain {
+    fn of(raw: [u16; 3]) -> Plain {
+        let other = Plain {
+            raw,
+            ..Plain::default()
+        };
+        let [hw0, hw1, hw2] = raw;
+        let format = hw0 >> 14;
+        let (kind, addr) = (hw1 >> 10 & 7, hw1 & 0x3FF);
+        let (kind2, addr2) = match format {
+            0 => (0, 0),
+            1 if hw0 & 0x3FFE == 0 || MEASURED_01.contains(&(hw0 & 0x3FFF)) => {
+                (hw2 >> 10 & 7, hw2 & 0x3FF)
+            }
+            _ => return other,
+        };
+        // Two operands that share a word, and the read requests.
+        if kind != 0 && kind2 != 0 && addr >= 0x200 && addr2 >= 0x200
+            || kind == 0 && (0x200..0x250).contains(&addr)
+        {
+            return other;
+        }
+        let (Some(first), Some(second)) = (Operand::of(kind2, addr2), Operand::of(kind, addr))
+        else {
+            return other;
+        };
+        let coef = if format == 1 { 0 } else { hw2 };
+        let bit15 = hw1 & 0x8000 != 0;
+        let (from, mode) = (hw0 >> 2 & 3, hw0 & 3);
+        let (mut times, mut value, mut shift) = (0, coef as i16 as i32, 15);
+        let mut input = [X, R, SECOND_REGISTER, RESULT][from as usize];
+        match (mode, bit15) {
+            (0, _) => {}
+            (1, false) => times = 1,
+            (1, true) => (times, shift) = (2, 16),
+            _ if from & 1 != 0 => return other, // a guess
+            _ => {
+                input = if from == 0 { B } else { THIRD };
+                match (mode, bit15) {
+                    (2, true) => {}
+                    (2, false) if from == 2 => value = 0x1000,
+                    (2, false) => times = 3,
+                    (_, true) => (times, shift) = (2, 16),
+                    (_, false) => times = 1,
+                }
+            }
+        }
+        let product = if bit15 || mode != 0 {
+            Product::Times
+        } else if from == 2 {
+            if coef != 0 {
+                return other; // a guess
+            }
+            Product::Square
+        } else if from != 0 {
+            Product::Zero
+        } else {
+            Product::None
+        };
+        let (select, addend) = ((hw0 >> 4 & 7) as usize, (hw0 >> 8 & 7) as usize);
+        let bit = |n: u16| hw0 >> n & 1 != 0;
+        let c = hw2 as i16 as i32;
+        Plain {
+            raw,
+            is: true,
+            writes: select >= 2 || addend != 0 || bit(11) || bit(12) || bit(13),
+            a: [0, SECOND_REGISTER, THIRD, X, 0, 0, 0, WRITTEN][select] as u8,
+            negate: bit(7),
+            takes_frac: select == 7,
+            y: [0, X, B, R, SECOND_REGISTER, THIRD, SECOND_REGISTER, THIRD][addend] as u8,
+            magnitude: addend >= 6,
+            sub: bit(11),
+            wrap: bit(13),
+            to: if bit(12) { THIRD } else { SECOND_REGISTER } as u8,
+            constant: match select {
+                4 => c << 8,
+                5 => c << 12,
+                6 => c << 16,
+                _ => 0,
+            },
+            product,
+            input: input as u8,
+            times,
+            coef: value,
+            scale: [0, 1, 2, 4][(hw1 >> 13 & 3) as usize],
+            shift,
+            low: bit15 && mode & 1 != 0,
+            first,
+            second,
+        }
+    }
+}
+
 /// One core: its program, data memory and registers.
 #[derive(Clone)]
 pub struct Core {
@@ -183,6 +370,14 @@ pub struct Core {
     reads: [[Option<u32>; 0x80]; 3],
     /// The slot of `reads` the oldest are in.
     oldest: usize,
+    /// What a program loads at 0x3F0-0x3F7: on core 0, the eight channels of the block the CPU
+    /// sends, a sample in the top half (sessions 44 and 55); core 1 reads 0 there.
+    pub bus: [u32; 8],
+    /// What core 0 last stored at 0x3E0 and 0x3E1: channels 0 and 1 of the block the CPU gets
+    /// back, 24 bits.
+    pub returned: [u32; 2],
+    /// The program's steps decoded, each as it last ran.
+    decoded: Vec<Plain>,
     unmodelled: BTreeMap<&'static str, u64>,
 }
 
@@ -212,6 +407,9 @@ impl Core {
             read_address: [None; REQUESTS],
             reads: [[None; 0x80]; 3],
             oldest: 0,
+            bus: [0; 8],
+            returned: [0; 2],
+            decoded: vec![Plain::default(); STEPS],
             unmodelled: BTreeMap::new(),
         }
     }
@@ -270,6 +468,7 @@ impl Core {
                 self.guess("moving constant 0x3D8/0x3D9");
                 constant(a)
             }
+            0x3F0..=0x3F7 => self.bus[a as usize - 0x3F0],
             0x3C0..=0x3FF => constant(a),
             _ => self.data[self.index(a)],
         }
@@ -282,6 +481,7 @@ impl Core {
                 self.guess("a store to the 16-bit area 0x380-0x3BF");
                 self.data[a as usize] = v;
             }
+            0x3E0 | 0x3E1 => self.returned[a as usize - 0x3E0] = v,
             0x3C0..=0x3FF => self.guess("store to 0x3C0-0x3FF"),
             _ => {
                 let i = self.index(a);
@@ -456,6 +656,9 @@ impl Core {
         // A request reads in the sample it is made only (session 47: after the Looper's program was
         // cleared, its requests at 0x20D, 0x210 and 0x213 no longer wrote over 0x20C's ports).
         self.read_address = [None; REQUESTS];
+        // Out of the core while its steps run on it; made anew in a copy taken by `watch`.
+        let mut decoded = std::mem::take(&mut self.decoded);
+        decoded.resize(STEPS, Plain::default());
         let mut pc = 0usize;
         let mut jump: Option<usize> = None; // where the pass goes after the step that runs next
         let mut end_after = false;
@@ -480,6 +683,14 @@ impl Core {
                 pc = end;
                 continue;
             }
+            if jump.is_none() && !end_after {
+                let to = self.plain(&mut decoded, pc, !skip);
+                if to != pc {
+                    watch(pc, self);
+                    pc = to;
+                    continue;
+                }
+            }
             let next = match jump.take() {
                 Some(to) => to,
                 None => pc + 1,
@@ -494,8 +705,111 @@ impl Core {
             end_after = e;
             pc = next;
         }
+        self.decoded = decoded;
         self.delay_transfers();
         self.base = self.base.wrapping_sub(1) & 0x1FF;
+    }
+
+    /// Runs the steps from `pc` on that are of the forms [`Plain`] decodes, as [`Core::step`]
+    /// runs them, up to the first that isn't (or one step only); returns where it stopped.
+    fn plain(&mut self, decoded: &mut [Plain], mut pc: usize, one: bool) -> usize {
+        let low = |low: bool, result: i32| if low { result >> 15 } else { result };
+        let mut r = [0i32; 16];
+        (r[X], r[B], r[R], r[C]) = (self.x, self.b, self.r, self.c);
+        (r[SECOND_REGISTER], r[THIRD], r[RESULT]) = (self.second, self.third, self.result);
+        r[WRITTEN] = low(self.result_low, self.result);
+        let (mut result_low, mut frac) = (self.result_low, self.result_frac);
+        let (mut written, mut carry, mut overflow) = (self.written, self.carry, self.overflow);
+        let mut lagged = self.lagged;
+        let base = self.base;
+        let data: &mut [u32; WORDS] = (&mut self.data[..]).try_into().expect("1024 words");
+        while pc < STEPS {
+            let raw = self.program[pc];
+            let d = &mut decoded[pc];
+            if d.raw != raw {
+                *d = Plain::of(raw);
+            }
+            if !d.is {
+                break;
+            }
+            let before = [0, r[RESULT], r[SECOND_REGISTER], r[THIRD]];
+            let mut write = (0, false, false);
+            if d.writes {
+                let mut a = r[(d.a & 15) as usize].wrapping_add(d.constant);
+                let mut over = false;
+                if d.negate {
+                    over = a == i32::MIN;
+                    a = a.saturating_neg() - (d.takes_frac && frac && !result_low && !over) as i32;
+                }
+                let y = r[(d.y & 15) as usize];
+                let y = if d.magnitude { y.saturating_abs() } else { y };
+                let add = if d.sub { -(y as i64) } else { y as i64 };
+                let sum = a as i64 + add;
+                let near = sum.clamp(i32::MIN as i64, i32::MAX as i64);
+                write = (
+                    if d.wrap { sum } else { near } as i32,
+                    d.sub && a as u32 >= y as u32,
+                    over | (near != sum),
+                );
+            }
+            match d.product {
+                Product::None => {}
+                Product::Times => {
+                    let v = r[C] >> 16;
+                    let coef = match d.times {
+                        0 => d.coef,
+                        1 => v,
+                        2 => r[C] & 0xFF00,
+                        _ => (v as u16 | 0x8000) as i16 as i32,
+                    };
+                    let full = (r[(d.input & 15) as usize] as i64 * coef as i64) << (d.scale & 7);
+                    let p = full >> (d.shift & 31);
+                    let near = p.clamp(i32::MIN as i64, i32::MAX as i64);
+                    r[RESULT] = near as i32;
+                    r[WRITTEN] = low(d.low, near as i32);
+                    result_low = d.low;
+                    frac = full & ((1 << (d.shift & 31)) - 1) != 0 && near == p;
+                }
+                Product::Square => {
+                    let second = r[SECOND_REGISTER];
+                    let full = second as i64 * (second >> 16) as i64;
+                    let p = full >> 15;
+                    let near = p.clamp(i32::MIN as i64, i32::MAX as i64);
+                    (r[RESULT], r[WRITTEN]) = (near as i32, near as i32);
+                    (result_low, frac) = (false, full & 0x7FFF != 0 && near == p);
+                }
+                Product::Zero => {
+                    (r[RESULT], r[WRITTEN]) = (0, 0);
+                    (result_low, frac) = (false, false);
+                }
+            }
+            for o in [&d.first, &d.second] {
+                if o.kind != 0 {
+                    let i = o.offset + ((base * o.moves + o.a) & o.mask);
+                    let word = &mut data[i as usize & (WORDS - 1)];
+                    if o.kind >= 4 {
+                        r[[X, B, R, C][(o.kind & 3) as usize]] = *word as i32;
+                    } else {
+                        *word = before[(o.kind & 3) as usize] as u32;
+                    }
+                }
+            }
+            if d.writes {
+                r[(d.to & 15) as usize] = write.0;
+                (written, carry, overflow) = write;
+            }
+            lagged = [lagged[1], (written, r[SECOND_REGISTER], carry, overflow)];
+            pc += 1;
+            if one {
+                break;
+            }
+        }
+        (self.x, self.b, self.r, self.c) = (r[X], r[B], r[R], r[C]);
+        (self.second, self.third, self.result) = (r[SECOND_REGISTER], r[THIRD], r[RESULT]);
+        (self.result_low, self.result_frac) = (result_low, frac);
+        (self.written, self.carry, self.overflow) = (written, carry, overflow);
+        self.lagged = lagged;
+        pc
     }
 
     /// One step at `pc`: returns where a format 11 jumps (after one more step) and whether the
@@ -511,10 +825,24 @@ impl Core {
         // The second register's write, for every format; format 10's only if its condition holds.
         let write = match format {
             2 => {
-                if self.holds(addr & 0xF, true) {
+                let write = if self.holds(addr & 0xF, true) {
                     self.register_write(hw0, hw2, 2)
                 } else {
                     None
+                };
+                match (kind, addr & 0xF) {
+                    (0, _) => write,
+                    // Core 0 ends its level ramps so. The chip's own words (sessions 1 and 2, read
+                    // again after session 55) show what it does: with address bit 4 clear the value
+                    // stays at 0 or above, with it set at 0 or below.
+                    (1, 1) if addr & 0x10 == 0 => write.map(|(v, c, o, t)| (v.max(0), c, o, t)),
+                    (1, 1) => write.map(|(v, c, o, t)| (v.min(0), c, o, t)),
+                    // Writing 0, there is nothing to stop.
+                    _ if matches!(write, None | Some((0, ..))) => write,
+                    _ => {
+                        self.guess("format 10 with bits 12-10 set");
+                        write
+                    }
                 }
             }
             1 => {
@@ -526,6 +854,19 @@ impl Core {
             }
             _ => self.register_write(hw0, hw2, format),
         };
+
+        if format == 2 && hw0 & 3 != 0 {
+            // Session 55: format 10 makes a product too when bits 1-0 ask for one, whether or not
+            // its condition holds: MFX 16's steps leave X x V in the result.
+            if hw0 & 0xF != 1 || hw1 & 0xE000 != 0 {
+                self.guess("format 10 with a product other than X x V");
+            }
+            let full = self.input(hw0) as i64 * self.v();
+            let p = full >> 15;
+            self.result = p.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+            self.result_low = false;
+            self.result_frac = full & 0x7FFF != 0 && self.result as i64 == p;
+        }
 
         if format != 2 {
             // The product: the input bits 3–2 pick × the coefficient, or what bits 1–0 put in
@@ -2634,6 +2975,96 @@ mod tests {
             );
             c.run_sample();
             assert_eq!(c.data[0x260], want);
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
+    }
+
+    #[test]
+    fn decoded_steps_run_as_undecoded_ones() {
+        // Random programs of formats 00 and 01 over the ring and the plain words, run by both.
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut random = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed >> 16
+        };
+        let mut plain = 0;
+        for _ in 0..200 {
+            let mut a = Core::new();
+            for w in a.data[..0x380].iter_mut() {
+                *w = random() as u32;
+            }
+            for n in 0..400 {
+                let area = [0, 0x100, 0x200, 0x240][(random() & 3) as usize];
+                let hw1 = random() as u16 & 0xFC3F | area;
+                a.program[n] = if random() & 3 == 0 {
+                    let m = MEASURED_01[random() as usize % MEASURED_01.len()];
+                    [0x4000 | m, hw1, random() as u16 & 0x1C3F | area]
+                } else {
+                    [random() as u16 & 0x3FFF, hw1, random() as u16]
+                };
+            }
+            a.program[400] = [0xC000, 0x0C00, 0];
+            plain += a.program.iter().filter(|p| Plain::of(**p).is).count();
+            let mut b = a.clone();
+            for sample in 0..4 {
+                a.run_sample();
+                // The same pass, every step by `step`.
+                for pc in 0..=401 {
+                    let [hw0, hw1, hw2] = b.program[pc];
+                    b.step(hw0, hw1, hw2, pc);
+                }
+                b.base = b.base.wrapping_sub(1) & 0x1FF;
+                b.read_address = [None; REQUESTS];
+                a.read_address = [None; REQUESTS];
+                let state = |c: &Core| (c.x, c.result, c.second, c.third, c.r, c.b, c.c, c.lagged);
+                assert_eq!(state(&a), state(&b), "sample {sample}");
+                assert!(a.data == b.data, "sample {sample}");
+            }
+        }
+        assert!(plain > 40_000, "{plain}");
+    }
+
+    #[test]
+    fn format_10_limits_a_ramp_at_zero_from_either_side() {
+        // The second register = the coefficient << 16, then itself again in format 10 with bits
+        // 12-10 = 1, condition 1 and address bit 4 clear or set; stored.
+        // On the chip core 0's 0x057 rests at 0 and 0x059 at 0x7FFFFFFF after the first, 0x037 at
+        // 0 (ramping up) or 0x80000000 (down) after the second.
+        for (below, value, out) in [
+            (0, 0x8000u16, 0u32),
+            (0, 0x7FFF, 0x7FFF_0000),
+            (1, 0x7FFF, 0),
+            (1, 0x8000, 0x8000_0000),
+        ] {
+            let mut c = Core::new();
+            c.program[0] = [0x0060, 0, value];
+            c.program[1] = [2 << 14 | 4 << 8, 1 << 10 | below << 4 | 1, 0];
+            c.program[2] = [0, 2 << 10 | 0x260, 0];
+            c.program[3] = [0xC000, 0x0C00, 0];
+            c.run_sample();
+            assert_eq!(c.data[0x260], out, "{below} {value:04x}");
+            assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+        }
+    }
+
+    #[test]
+    fn format_10_makes_a_product_whether_or_not_its_condition_holds() {
+        // Session 55: 0 + X if negative, with bits 1-0 = 1, leaves X x V in the result. X from
+        // 0x250, V = 0.5 from 0x251, the second register positive (no write), then negative.
+        for (second, written) in [(0x1000u16, 0x1000_0000u32), (0xF000, 0x0800_0000)] {
+            let mut c = Core::new();
+            (c.data[0x250], c.data[0x251]) = (0x0800_0000, 0x4000_0000);
+            c.program[0] = [0x0060, 4 << 10 | 0x250, second];
+            c.program[1] = [0, 7 << 10 | 0x251, 0];
+            c.program[2] = [0; 3];
+            c.program[3] = [2 << 14 | 1 << 8 | 1, 9, 0];
+            c.program[4] = [0, 1 << 10 | 0x260, 0];
+            c.program[5] = [0, 2 << 10 | 0x261, 0];
+            c.program[6] = [0xC000, 0x0C00, 0];
+            c.run_sample();
+            assert_eq!((c.data[0x260], c.data[0x261]), (0x0400_0000, written));
             assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
         }
     }

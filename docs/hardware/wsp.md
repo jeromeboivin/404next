@@ -35,8 +35,8 @@ notes give no marking for IC18.
 It has two cores, with their registers at +0x000 and +0x200.
 
 - **Uploads.** At power-on, 1.07 writes the programs and tables through an index at +0x0C and data at +0x08
-  (32-bit) or +0x0A (16-bit). The emulator keeps what is written and returns it when read (below), but the
-  programs are never run.
+  (32-bit) or +0x0A (16-bit). The emulator keeps what is written and returns it when read (below), and with
+  effects on it runs both programs on the core model.
 - **Busy flag.** After starting an operation, 1.07 writes 0x0400 to +0x1E (or +0x21E). It then polls until the
   register reads 0, giving up after 1,000 passes (0x0C0EED6C).
 - **Rate.** Register +0x7E sets the frame rate:
@@ -74,37 +74,31 @@ It has two cores, with their registers at +0x000 and +0x200.
   k × 200 MHz / rate.
   - Each frame raises DREQ on each enabled channel.
   - It plays one output frame and takes one line input frame.
-- **Mix.** When the last byte of a block arrives at 0x2400, the stand-in adds up the four buses and multiplies
+- **Mix, with effects off.** When the last byte of a block arrives at 0x2400, the stand-in adds up the four buses and multiplies
   the sum by 8 (`OUTPUT_GAIN`), saturating at 16 bits. The result is queued for output.
   - With the gain of 8, one voice at level 127 comes out at about its sample's own level: (s × 127 >> 10) × 8.
   - The real output gain is not known.
-- **Effects** (`wsp_effects.rs`; on in `play`, `debug` and `run`, off with `--no-effects` and in tests unless
-  switched on). With an effect on, 1.07 puts the voices on channels 0/1 instead of 4/5 (seen with all five). The
-  stand-in runs core 1's effect program on the core model, on a thread of its own, over those two channels, and
-  mixes its output in their place.
-  - The input and output words are the ones `wsp-run` found: 0x205/0x207 to 0x214/0x216 for Filter+Drive (the
-    program that loads 0x205), 0x201/0x203 to 0x210/0x212 for the others.
-  - The model starts from core 1's memories, and every later CPU write to core 1 is passed on in order with the
-    blocks.
+- **Mix, with effects on** (`wsp_effects.rs`; on in `play`, `debug` and `run`, off with `--no-effects` and in
+  tests unless switched on). 1.07's own two programs run on the core model, on a thread of their own: core 0's, the
+  mixer, and core 1's, the effect that is on. No level or word of the mix is ours but the output gain.
+  - Core 0 finds the block's eight channels at 0x3F0–0x3F7 and the line input at 0x2C2/0x2C3. It stores what the
+    converters play at 0x2C4/0x2C5 and what the CPU gets back at 0x3E0/0x3E1 (24 bits): the line input, or the mix
+    while resampling ("Core 0, the mixer, in the emulator").
+  - The two cores share the ring at 0x200, as on the chip: core 0's sends and returns are its own.
+  - The model starts from the cores' memories, and every later CPU write is passed on in order with the blocks. The
+    CPU's reads of data words come from the model.
   - The mix comes out one block (32 frames) later, so the thread works while the CPU makes the next block.
-  - The return goes through a 5 Hz high-pass, standing in for the outputs' coupling: Filter+Drive, also the
-    program that runs with no effect on, puts out an offset with silence in (0.002 of full scale at 1.07's stored
-    settings), on the chip too (session 39).
-  - All five effects make sound; DJFX Looper's reads follow session 32 (see "1.07's DJFX Looper on the core
-    model"), and Voice Trans's follow session 34, FORMANT changing its sound (see "Voice Trans on the core
-    model"). Since session 38 none of the five meets a counted guess on the model (a 1 s sweep through each, at
-    several knob settings). Since session 47 none of the 24 MFX does either (see "1.07's 29 effects on the core
-    model").
-  - Core 0 isn't run: its routing, and anything it does to the effect's return, is not modelled. Its 16-bit area
-    (its levels) is set through the area's register pair as on the chip (session 40). The effect's input goes in at
-    the words core 1 loads and its output is taken one word above where it is stored, where core 0 loads it from
-    the ring the two cores share (session 43).
-  - Speed: the model skips runs of empty steps and runs an effect at 3 to 4 times real time on one core; the
-    emulator itself runs at about 1.2 times.
+  - The output gain is 8 × 32/43, as core 0 scales the buses by 43/32: a voice at level 127 comes out at about its
+    sample's own level, as with effects off.
+  - The line input is heard when EXT SOURCE is on, as core 0 lets it through; with effects off it never is.
+  - Checked against the chip's own resamples of all 29 effects (sessions 48 and 50): the dry one is the same bit for
+    bit. The same section has the table.
+  - The mixer meets no counted guess on the model, nor do the effects (session 47); the short programs 1.07 runs in
+    the first half second after power-on do, in silence.
   - When the queue is empty after audio has started, the frame is silent and counts as a dropout.
 - **Line input.** Frames from the host wait in a queue, which can start at a given machine time. They come back
   in the next block read from 0x3000, on channels 0/1. The other channels read 0.
-- **Resample routing.** 1.07 chooses what it records by rewriting words of the WSP's program: an index write at
+- **Resample routing** (with effects off; with effects on, core 0's program does it). 1.07 chooses what it records by rewriting words of the WSP's program: an index write at
   +0x0C, then three 16-bit data writes at +0x0A. Some of these writes change one field: 1.07 reads the step back
   first, so what it writes depends on what the WSP returns.
   - With the program kept (below), starting a recording writes 0008 9065 1550 to the step at 0x19DC and ending it
@@ -126,8 +120,8 @@ It has two cores, with their registers at +0x000 and +0x200.
   access reads or writes one halfword at the index and steps it by one, so a step's three halfwords go to 0x1000
   + 4n, +1 and +2, and the coefficient written alone at +3 is the third. The 32-bit and 16-bit memories are kept
   apart outside the program. These are guesses that only read back what 1.07 wrote; the probe will check them.
-- **The rest stays a stand-in**: the other registers, the effects (a resample records the mix
-  dry), and the input gain that CTRL 3 sets. The report lists the stand-in accesses as before.
+- **The rest stays a stand-in**: the other registers and, with effects off, the effects (a resample records the
+  mix dry) and the input gain that CTRL 3 sets. The report lists the stand-in accesses as before.
 
 ## Host side
 
@@ -1794,6 +1788,81 @@ change only coefficients.
   same level after the pad stops (`tests/wsp_effects.rs`). With SPEED at 0.0 the output is silent, loop on or off.
   On the unit (session 32) both hold, and SPEED behaves as on the model: silence at 0.0, backward at −1.0.
 
+### Core 0, the mixer, in the emulator (2026-12-21)
+
+With session 55's rule the core model had every form core 0 uses, so the emulator now runs 1.07's mixer in place of
+its own sum. That took finding which words are its inputs and outputs, and one more rule.
+
+- **The block's channels** are at 0x3F0–0x3F7 in plain order, channel c at 0x3F0 + c, a 16-bit sample in the top
+  half. Session 44's pattern run again on the model gives 0x2B29D194 at 0x20C and 0x40A9BC14 at 0x20E, where the
+  chip had 0x2ABA–0x2B72 and 0x4037–0x40FA in the top half: that session's open question is settled. Bus 2/3 is
+  summed into bus 0/1 there, × 43/32.
+- **What the CPU gets back** (channels 0/1 of a block from the WSP) is 0x3E0/0x3E1, stored by steps 553 and 554, 24
+  bits. It goes through a high-pass near 1 Hz, as session 44 saw.
+- **What the converters play** is 0x2C4/0x2C5 (steps 634 and 635, and 656 and 657).
+- **While resampling**, 1.07 raises the way back by 6 (steps 546 and 547) and the way out too (588 and 589), then
+  takes the way out down again by 6 (631 and 632: the step at 0x19DC the stand-in watches). What is heard keeps its
+  level: 5612 before and 5607 while resampling, RMS, for one tone.
+- **The line input** is at 0x2C2/0x2C3, scaled by a level in the ring (0x037) that rests at −1.0 with EXT SOURCE on
+  and at 0 with it off. Sampled through core 0 a tone comes back at its own level (within 0.02 dB). No recording of
+  a known signal on the unit confirms that level yet.
+- **Format 10 can stop a ramp at 0.** Core 0 ends its level ramps with the second register written to itself,
+  condition 1, and the second halfword's bits 12–10 = 1, which session 41 hadn't tried (it had them at 0). Without
+  this the level of the place that isn't in use ran down to −1.0 on the model and its return was subtracted. The
+  reads of core 0's memory in sessions 1 and 2 already held the answer:
+
+  | Word | Address bit 4 | Its ramp | On the chip |
+  |---|---|---|---|
+  | 0x057, the place not in use | 0 | down | 0 (session 1) |
+  | 0x059, the place in use | 0 | up | 0x7FFFFFFF (session 1) |
+  | 0x037, EXT SOURCE off | 1 | up | 0 (session 1) |
+  | 0x037, EXT SOURCE on | 1 | down | 0x80000000 (session 2) |
+  | 0x04F | 1 | down | 0x80000000 (both) |
+
+  So with bit 4 clear the value stays at 0 or above, and with it set at 0 or below. This is read from where the
+  words rest, not from a program of our own.
+
+**Against the chip.** Sessions 48 and 50 run again through the full mixer, all 29 effects and the dry sound,
+compared with the pads the unit recorded. The residual is what is left after subtracting one recording from the
+other, against the chip's level; the band is the worst difference in level among those above −50 dB.
+
+| Effect | Residual | Worst band |
+|---|---|---|
+| Dry | none: every sample the same | 0.0 dB |
+| EQUALIZER, C.CANCELER, DISTORTION, SUBSONIC, OVERDRIVE | −101 to −110 dB | 0.0 dB |
+| ISOLATOR, FUZZ, FILTER+DRIVE | −82 to −96 dB | 0.0 dB |
+| COMP | −66 dB | 0.0 dB |
+| CHORUS, OCTAVE, RING MOD, DELAY, TAPE ECHO, WAH, BIT CRASH, RADIO TUNING, DJFX LOOPER | — | within 0.4 dB |
+| VOICE TRANS, FLANGER, PHASER | — | within 1.2 dB |
+| PITCH | — | 0.3 dB (session 48), 1.4 dB (50) |
+| TREMOLO/PAN, SLICER+FLG | — | −2.0 dB, −2.2 dB |
+| REVERB | — | −2.9 dB on the 440 Hz tone, within 0.1 dB elsewhere |
+| CHROMATIC PS | — | +7.8 dB on the 440 Hz tone, within 1.4 dB elsewhere |
+| NOISE GEN, VINYL SIM | — | by level over time instead: within 0.2 dB where the sound is loud |
+| BPM LOOPER | — | silent on both |
+
+- An effect with a slow oscillator, a delay time that moves, or noise doesn't null: where it stands when the sound
+  starts differs from one time to the next, on the chip as well.
+- DISTORTION, FILTER+DRIVE and COMP null less far in session 48 (−46 to −51 dB); why isn't known.
+- CHROMATIC PS's tone is chance: two shifted voices of one steady tone add or cancel by where each reads, which hangs
+  on what the memory held before. On the model, 14 different contents gave levels from −2.1 to +6.2 dB.
+- REVERB's tone was −3.0 dB before the mixer ran too. Its cause isn't known.
+
+### On the chip: probe session 55 (2026-12-21)
+
+Session 55 ([checklist](../plans/wsp-probe-session-55.md)) watched VINYL SIM's signal path while pad A1 played a
+tone, under observers short enough to end the pass by step 1105. All 6 marks ran with no error.
+
+- **Format 10 makes a product when bits 1–0 ask for one,** whether or not its condition holds. VINYL SIM's two
+  steps that add X to 0 when the last write was negative, with bits 1–0 = 1, also leave X × V in the result; the
+  model left the result alone. The word that first parted from the model's, the effect's blend, is on the chip X −
+  X·V + X²·V, each product shifted right by 15 and rounded down: exact in the 13 rows of 26 read within one sample.
+  None of the other programs read from the chip uses such a step.
+- **In the emulator** (session 50 run again), VINYL SIM's +1.5 dB is gone: within 0.1 dB of the chip through the
+  sweep and the tone, where the music covers its noise. No other effect moved.
+- The other words watched are noise and slow ramps that depend on when they started, so they don't compare word for
+  word; started from the chip's values, 0x0F0 moves with the chip's step and slope.
+
 ### On the chip: probe session 54 (2026-12-21)
 
 Session 54 ([checklist](../plans/wsp-probe-session-54.md)) ran test programs of our own after 1.07's program, then
@@ -1863,12 +1932,13 @@ which read 0 on the model) moved to words we set, shows where session 52's gain 
   at ×1 while the dry sound keeps its 43/32: against the dry sound, which the emulator's output gain is matched
   to, the effect's output is × 32/43.
 - **The scaled bus also goes to 0x20C/0x20E**, whatever the levels: what reads it there isn't known.
+- The crossfade gains rest at 0 and 1.0, not −1.0 and 1.0 as the model had them then (above).
 - **The levels are the same for every effect.** In the emulator, with each of 12 MFX chosen and the knobs turned,
   core 0's 16-bit area read 0x4000 at 0x388 and 0 at 0x389 every time (0 and 0x4000 with no effect chosen).
   Choosing an effect changes 2 of core 0's steps, every other effect, as the two places alternate. So VINYL
   SIM's and NOISE GEN's dry path isn't core 0's: it is in their own programs.
 
-The emulator's send gain is now 43/32 (`wsp_effects.rs`). Sessions 48, 50 and 51 run again against the chip:
+The emulator's send gain was then set to 43/32; since the same day core 0 itself runs there (above). Sessions 48, 50 and 51 run again against the chip:
 OVERDRIVE, FUZZ, DISTORTION, RADIO TUNING, COMP and FILTER+DRIVE within 0.1 dB in every band, the same −0.1 dB the
 dry resample shows in every run; COMP's staircase within 0.1 dB at every level. The others are as with 4/3.
 
@@ -2330,6 +2400,8 @@ B, at four places: four stereo inputs, most likely the four buses.
   on the model stored 0 to 0x200–0x206 and only a small, slowly swinging value to 0x3E0 and 0x3E1. So either the
   channels reach other words, in another order, or the model's core 0 still differs from the chip. A steady pattern
   says little through a high-pass: a changing one, a channel at a time, would show the mapping.
+  *Settled 2026-12-21:* the channels are in that order, and the ring word was 0x20C, not 0x200 (no effect was on, so
+  the sends were closed); see "Core 0, the mixer, in the emulator".
 - The read after core 1 was put back is the same as session 43's.
 
 The model is unchanged.

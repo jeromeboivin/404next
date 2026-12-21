@@ -12,7 +12,7 @@ use four0four_next_machine::Machine;
 use four0four_next_machine::card::{Card, DEFAULT_SIZE};
 use four0four_next_machine::clock::ms;
 use four0four_next_machine::operate::{format_card, power_on, tap, wait, watch};
-use four0four_next_machine::panel::{Button, button};
+use four0four_next_machine::panel::{Button, Display, button};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -23,6 +23,12 @@ fn build() -> Option<&'static (Vec<u8>, Vec<u8>)> {
     static BUILD: OnceLock<Option<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
     BUILD
         .get_or_init(|| {
+            // WSP_PROBE_BUILD: a folder that holds a build already (build.py -o <folder>/sp404sx_up.bin --probe),
+            // for several runs of one build: making it takes a minute.
+            if let Ok(dir) = std::env::var("WSP_PROBE_BUILD") {
+                let read = |f: &str| std::fs::read(Path::new(&dir).join(f)).unwrap();
+                return Some((read("sp404sx_up.bin"), read("probe/BROWSER.BIN")));
+            }
             let stock = root().join("official/sp404sx_sys_v107/sp404sx_up.bin");
             if !stock.exists() {
                 eprintln!("skipped: {} not found (see README)", stock.display());
@@ -120,9 +126,15 @@ fn open_probe_after(input: Option<&[u8]>, prepare: impl FnOnce(&mut Machine)) ->
     Some(m)
 }
 
-/// Runs until the display shows `text`, for at most `t`; the texts it showed.
+/// Runs until the display shows `text`, for at most `t`, and half a second more; the texts it showed.
 fn until(m: &mut Machine, text: &str, t: u64) -> Vec<String> {
-    let seen = watch(m, t).unwrap();
+    let (mut seen, mut ran) = (Vec::new(), 0);
+    while ran < t && !seen.iter().any(|d: &Display| d.reads(text)) {
+        let slice = ms(1000).min(t - ran);
+        seen.extend(watch(m, slice).unwrap());
+        ran += slice;
+    }
+    seen.extend(watch(m, ms(500).min(t - ran)).unwrap());
     let texts: Vec<String> = seen.iter().map(ToString::to_string).collect();
     assert!(seen.iter().any(|d| d.reads(text)), "{text} not shown: {texts:?}");
     texts
@@ -860,6 +872,40 @@ fn session_53_an_observer_after_1_07_s_program() {
     assert_eq!(marks(&r), (1..=5).collect::<Vec<_>>());
     assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 3);
     assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 90);
+}
+
+/// Session 55 in the emulator: all its marks, with no error, VINYL SIM's pass end read where session 52 found it,
+/// and every read made. The CPU reads the emulator's memories, not the core model's, so the model's side comes
+/// from the same observers run offline on session 52's program. About two minutes, so it runs only when asked:
+/// `cargo test --release --test wsp_probe -- --ignored session_55`. With WSP_PROBE_OUT set to a file, it writes the
+/// results there.
+#[test]
+#[ignore]
+fn session_55_vinyl_sim_under_short_observers() {
+    if build().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("sp404-probe-session55-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = root().join("scripts/wsp-probe.py");
+    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound53.wav"));
+    run(&["session55", "-o", dir.join("s55.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&["sound53", "-o", sound.to_str().unwrap()]);
+    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    until(&mut m, "End", ms(90_000));
+    let w = results(&mut m);
+    if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
+        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+    }
+    let r = records(&w);
+    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert_eq!(marks(&r), (1..=7).collect::<Vec<_>>());
+    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 1);
+    assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 4 * 30);
 }
 
 /// Session 54 in the emulator: all its marks, with no error, the pass end read before each observer, and every

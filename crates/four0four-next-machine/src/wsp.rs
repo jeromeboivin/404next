@@ -1,10 +1,9 @@
 //! The WSP: Roland's mixing and effects DSP on CS4 (0x10000000, used uncached at 0x30000000),
 //! with its own SDRAM and the audio converters behind it (`docs/hardware/wsp.md`).
 //!
-//! Its programs, which 1.07 uploads at power-on, are not run: this is a stand-in that does what
-//! 1.07 relies on, and mixes what it is sent with every effect bypassed, unless effects are
-//! switched on ([`Wsp::set_effects`]): then core 1's effect program runs on the core model, on the
-//! bus 1.07 sends through the effect ([`crate::wsp_effects`]).
+//! With effects switched on ([`Wsp::set_effects`]), the programs 1.07 uploads run on the core model:
+//! its mixer and the effect that is on ([`crate::wsp_effects`]). Otherwise this is a stand-in that
+//! does what 1.07 relies on, and mixes what it is sent with every effect bypassed.
 //! - **Frame clock.** The rate comes from register 0x7E of the first core: 44.1 kHz with 1.07's
 //!   setting 0x543F (48 and 96 kHz exist too). The clock starts when the rate is written.
 //! - **Data requests.** Each frame, the WSP asks DMA channel 0 to read 16 bytes from it, if
@@ -22,15 +21,14 @@
 //!   the WSP records the line input, as it does when not recording.
 //! - **Mix.** The four buses are summed and multiplied by [`OUTPUT_GAIN`], saturating at 16
 //!   bits, so a voice at level 127 comes out at about its sample's own level. With effects on,
-//!   the first bus (channels 0/1, where 1.07 puts the voices while an effect is on, and while
-//!   resampling) goes through the effect, and the mix comes out one block later. The first bus is
-//!   taken from the effect's return times core 0's level at 0x388, and as it is times the level
-//!   at 0x389 (0x4000 as 1.0): 1.07 sets one or the other, as an effect is on or not.
+//!   1.07's own mixer makes the mix, which comes out one block later, and what the CPU records:
+//!   the line input at the level 1.07 sets, or the mix.
 //! - **Busy flags.** A write to register 0x1E of either core starts an operation that 1.07
 //!   waits for (until the register reads 0); it completes at once.
 //! - **Memories.** Each core's index register (0x0C) and data registers (0x08, 32-bit; 0x0A,
 //!   16-bit) reach its memories: data memory, program, working RAM and tables. What is written
-//!   is kept and read back, and nothing runs on it ([`Memories`]).
+//!   is kept and read back ([`Memories`]); with effects on, the data words are read back as the
+//!   programs leave them.
 //! - **The 16-bit area's pair.** Register 0x04 takes an index into 0x380–0x3BF (less 0x380), and a
 //!   32-bit write to 0x12C puts its low halfword there: how 1.07 sets the first core's levels
 //!   (session 40).
@@ -40,7 +38,7 @@
 use std::collections::VecDeque;
 
 use crate::clock::{CPU_HZ, NEVER};
-use crate::wsp_effects::{Effects, Frames};
+use crate::wsp_effects::{Effects, In, Played, Sent};
 
 /// The frame rate 1.07 sets.
 pub const RATE_1_07: u32 = 44_100;
@@ -51,6 +49,10 @@ pub const FRAMES: usize = 32;
 /// The stand-in's gain from the buses to the output: 1.07 scales each voice by
 /// level × 128 / 2¹⁷ (127/1024 at level 127), leaving room for 12 voices.
 pub const OUTPUT_GAIN: i32 = 8;
+/// With effects on, the gain from core 0's converter words to the output: core 0 scales the buses
+/// by 43/32, so a voice comes out as loud as the stand-in plays it. The unit's converters get it
+/// at 43/32, with room for six voices at full scale.
+const CONVERTER_GAIN: f64 = OUTPUT_GAIN as f64 * 32.0 / 43.0;
 /// Output frames kept for the host at most (ten seconds at 44.1 kHz); older ones are dropped.
 const OUTPUT_LIMIT: usize = 441_000;
 
@@ -72,9 +74,6 @@ const REQUEST_TO: u32 = 1 << 30;
 /// Channel pairs of the four buses in a block sent to the WSP.
 const BUSES: [usize; 4] = [0, 4, 2, 6];
 
-/// Core 0's level for the effect's return, in its 16-bit area; the next word is the first bus's
-/// level as it is.
-const RETURN_LEVEL: u16 = 0x388;
 /// The program index (16-bit) and data (16-bit, three writes per word) registers.
 pub const PROG_INDEX: u32 = 0x000C;
 pub const PROG_DATA: u32 = 0x000A;
@@ -244,8 +243,8 @@ pub struct Wsp {
     control: [u32; 6],
     to_wsp: [u8; BLOCK],
     from_wsp: [u8; BLOCK],
-    /// Mixed frames waiting for their turn.
-    mixed: VecDeque<[i16; 2]>,
+    /// Mixed frames waiting for their turn: what is played, and what the CPU gets back with it.
+    mixed: VecDeque<([i16; 2], [i16; 2])>,
     /// Whether a block has arrived since the clock started.
     started: bool,
     /// What the WSP played, for the host to take ([`Wsp::take_output`]).
@@ -254,6 +253,8 @@ pub struct Wsp {
     /// empty.
     line_in: VecDeque<[i16; 2]>,
     line_in_from: u64,
+    /// With effects on, line input frames for core 0 to take with the next block.
+    line_heard: VecDeque<[i16; 2]>,
     /// Line input frames captured, for the next block 1.07 reads.
     captured: VecDeque<[i16; 2]>,
     /// Whether the program routes the mix, not the line input, to the recording.
@@ -261,10 +262,8 @@ pub struct Wsp {
     /// The two cores' memories.
     pub cores: [Memories; 2],
     pub stats: Stats,
-    /// Core 1's effect program on the core model, when effects are on.
+    /// The two cores' programs on the core model, when effects are on.
     effects: Option<Effects>,
-    /// With effects on, the mix of the other buses for the block the effect is working on.
-    dry: Option<Box<[[i32; 2]; FRAMES]>>,
 }
 
 impl Default for Wsp {
@@ -288,21 +287,21 @@ impl Wsp {
             output: VecDeque::new(),
             line_in: VecDeque::new(),
             line_in_from: 0,
+            line_heard: VecDeque::new(),
             captured: VecDeque::new(),
             resampling: false,
             cores: Default::default(),
             stats: Stats::default(),
             effects: None,
-            dry: None,
         }
     }
 
-    /// Switches effects on or off: on, core 1's effect program runs on the core model, from its
-    /// memories as they are now. Off (the default), every effect is bypassed.
+    /// Switches effects on or off: on, the two cores' programs run on the core model, from their
+    /// memories as they are now. Off (the default), the stand-in mixes and every effect is
+    /// bypassed.
     pub fn set_effects(&mut self, on: bool) {
         if on != self.effects.is_some() {
-            self.effects = on.then(|| Effects::start(&self.cores[1]));
-            self.dry = None;
+            self.effects = on.then(|| Effects::start(&self.cores));
         }
     }
 
@@ -313,7 +312,12 @@ impl Wsp {
 
     /// With effects on, a copy of the core model running core 1's effect program.
     pub fn effect_core(&self) -> Option<crate::wsp_core::Core> {
-        self.effects.as_ref().map(Effects::core)
+        self.effects.as_ref().map(|e| e.cores()[1].clone())
+    }
+
+    /// With effects on, a copy of the core model running core 0's mixer program.
+    pub fn mixer_core(&self) -> Option<crate::wsp_core::Core> {
+        self.effects.as_ref().map(|e| e.cores()[0].clone())
     }
 
     /// A read of `size` bytes at CS4 offset `o`, which [`handles`] accepts.
@@ -416,13 +420,13 @@ impl Wsp {
         }
         self.frame += 1;
         self.stats.frames += 1;
-        let out = match self.mixed.pop_front() {
+        let (out, returned) = match self.mixed.pop_front() {
             Some(f) => f,
             None => {
                 if self.started {
                     self.stats.underruns += 1;
                 }
-                [0, 0]
+                ([0, 0], [0, 0])
             }
         };
         if self.output.len() == OUTPUT_LIMIT {
@@ -436,10 +440,18 @@ impl Wsp {
             None
         };
         self.stats.line_in += input.is_some() as u64;
-        self.captured.push_back(if self.resampling {
-            out
+        let input = input.unwrap_or([0, 0]);
+        self.captured.push_back(if self.effects.is_some() {
+            // Core 0 gets the line input with the next block, and gives the CPU what it makes of it.
+            self.line_heard.push_back(input);
+            if self.line_heard.len() > FRAMES {
+                self.line_heard.pop_front();
+            }
+            returned
+        } else if self.resampling {
+            returned
         } else {
-            input.unwrap_or([0, 0])
+            input
         });
         if self.captured.len() > 2 * FRAMES {
             self.captured.pop_front();
@@ -456,37 +468,32 @@ impl Wsp {
             let i = 2 * (c * FRAMES + f);
             i16::from_be_bytes([self.to_wsp[i], self.to_wsp[i + 1]]) as i32
         };
-        let out = |sum: i32| (sum * OUTPUT_GAIN).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
         let Some(effects) = &mut self.effects else {
+            let out = |sum: i32| (sum * OUTPUT_GAIN).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
             for f in 0..FRAMES {
                 let side = |s: usize| out(BUSES.iter().map(|&c| sample(c + s, f)).sum());
-                self.mixed.push_back([side(0), side(1)]);
+                let frame = [side(0), side(1)];
+                self.mixed.push_back((frame, frame));
             }
             return;
         };
-        // Core 0's levels at 0x388 and 0x389 take the first bus from the effect's return or as it
-        // is: 1.07 sets 0x4000 and 0 with an effect on, 0 and 0x4000 with none (resampling puts
-        // the voices on the first bus too), and core 0's program multiplies by 0x388 next to the
-        // return it loads.
-        let level = |i: u16| f64::from(self.cores[0].word(i) as u16 as i16) / f64::from(0x4000);
-        let (wet_level, dry_level) = (level(RETURN_LEVEL), level(RETURN_LEVEL + 1));
-        let mut send: Box<Frames> = Box::new([[0; 2]; FRAMES]);
-        let mut dry = Box::new([[0; 2]; FRAMES]);
-        for f in 0..FRAMES {
-            for s in 0..2 {
-                send[f][s] = sample(BUSES[0] + s, f) as i16;
-                dry[f][s] = BUSES[1..].iter().map(|&c| sample(c + s, f)).sum::<i32>()
-                    + (f64::from(send[f][s]) * dry_level).round() as i32;
-            }
+        let sent: Box<Sent> = Box::new(std::array::from_fn(|f| In {
+            bus: std::array::from_fn(|c| sample(c, f) as i16),
+            line: self.line_heard.pop_front().unwrap_or([0, 0]),
+        }));
+        let play = |v: i32| {
+            (f64::from(v) / 65536.0 * CONVERTER_GAIN)
+                .round()
+                .clamp(i16::MIN as f64, i16::MAX as f64) as i16
+        };
+        if let Some(frames) = effects.exchange(sent) {
+            self.mixed.extend(frames.iter().map(
+                |&Played {
+                     converter,
+                     returned,
+                 }| { (converter.map(play), returned.map(|v| (v >> 8) as i16)) },
+            ));
         }
-        if let (Some(wet), Some(dry)) = (effects.exchange(send), self.dry.take()) {
-            for f in 0..FRAMES {
-                let side =
-                    |s: usize| out(dry[f][s] + (f64::from(wet[f][s]) * wet_level).round() as i32);
-                self.mixed.push_back([side(0), side(1)]);
-            }
-        }
-        self.dry = Some(dry);
     }
 
     /// 1.07 starts reading a block: fill it with the oldest captured line input.
@@ -506,7 +513,10 @@ impl Wsp {
     fn port_read(&mut self, core: usize, r: u32, size: u8) -> u32 {
         let m = &mut self.cores[core];
         match (r, size) {
-            (WORD_DATA, 4) => m.words[m.index as usize],
+            (WORD_DATA, 4) => match &self.effects {
+                Some(e) if m.index < AREA => e.read(core, m.index),
+                _ => m.words[m.index as usize],
+            },
             (PROG_DATA, 2) => m.read_half() as u32,
             (AREA_INDEX, 2) => m.area_index as u32,
             _ => m.index as u32,
@@ -520,8 +530,8 @@ impl Wsp {
         match (r, size) {
             (WORD_DATA, 4) => {
                 let v = m.set_word(m.index, v);
-                if let (1, Some(e)) = (core, &self.effects) {
-                    e.word(m.index, v);
+                if let Some(e) = &self.effects {
+                    e.word(core, m.index, v);
                 }
             }
             (AREA_INDEX, 2) => m.area_index = v as u16,
@@ -529,17 +539,17 @@ impl Wsp {
             (AREA_VALUE, 4) if m.area_index < AREA_END - AREA => {
                 let index = AREA + m.area_index;
                 let v = m.set_word(index, v);
-                if let (1, Some(e)) = (core, &self.effects) {
-                    e.word(index, v);
+                if let Some(e) = &self.effects {
+                    e.word(core, index, v);
                 }
             }
             (PROG_DATA, 2) => {
                 let cell = Memories::half_at(m.cursor);
-                if let (1, Some(e)) = (core, &self.effects)
+                if let Some(e) = &self.effects
                     && (PROGRAM as usize..PROGRAM_END as usize).contains(&cell)
                 {
                     let i = cell - PROGRAM as usize;
-                    e.program_half(i / 4, i % 4, v as u16);
+                    e.program_half(core, i / 4, i % 4, v as u16);
                 }
                 m.write_half(v as u16);
                 if core == 0 && cell == ROUTE_INDEX as usize + 1 {
@@ -669,7 +679,7 @@ mod tests {
         assert!(w.resampling);
         w.line_in((0..40).map(|i| [i, -i]));
         for i in 0..32 {
-            w.mixed.push_back([100 + i, 7]);
+            w.mixed.push_back(([0, 0], [100 + i, 7]));
         }
         for f in 1..=32 {
             w.tick(w.frame_time(f));

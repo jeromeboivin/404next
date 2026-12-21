@@ -550,6 +550,15 @@ From `docs/hardware/wsp.md` (the session that found each, in brackets):
     use both in their LFO. With them the model gives the chip's words exactly. In session 50 run again, FLANGER is
     within 0.5 dB of the chip in every band and PHASER within −0.9 to +1.1 dB; no other effect moved by 0.1 dB.
     VINYL SIM is still +1.5 dB, its cause open.
+35. **VINYL SIM's +1.5 dB.** Probe session 55 ([checklist](wsp-probe-session-55.md)) watches its signal path
+    while it plays a tone, under observers short enough to fit in a sample. The same observers run on the model
+    show the first word whose ratio to the input parts. Run 2026-12-21: format 10 makes the product bits 1–0 ask
+    for, whether or not its condition holds. With it, VINYL SIM is within 0.1 dB of the chip.
+36. **The mixer in the emulator.** *Done 2026-12-21:* the emulator runs core 0's program too, in place of its own
+    sum, gains and routing. Its inputs and outputs are found (`wsp.md`, "Core 0, the mixer, in the emulator"), with
+    one rule more, which the chip's memory read in sessions 1 and 2 shows: two forms of format 10 stop a level's
+    ramp at 0. The dry resample is the chip's bit for bit. The model decodes each step once, which makes it about
+    twice as fast. A pattern resampled through an effect records the effect (`tests/wsp_effects.rs`).
 
 ## Exit criteria
 

@@ -1,14 +1,16 @@
-//! Effects on the mix in the emulator (`wsp_effects`): with effects on, the effect that is on runs
-//! on the WSP core model over the bus 1.07 sends through it. A 6 kHz tone on pad A1 played through
-//! Filter+Drive and Delay. Skipped when `official/` does not hold the stock file.
+//! Effects on the mix in the emulator (`wsp_effects`): with effects on, both of the WSP's programs
+//! run on the core model, the mixer and the effect that is on. A 6 kHz tone on pad A1 played
+//! through the effects, and a pattern resampled through one. Skipped when `official/` does not hold
+//! the stock file.
 
 use std::path::Path;
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 use four0four_next_machine::Machine;
 use four0four_next_machine::card::{Card, DEFAULT_SIZE};
 use four0four_next_machine::clock::ms;
-use four0four_next_machine::operate::{format_card, power_on, stock_import, tap, wait};
+use four0four_next_machine::operate::{format_card, power_on, stock_import, tap, wait, watch};
 use four0four_next_machine::panel::{Button, button};
 use four0four_next_machine::wav;
 
@@ -92,9 +94,10 @@ fn filter_and_drive_low_cutoff_takes_out_a_6_khz_tone() {
 fn delay_repeats_the_tone_after_it_stops() {
     let Some(stock) = stock() else { return };
     let mut m = with_tone(&stock);
-    // 200 ms held and the pad's fade: silent from 0.3 s on without the effect.
+    // 200 ms held and the pad's fade: silent from 0.3 s on without the effect, but for the last bit
+    // the mixer rests at, as on the chip.
     let dry = through(&mut m.clone(), None, 512);
-    assert_eq!(level(&dry, 17_640, 26_460), 0.0);
+    assert!(level(&dry, 17_640, 26_460) <= 1.0);
     // TIME at 0 is a 32nd note, 2756 samples at 120: the echoes fall away over a second.
     let wet = through(&mut m, Some("FX 3"), 0);
     let (early, late) = (level(&wet, 17_640, 26_460), level(&wet, 52_920, 61_740));
@@ -208,7 +211,11 @@ fn core_0_area_is_set_as_on_the_chip() {
     wait(&mut m, ms(7000)).unwrap();
     let area: Vec<u32> = (0x380..0x3C0).map(|i| m.bus.wsp.cores[0].word(i)).collect();
     assert_eq!(area.iter().filter(|&&w| w != 0).count(), 9, "{area:08x?}");
-    assert_eq!(area.iter().filter(|&&w| w == 0x4000_4000).count(), 8, "{area:08x?}");
+    assert_eq!(
+        area.iter().filter(|&&w| w == 0x4000_4000).count(),
+        8,
+        "{area:08x?}"
+    );
     let mut c = four0four_next_machine::wsp_core::Core::from_memories(&m.bus.wsp.cores[0]);
     for _ in 0..100 {
         c.run_sample();
@@ -218,4 +225,135 @@ fn core_0_area_is_set_as_on_the_chip() {
         "{:?}",
         c.unmodelled()
     );
+}
+
+/// This tree's 404Next, made by `build.py` (it takes a minute), or the one WSP_PROBE_BUILD's folder
+/// holds. None without the stock file or the SH compiler.
+fn next() -> Option<Vec<u8>> {
+    if let Ok(dir) = std::env::var("WSP_PROBE_BUILD") {
+        return Some(std::fs::read(Path::new(&dir).join("sp404sx_up.bin")).unwrap());
+    }
+    stock()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = std::env::temp_dir().join(format!("sp404-effects-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("sp404sx_up.bin");
+    let run = Command::new("python3")
+        .arg("-I")
+        .arg("src/tools/build.py")
+        .arg(root.join("official/sp404sx_sys_v107/sp404sx_up.bin"))
+        .arg("-o")
+        .arg(&out)
+        .current_dir(root.join("firmware"))
+        .output();
+    let build = match run {
+        Ok(o) if o.status.success() => Some(std::fs::read(&out).unwrap()),
+        Ok(o) => {
+            let why = String::from_utf8_lossy(&o.stderr);
+            eprintln!("skipped: build.py failed (is sh4-linux-gnu-gcc on PATH?): {why}");
+            None
+        }
+        Err(e) => {
+            eprintln!("skipped: python3 not available ({e})");
+            None
+        }
+    };
+    std::fs::remove_dir_all(&dir).ok();
+    build
+}
+
+#[test]
+fn a_pattern_resampled_through_an_effect_records_the_effect() {
+    // 404Next keeps the pattern playing while it is resampled (ADR 0008). The pattern plays a tone
+    // of 200 Hz and 6 kHz once a loop; Filter+Drive's low cutoff takes the 6 kHz out of the
+    // recording and leaves the 200 Hz.
+    let Some(build) = next() else { return };
+    let part = |hz: f64| move |i: usize| (i as f64 * hz * std::f64::consts::TAU / 44_100.0).sin();
+    let (low, high) = (part(200.0), part(6000.0));
+    let tone: Vec<i16> = (0..22_050)
+        .map(|i| ((low(i) + high(i)) * 4000.0) as i16)
+        .collect();
+    let mut card = format_card(&build, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
+    four0four_next_pads::Pads::open(&mut card)
+        .unwrap()
+        .import_file_bytes("A1".parse().unwrap(), &wav::write(44_100, 1, &tone))
+        .unwrap();
+    let mut m = power_on(&build, Some(card), &[]).unwrap();
+    wait(&mut m, ms(3200)).unwrap();
+
+    // The pattern on pattern pad A1: pad 1 once, near its start.
+    for key in ["PATTERN SELECT", "REC", "1", "REC"] {
+        tap(&mut m, b(key)).unwrap();
+    }
+    let shown = |m: &mut Machine, text: &str| {
+        (0..60).any(|_| watch(m, ms(100)).unwrap().iter().any(|d| d.reads(text)))
+    };
+    assert!(shown(&mut m, " 1.1"));
+    tap(&mut m, b("1")).unwrap();
+    wait(&mut m, ms(500)).unwrap();
+    tap(&mut m, b("CANCEL")).unwrap();
+    assert!(shown(&mut m, "Ptn"));
+    wait(&mut m, ms(300)).unwrap();
+    m.bus.wsp.set_effects(true);
+    // Play it and leave pattern mode: it plays on.
+    tap(&mut m, b("1")).unwrap();
+    tap(&mut m, b("PATTERN SELECT")).unwrap();
+
+    /// The amplitudes of the two tones in the recording's loudest 0.2 s, by correlation.
+    fn tones(o: &[[i16; 2]]) -> (f64, f64) {
+        let at = (0..o.len() - 8820)
+            .step_by(441)
+            .max_by(|&a, &b| level(o, a, a + 8820).total_cmp(&level(o, b, b + 8820)))
+            .unwrap();
+        let amplitude = |hz: f64| {
+            let (mut s, mut c) = (0.0, 0.0);
+            for (i, x) in o[at..at + 8820].iter().enumerate() {
+                let w = (i as f64 * hz * std::f64::consts::TAU / 44_100.0).sin_cos();
+                s += f64::from(x[0]) * w.0;
+                c += f64::from(x[0]) * w.1;
+            }
+            (s * s + c * c).sqrt() / 4410.0
+        };
+        (amplitude(200.0), amplitude(6000.0))
+    }
+
+    let resample = |m: &mut Machine, onto: &str| -> (f64, f64) {
+        for key in ["RESAMPLE", "REC", onto, "REC"] {
+            tap(m, b(key)).unwrap();
+        }
+        wait(m, ms(5500)).unwrap();
+        tap(m, b("REC")).unwrap();
+        wait(m, ms(2500)).unwrap();
+        let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
+        let mut pads = four0four_next_pads::Pads::open(card).unwrap();
+        let a = pads.sample(format!("A{onto}").parse().unwrap()).unwrap();
+        assert!(a.frames() > 44_100 * 5, "{} frames", a.frames());
+        let s: Vec<[i16; 2]> = a.samples().chunks(2).map(|f| [f[0], f[1]]).collect();
+        tones(&s)
+    };
+    let dry = resample(&mut m, "11");
+    // The effect buttons act on the last pad played: the recording's now.
+    tap(&mut m, b("1")).unwrap();
+    tap(&mut m, b("FX 1")).unwrap();
+    for p in [1023, 200] {
+        m.bus.knob(0, p);
+        wait(&mut m, ms(300)).unwrap();
+    }
+    let wet = resample(&mut m, "12");
+    // Without an effect, a recording has the sample's own level, as on the chip.
+    assert!(
+        (dry.0 - 4000.0).abs() < 40.0 && (dry.1 - 4000.0).abs() < 40.0,
+        "{dry:?}"
+    );
+    assert!(wet.1 < dry.1 / 30.0, "6 kHz: {wet:?}, dry {dry:?}");
+    assert!(wet.0 > dry.0 / 4.0, "200 Hz: {wet:?}, dry {dry:?}");
+    // Neither program runs a form the probe hasn't measured (1.07's power-on programs do).
+    for c in [m.bus.wsp.mixer_core(), m.bus.wsp.effect_core()] {
+        let mut c = c.unwrap();
+        c.forget_guesses();
+        for _ in 0..100 {
+            c.run_sample();
+        }
+        assert!(c.unmodelled().is_empty(), "{:?}", c.unmodelled());
+    }
 }

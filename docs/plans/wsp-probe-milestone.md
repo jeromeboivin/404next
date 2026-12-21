@@ -333,6 +333,10 @@ Writes (`MEM`, `FILL`, `REG`, `STEP`, `COEF`, `CLEAR`, `RESTORE`) are refused on
   to the bit. A pass of 1177 steps doesn't fit in a sample, 1105 does. The second register's input without bit 15
   squares it, and a negated result takes the bits its product shifted off. Findings in `wsp.md` (On the chip:
   probe session 54).
+  Session 55 ([checklist](wsp-probe-session-55.md), `session55`): VINYL SIM's signal path again, while pad A1
+  plays a tone, under observers of three steps a word that end the pass by step 1105. Run 2026-12-21: all 6 marks,
+  no error. Format 10 makes a product too when bits 1–0 ask for one, which was VINYL SIM's +1.5 dB (On the chip:
+  probe session 55).
   `wsp.md` records what holds. The decode table they
   build is the input to the next milestone: running Roland's programs in the emulator.
 

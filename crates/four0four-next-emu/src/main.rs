@@ -50,8 +50,8 @@ const USAGE: &str = "usage:
       --line-in-at <ms>  machine time at which it starts (default 3500)
       --audio-out <file.wav>
                          write what the SP-404 plays as a 16-bit stereo WAV file
-      --no-effects       bypass every effect; by default the effect that is on runs on the WSP
-                         core model (not the chip: the model still guesses at some fields)
+      --no-effects       bypass every effect; by default 1.07's mixer and the effect that is on
+                         run on the WSP core model
   four0four-next-emu gate <update-file> [--stock <file>] [--scripts <dir>]
       The flash gate: boots the build with a card without an update file (to the update check,
       then the Play page), then with Roland's file on the card (the update must flash it), then

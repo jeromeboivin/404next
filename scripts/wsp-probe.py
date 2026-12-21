@@ -6211,6 +6211,68 @@ def session54():
     return '\n'.join(lines) + '\n'
 
 
+# Session 55's observers on VINYL SIM: each mark watches the input word, up to 8 of its words, and the input again,
+# with a three-step group a word (session 54: a store takes the product of the step before), so that the pass ends
+# at step 1105 at most, as session 54's did (1177 steps didn't fit in a sample).
+SESSION55_WATCH = [
+    [0x205, 0x0C1, 0x0C2, 0x0DB, 0x0DD, 0x0DF, 0x0E0, 0x0E1, 0x0E3, 0x205],
+    [0x205, 0x0E7, 0x0EA, 0x0F0, 0x0F3, 0x0F8, 0x0FD, 0x108, 0x0C5, 0x205],
+    [0x205, 0x214, 0x0C5, 0x205],
+]
+SESSION55_CHECK = [0x205, 0x214, 0x205]       # with session 53's six-step group, as a check of the short one
+SESSION55_READS = 30
+
+
+def _short_observer(words):
+    """Session 55's observer: for each word, a load of it, X x 1.0 and a store of the result at 0x260 up; then a
+    pass end."""
+    steps = []
+    for i, a in enumerate(words):
+        steps += [(0x0000, 4 << 10 | a, 0x0000), (0x0000, 0x8000 | 1 << 13 | 0x2F0, 0x4000),
+                  (0x0000, 1 << 10 | (0x260 + i), 0x0000)]
+    return steps + [PASS_END, PLAIN]
+
+
+def session55():
+    """The fifty-fifth session, for the WSP run milestone (docs/plans/wsp-run-milestone.md, step 35): VINYL SIM's
+    signal path, where it gives 1.5 dB more on the model than on the chip. Session 53 watched it with an observer
+    that made the pass longer than a sample holds (session 54). Here C.CANCELER is chosen first, so that VINYL SIM
+    takes the second place as in sessions 52 and 53, and the knobs are turned fully right. Then, for each list in
+    SESSION55_WATCH and for SESSION55_CHECK, the probe puts an observer of our own where 1.07's pass end was (step
+    SESSION53_END), pad A1 plays a 440 Hz tone (sound53), and the words are read SESSION55_READS times. Each list
+    starts and ends with the input word, which the tone changes every sample. Core 1 is put back by the probe at
+    the end. The results hold 1.07's working values: they stay in out/."""
+    lines = ['# WSP probe, session 55 (docs/plans/wsp-probe-session-55.md). Made by scripts/wsp-probe.py session55.',
+             '# The CTRL knobs fully right; pad A1 holds a 440 Hz tone (sound53). The probe presses the keys and',
+             "# turns the knobs; the display is the Play page's until the end. Core 1 is put back at the end.", '']
+    add = lines.append
+    tap, choose = _mfx_keys(add)
+    add('WAIT 3000   # FUNC and SUB PAD let go')
+    add('')
+    add('MARK 1   # MFX 22 C.CANCELER chosen and the knobs turned, so that VINYL SIM takes the second place')
+    choose(22)
+    add('')
+    add('MARK 2   # MFX 16 VINYL SIM chosen and the knobs turned')
+    choose(16)
+    add(f'READSTEP 1 {SESSION53_END - 2} 4   # the pass end where session 52 found it')
+    watches = [(w, _short_observer(w), 'three steps a word') for w in SESSION55_WATCH]
+    watches.append((SESSION55_CHECK, _observer(SESSION55_CHECK), "session 53's six steps a word"))
+    for n, (words, steps, how) in enumerate(watches, 3):
+        assert SESSION53_END + len(steps) <= 1105, len(steps)
+        add('')
+        add(f'MARK {n}   # the observer ({how}) watches ' + ' '.join(f'{a:#05x}' for a in words)
+            + '; the tone plays')
+        _after_pass_end(add, steps)
+        add('WAIT 100')
+        tap('1', 500)
+        for _ in range(SESSION55_READS):
+            add(f'READMEM 1 0x260 {len(words)}')
+        add('WAIT 6000   # the tone ends')
+    add('')
+    add(f'MARK {len(watches) + 3}   # the end: core 1 put back by the probe')
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -6384,6 +6446,9 @@ def main():
     g54 = sub.add_parser('session54', help="the fifty-fourth session's experiments, as text")
     g54.add_argument('-o', help='file to write (default: standard output)')
     g54.add_argument('--asm', help='also write them as an experiment file here')
+    g55 = sub.add_parser('session55', help="the fifty-fifth session's experiments, as text")
+    g55.add_argument('-o', help='file to write (default: standard output)')
+    g55.add_argument('--asm', help='also write them as an experiment file here')
     g47 = sub.add_parser('session47', help="the forty-seventh session's experiments, as text")
     g47.add_argument('-o', help='file to write (default: standard output)')
     g47.add_argument('--asm', help='also write them as an experiment file here')
@@ -6411,7 +6476,7 @@ def main():
                 'session17': session17, 'session18': session18,
                 'session19': session19, 'session20': session20,
                 'session21': session21, 'session22': session22,
-                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51, 'session52': session52, 'session53': session53, 'session54': session54}[args.cmd]()
+                'session23': session23, 'session24': session24, 'session25': session25, 'session26': session26, 'session27': session27, 'session28': session28, 'session29': session29, 'session30': session30, 'session31': session31, 'session32': session32, 'session33': session33, 'session34': session34, 'session35': session35, 'session36': session36, 'session37': session37, 'session38': session38, 'session39': session39, 'session40': session40, 'session41': session41, 'session42': session42, 'session43': session43, 'session44': session44, 'session45': session45, 'session46': session46, 'session47': session47, 'session48': session48, 'session49': session49, 'session50': session50, 'session51': session51, 'session52': session52, 'session53': session53, 'session54': session54, 'session55': session55}[args.cmd]()
         if args.o:
             open(args.o, 'w').write(text)
         else:
