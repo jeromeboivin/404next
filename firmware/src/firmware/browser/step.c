@@ -53,6 +53,9 @@ typedef int (*evfn)(void *page, struct event *e);
 #define KNOB_CTRL3 2
 #define ST_MAX     4096          /* hits: 32 KB */
 #define ST_IO      512           /* bytes read or written at a time */
+/* The browser is closed while step entry is open: its folder entry and path buffers serve as step entry's. */
+#define ST_BUF     b.entry
+#define ST_PATH    b.path
 
 /* The grids: a step's ticks and the steps on a page (16, 32, 8.3, 16.3). */
 static const unsigned char g_tick[4] = { 24, 12, 32, 16 };
@@ -79,8 +82,6 @@ static struct {
     int fd, iol;
     char txt[6];
     unsigned char led[65];       /* each LED's state + 1 as last set, 0 unknown: a blink set again restarts */
-    char path[40];
-    unsigned char io[ST_IO];
 } st = { 0, 0, 0, 0, 0, 0, 0 };
 
 static unsigned st_pticks(void) { return (unsigned)g_tick[st.grid] * g_steps[st.grid]; }
@@ -98,8 +99,8 @@ static unsigned st_off(int k) { return st.grid == 0 && (k & 1) ? se_offset(st.sw
 static void st_put(const unsigned char *r, void *c) {
     int i;
     (void)c;
-    for (i = 0; i < 8; i++) st.io[st.iol++] = r[i];
-    if (st.iol == ST_IO) { R_WRITE(st.fd, st.io, ST_IO); st.iol = 0; }
+    for (i = 0; i < 8; i++) ST_BUF[st.iol++] = r[i];
+    if (st.iol == ST_IO) { R_WRITE(st.fd, ST_BUF, ST_IO); st.iol = 0; }
 }
 
 /* Reads pattern st.ptn, or starts a new one of a bar. */
@@ -108,12 +109,12 @@ static void st_read(void) {
     int n = 0, i, r = 0;
     st.s.n = 0; st.s.bars = 1;
     if (!st_has(st.ptn)) return;
-    se_path(st.path, st.ptn);
+    se_path(ST_PATH, st.ptn);
     R_LOCK(14);
-    st.fd = R_OPEN(st.path, 1);
+    st.fd = R_OPEN(ST_PATH, 1);
     if (st.fd >= 0) {
-        while (!r && (n = R_READ(st.fd, st.io, ST_IO)) >= 8)
-            for (i = 0; i + 8 <= n && !r; i += 8) r = se_read(&st.s, &d, st.io + i);
+        while (!r && (n = R_READ(st.fd, ST_BUF, ST_IO)) >= 8)
+            for (i = 0; i + 8 <= n && !r; i += 8) r = se_read(&st.s, &d, ST_BUF + i);
         R_CLOSE(st.fd);
     }
     R_UNLOCK(14);
@@ -123,28 +124,28 @@ static void st_read(void) {
 
 /* Writes pattern st.ptn and has 1.07 reload it; a pattern with no hits is deleted. */
 static void st_write(void) {
-    unsigned char *b;
+    unsigned char *q;
     if (!st.s.n || !se_at(&st.s, se_ticks(&st.s))) {
         if (st_has(st.ptn)) R_DELPTN(st.ptn);
         st.dirty = 0;
         return;
     }
-    se_path(st.path, st.ptn);
+    se_path(ST_PATH, st.ptn);
     R_LOCK(14);
     R_MKDIR(se_dir);
-    R_DELETE(st.path);
-    st.fd = R_CREATE(st.path);
+    R_DELETE(ST_PATH);
+    st.fd = R_CREATE(ST_PATH);
     if (st.fd >= 0) {
         st.iol = 0;
         se_write(&st.s, st_put, 0);
-        if (st.iol) R_WRITE(st.fd, st.io, st.iol);
+        if (st.iol) R_WRITE(st.fd, ST_BUF, st.iol);
         R_CLOSE(st.fd);
     }
     R_UNLOCK(14);
     if (st.fd < 0) { st.err = 2; return; }
     R_LOADPTN(st.ptn);
-    b = SEQ_BLOCK;
-    if (*(short *)(b + 2) == st.ptn || *(short *)(b + 4) == st.ptn) R_PTNNEW();
+    q = SEQ_BLOCK;
+    if (*(short *)(q + 2) == st.ptn || *(short *)(q + 4) == st.ptn) R_PTNNEW();
     st.dirty = 0;
 }
 
@@ -243,8 +244,8 @@ static void st_release(int k) {
 }
 
 static void st_bar_clear(int all) {
-    unsigned b = se_div(st_t0(), SE_BAR) * SE_BAR;
-    se_clear(&st.s, all ? -1 : st.smp, b, b + SE_BAR);
+    unsigned t = se_div(st_t0(), SE_BAR) * SE_BAR;
+    se_clear(&st.s, all ? -1 : st.smp, t, t + SE_BAR);
     st_edit();
 }
 

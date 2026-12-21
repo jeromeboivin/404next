@@ -89,9 +89,10 @@ Found in the emulator and the local disassembly (addresses only; nothing of 1.07
 - **Opening from pattern mode needs the extension loaded once since power-on.** The update file's free space is used
   up; a hook installed at power-on would need room there, and would also break the rule that nothing of the
   extension runs before Roland's card updater.
-- **Room.** `BROWSER.BIN` is 13.5 of 16 KB with step entry (the browser alone: 7.5). The sidechain (branch
-  `sidechain`) shares the file: together they may not fit, and ADR 0007's options (more reserved RAM, or loading a
-  feature at a time) would be needed.
+- **Room.** `BROWSER.BIN` is 12.9 of 16 KB with step entry (the browser alone: 7.5; step entry borrows the browser's
+  buffers, which are idle while it is open). The sidechain (branch `sidechain`) adds about 2.8 KB to the same file:
+  together about 15.7 KB, with little left for anything else. ADR 0007's options (more reserved RAM, or loading a
+  feature at a time) will be needed for the next feature.
 - **Velocity and swing** are not kept as settings: every step is at 127, and swing lives in the steps' times only.
 - **The playhead** is drawn every 100 ms (the extension's refresh), so at fast tempos a sixteenth can be skipped on
   the LEDs; the sound is 1.07's and unaffected.
