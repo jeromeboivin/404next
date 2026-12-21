@@ -69,8 +69,39 @@ Found in the emulator and the local disassembly (addresses only; nothing of 1.07
 1. **The format on the host** — done: the pads crate's `pattern` module (encode, decode, the text form of hits) with
    unit tests; `[patterns]` and `expect_pattern` in scripted sessions.
 2. **The format against 1.07** — done: patterns written by the codec play their pads, F–J included; velocity is
-   honoured.
-3. **Load, save, know** — see above.
-4. **The page** — in progress.
-5. **Audition, ties, ratchets, swing, clears, triplet grids.**
-6. **Sessions, guide, hardware checklist.**
+   honoured (`tests/scripts/pattern-files-play.toml`).
+3. **Load, save, know** — done, as above: the page writes the file with Roland's file calls and has 1.07 reload it;
+   the pattern pad then shows as recorded and plays the new steps, also after a power cycle.
+4. **The page** — done: opening from pattern mode and from the browser, the pattern pads, the sample, steps, pages,
+   saving (`step-entry-basic`, `step-entry-edit`).
+5. **Audition, ties, ratchets, swing, clears, triplet grids** — done (`step-entry-plays`, `-ties-ratchets`,
+   `-grids-swing`, `-length-clears`, `-bank-f-delete`). The logic is in `steps.h`, with host tests
+   (`src/tests/test_steps.c`).
+6. **Sessions, guide, hardware checklist** — done: the user guide's Step entry section,
+   [hardware-test-step-entry.md](hardware-test-step-entry.md). Not yet run on the SP-404A.
+
+## Limits found
+
+- **An edit while playing restarts the pattern.** Reloading the pattern 1.07 is playing silences its sequencer (seen in
+  the emulator), so an edit made while REC plays is saved half a second later and the pattern starts again from the
+  top. The MKII keeps playing. Doing better means editing 1.07's copy of the pattern in RAM, whose layout is not
+  known yet.
+- **Opening from pattern mode needs the extension loaded once since power-on.** The update file's free space is used
+  up; a hook installed at power-on would need room there, and would also break the rule that nothing of the
+  extension runs before Roland's card updater.
+- **Room.** `BROWSER.BIN` is 13.5 of 16 KB with step entry (the browser alone: 7.5). The sidechain (branch
+  `sidechain`) shares the file: together they may not fit, and ADR 0007's options (more reserved RAM, or loading a
+  feature at a time) would be needed.
+- **Velocity and swing** are not kept as settings: every step is at 127, and swing lives in the steps' times only.
+- **The playhead** is drawn every 100 ms (the extension's refresh), so at fast tempos a sixteenth can be skipped on
+  the LEDs; the sound is 1.07's and unaffected.
+- **Bank LEDs blinking** for F–J cannot be checked in the emulator (it reads a bank LED at one instant), only on the
+  hardware.
+
+## Merging with the sidechain
+
+Both features are included by `browser.c`. Step entry hooks the browser's own `b_open`, `b_event`, `b_refresh` and
+`b_tick` with one line each (`st_open`, `st_event`, `st_refresh`, `st_tick`), plus PATTERN SELECT in the browser, and
+`#include "step.c"` before `b_open`. The sidechain renames the header's entries to its `x_*` wrappers, which call the
+browser's: the two should merge with a small conflict at most. Step entry doesn't touch the mixer pointer, `ext.c`,
+`ext.h` or `patch.py`; it adds `test_steps` to `run_tests.sh`'s list (the sidechain adds its own to the same line).
