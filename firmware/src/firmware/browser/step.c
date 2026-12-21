@@ -13,7 +13,8 @@
    reload it (load_pattern, as 1.07's copy job does), and shows the pattern pads again.
 
    Hearing it: REC saves if needed, then starts 1.07's own sequencer on the pattern (as the pattern page does), and
-   the step under its tick counter blinks. An edit while it plays is saved and reloaded half a second later.
+   the step under its tick counter blinks. An edit while it plays is saved half a second later, and the pattern
+   starts again from the top: 1.07's sequencer goes silent when the pattern it plays is reloaded.
 
    Tasks: event and refresh in the UI task, open and tick in the background task that may use the card. While the
    tick reads or writes (`busy`), the UI task leaves the list alone. LEDs are set from the refresh only. */
@@ -366,7 +367,11 @@ static int st_refresh(void *page) {
         st.playing = 1;
     }
     if (st.playing && !R_SEQGET(0, 0)) st.playing = 0;
-    if (st.playing && st.dirty && st.edits && !--st.edits) st.want = 2;
+    if (st.playing && st.dirty && st.edits && !--st.edits) {   /* reloading stops 1.07's sequencer: again from the top */
+        R_SEQSTOP();
+        st.want = 3;
+        return 0;
+    }
     if (st.stage == 3) { R_DOTS_OFF(); st.stage = 0; }
     if (st.stage == 2) st_leds();
     else if (st.stage == 0) {
