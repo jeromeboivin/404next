@@ -94,6 +94,7 @@ step cannot pass unnoticed.
 | `expect_plays = "tone"` | Since `capture`, the SP-404 played the sound exactly as a pad at level 127 plays it, its default. The first and last 128 frames are left out, where 1.07 fades. Any dropout fails. The sound must be at 44.1 kHz, of 16 or 24 bits. |
 | `expect_silence = true` | Since `capture`, the SP-404 played nothing: every frame is zero. |
 | `expect_sound = "500ms"` | Since `capture`, the SP-404 played sound for this long, from its first frame that isn't zero to its last, within 20 ms. Any dropout fails. For sounds `expect_plays` can't compare: other rates and 8 bits. |
+| `expect_peak = ["-30 dB", "-20 dB"]` | Since `capture`, the loudest frame the SP-404 played, on either side, was between these levels, in dB of full scale. Any dropout fails. |
 | `expect_sample = "C1"`, `holds = "noise"` | Pad C1's sample file on the card (WAV or AIFF) holds the sound exactly, as sampling records it. A 44.1 kHz, 16-bit sound. |
 | `expect_sample = "A2"`, `holds = "tone"`, `as_played = true` | The same, but the sound as a pad at level 127 plays it, without its first and last 128 frames: what a resample records of it. |
 
