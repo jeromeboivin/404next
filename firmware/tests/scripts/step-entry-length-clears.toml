@@ -1,0 +1,211 @@
+name = "step entry: the length, pages over two bars, clearing a bar, and leaving without saving"
+
+[sounds.low]
+tone = 330.0
+seconds = 0.15
+
+[sounds.high]
+tone = 550.0
+seconds = 0.15
+
+[pads]
+A1 = "low"
+A2 = "high"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "6"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+# LENGTH, then CTRL 3: two bars.
+[[step]]
+tap = "LENGTH"
+
+[[step]]
+expect_display = "  1"
+
+[[step]]
+expect_lit = "LENGTH"
+
+[[step]]
+turn = "CTRL 3"
+to = 48
+
+[[step]]
+expect_display = "  2"
+
+[[step]]
+tap = "LENGTH"
+
+[[step]]
+expect_dark = "LENGTH"
+
+# CTRL 1 to the end: the last page, bar 2 beat 3.
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = " 2.3"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+# Pad 9: bar 2 from its first beat.
+[[step]]
+tap = "9"
+
+[[step]]
+until_display = " 2.1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "SUB PAD"
+
+[[step]]
+tap = "2"
+
+[[step]]
+release = "SUB PAD"
+
+[[step]]
+tap = "3"
+
+# DEL + BANK A: bar 2 cleared for A2 only.
+[[step]]
+hold = "DEL"
+
+[[step]]
+tap = "BANK A/F"
+
+[[step]]
+release = "DEL"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A6"
+bars = 2
+hits = ["A1@1.1.1", "A1@2.1.1", "A1@2.3.1"]
+
+# Again: DEL + HOLD clears bar 2 for every sample, and FUNC + CANCEL leaves without saving.
+[[step]]
+tap = "6"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = " 2.3"
+within = "1s"
+
+[[step]]
+hold = "DEL"
+
+[[step]]
+tap = "HOLD"
+
+[[step]]
+release = "DEL"
+
+[[step]]
+expect_dark = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+expect_pattern = "A6"
+bars = 2
+hits = ["A1@1.1.1", "A1@2.1.1", "A1@2.3.1"]
+
+# And once more: DEL + HOLD on bar 1, saved.
+[[step]]
+tap = "6"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+hold = "DEL"
+
+[[step]]
+tap = "HOLD"
+
+[[step]]
+release = "DEL"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A6"
+bars = 2
+hits = ["A1@2.1.1", "A1@2.3.1"]

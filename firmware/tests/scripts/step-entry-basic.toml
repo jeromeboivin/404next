@@ -1,0 +1,99 @@
+name = "step entry: four steps entered, saved, and played"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.2
+
+[pads]
+A1 = "tone"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "3"
+
+[[step]]
+tap = "5"
+
+[[step]]
+tap = "7"
+
+[[step]]
+expect_lit = ["1", "3", "5", "7"]
+
+[[step]]
+expect_dark = ["2", "4", "6", "8"]
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_lit = "1"
+
+[[step]]
+expect_pattern = "A1"
+bars = 1
+hits = ["A1@1.1.1", "A1@1.1.3", "A1@1.2.1", "A1@1.2.3"]
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "800ms"
+
+[[step]]
+expect_plays = "tone"

@@ -1,0 +1,131 @@
+name = "step entry: a tie, a ratchet, and a step cleared for every sample"
+
+[sounds.low]
+tone = 330.0
+seconds = 0.15
+
+[sounds.high]
+tone = 550.0
+seconds = 0.15
+
+[pads]
+A1 = "low"
+A2 = "high"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "4"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+# Hold step 1 (set at the press) and press step 3: A1 lasts to the end of step 3.
+[[step]]
+hold = "1"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "1"
+
+[[step]]
+expect_lit = "1"
+
+[[step]]
+expect_dark = "3"
+
+# Hold step 5 and turn CTRL 2 all the way: four hits in the step.
+[[step]]
+hold = "5"
+
+[[step]]
+turn = "CTRL 2"
+to = 1023
+
+[[step]]
+expect_display = "r 4"
+
+[[step]]
+release = "5"
+
+[[step]]
+expect_lit = "5"
+
+# Step 7 for A1 and for A2, then held + DEL: cleared for both.
+[[step]]
+tap = "7"
+
+[[step]]
+hold = "SUB PAD"
+
+[[step]]
+tap = "2"
+
+[[step]]
+release = "SUB PAD"
+
+[[step]]
+tap = "7"
+
+[[step]]
+hold = "7"
+
+[[step]]
+tap = "DEL"
+
+[[step]]
+release = "7"
+
+[[step]]
+hold = "HOLD"
+
+[[step]]
+expect_dark = "7"
+
+[[step]]
+expect_lit = ["1", "5"]
+
+[[step]]
+release = "HOLD"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A4"
+bars = 1
+hits = ["A1@0:72", "A1@96:6", "A1@102:6", "A1@108:6", "A1@114:6"]

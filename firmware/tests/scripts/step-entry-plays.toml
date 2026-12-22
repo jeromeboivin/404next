@@ -1,0 +1,153 @@
+name = "step entry: REC plays the pattern through 1.07, edits while it plays are heard, and it is kept after a power cycle"
+
+[sounds.low]
+tone = 330.0
+seconds = 0.15
+
+[sounds.high]
+tone = 550.0
+seconds = 0.15
+
+[pads]
+A1 = "low"
+A2 = "high"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "3"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_lit = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_plays = "low"
+
+# A2 onto step 5 while it plays: saved and reloaded half a second later.
+[[step]]
+hold = "SUB PAD"
+
+[[step]]
+tap = "2"
+
+[[step]]
+release = "SUB PAD"
+
+[[step]]
+tap = "5"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "2.5s"
+
+[[step]]
+expect_plays = "high"
+
+[[step]]
+expect_lit = "REC"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A3"
+bars = 1
+hits = ["A1@1.1.1", "A2@1.2.1"]
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_plays = "high"

@@ -350,6 +350,85 @@ an import.
 | `FUL` | The card is full |
 | `EJC` | The card was taken out |
 
+## Step entry
+
+Step entry lets you write a pattern one step at a time on the pads, as the SP-404MKII's step recording does: choose
+a sample, then light the steps it plays on. The result is an ordinary pattern: it plays from its pad in pattern mode,
+is kept on the card, and you can still record over it in real time.
+
+It is part of the browser's file, so the card needs `/404NEXT/BROWSER.BIN` (see Setting up the card above).
+
+### Opening it
+
+- **From pattern mode** (SELECT lit): press **SHIFT + SUB PAD**. This works once the browser's file has been opened
+  since the SP-404 was switched on; right after power-on, use the next way once.
+- **From the browser:** open the browser (SHIFT + SUB PAD in sample mode), then press **PATTERN SELECT**.
+
+The display shows **`StP`** and the pads show the patterns of the current pattern bank: a lit pad has a pattern, a
+blinking one is empty. The bank buttons choose another bank (pressed again: F to J). Press a pad to open its
+pattern, or **CANCEL** to go back to pattern mode.
+
+### Entering steps
+
+The display shows where the page starts, as bar and beat: ` 1.1`, ` 1.3`, `12.3`.
+
+- **The sample.** Hold **SUB PAD** and press a pad: it becomes the sample you enter, and it plays. While SUB PAD is
+  held, the bank buttons choose the sample's bank (pressed again: F to J) and the display shows the sample, such as
+  `A 1`. A pattern opens with its first sample chosen; a new one with pad 1 of the current bank.
+- **Steps.** Pads 1 to 8 are two beats of sixteenth notes. Press a pad to put the sample on that step (lit), press
+  it again to take it off.
+- **Pages.** Pads 9 to 12 are the four beats of the bar: the two on the page are lit. Press one to show its page.
+  **CTRL 1** turns the pages over the whole pattern.
+- **HOLD** held shows every step that has any sample on it.
+- **Length.** Press **LENGTH** (lit): the display shows the length in bars, and **CTRL 3** sets it, 1 to 99. Press
+  LENGTH again to go back. A new pattern is one bar long. Steps past the end are dropped when the pattern is saved.
+
+### Grids and swing
+
+- **QUANTIZE** changes the grid, shown for a second: ` 16` (sixteenths, the default), ` 32` (thirty-seconds: a page
+  is one beat), ` 8.3` (eighth-note triplets: all 12 pads are steps, a page is a bar) and `16.3` (sixteenth-note
+  triplets: all 12 pads, two beats). QUANTIZE is lit when the grid is not ` 16`. Steps entered on one grid stay
+  where they are on another; a step lights when a hit of the sample starts in it.
+- **Swing:** hold **QUANTIZE** and turn **CTRL 2**: `S50` (straight) to `S75`. It delays the second sixteenth of
+  every eighth, those already entered and those you enter next.
+
+### Holding a step
+
+Hold a step's pad, then:
+
+- press a **later step** on the page: a **tie**, the sample is held until the end of that step (it matters for
+  samples with GATE on);
+- turn **CTRL 2**: a **ratchet**, 1 to 4 hits in the step (`r 1` to `r 4`);
+- press **DEL**: the step is cleared for **every** sample.
+
+A step you hold and use this way stays on when you let go.
+
+### Clearing
+
+- **DEL + a bank button:** clears the shown bar for the chosen sample.
+- **DEL + HOLD:** clears the shown bar for every sample.
+
+### Listening
+
+**REC** plays the pattern from its start, looping, at the pattern tempo; REC is lit, and the step under the playhead
+blinks. REC again stops it. Steps you change while it plays are heard half a second later, when the pattern starts
+again from the top.
+
+### Saving and leaving
+
+- **CANCEL** saves the pattern (the dots blink for a moment) and goes back to the pattern pads. CANCEL there goes back
+  to pattern mode, where the pattern plays from its pad as any other.
+- **SHIFT + CANCEL** goes back to the pattern pads without saving.
+- A pattern saved with no steps left is deleted: its pad shows as empty.
+
+While step entry is open, the pads choose steps and play nothing, except with SUB PAD held. MIDI notes and the
+pattern still play.
+
+| Display | Meaning |
+|---|---|
+| `FUL` | The pattern holds the most steps step entry can keep (4096), or the card is full |
+| `UnS` | The pattern's file could not be read: it opens empty |
+
 ## What else changes
 
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
@@ -368,6 +447,9 @@ an import.
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
+- Step entry enters every step at full velocity, and keeps no swing setting of its own: swing is kept in where the
+  steps fall, so a pattern opened again starts at `S50` and a new swing moves only the steps on the straight
+  second sixteenth.
 - Speeds, mute groups and pans tell a pad's sample has changed by its length and format. A sample replaced by one
   of exactly the same length and format (through the browser or Roland's import) keeps them.
 - The sample browser lists up to 11,880 items in a folder (99 groups of 120), fewer if the names are very long.

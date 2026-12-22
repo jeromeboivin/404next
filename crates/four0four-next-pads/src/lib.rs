@@ -12,8 +12,10 @@
 //! of a BPM (24, 28).
 
 mod audio;
+pub mod pattern;
 
 pub use audio::{Audio, DATA_OFFSET, PAD_RATE};
+pub use pattern::{Hit, Pattern, PatternError, parse_hit, pattern_path};
 
 use std::fmt;
 use std::io;
