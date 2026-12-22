@@ -11,8 +11,8 @@ Each figure below is marked **measured** (on an SP-404), **estimated** (from the
   together 86 to 100 % of the processor (estimated). It may play cleanly, or click, or leave the card's reader late.
 - **The heaviest sounds we could make: no.** Four of them with the LFO effect take 60 % on average and 101 % in the
   longest block, before 1.07's own 25 %. With 12 pads, even the average is over what there is.
-- **What decides it is unknown:** how late the WSP lets a block arrive. Only the machine can say; a short test for it
-  is proposed below.
+- **What decides it is unknown:** how late the WSP lets a block arrive. Only the machine can say; a test for it
+  is ready: [hardware-test-drums.md](hardware-test-drums.md).
 
 `drums-milestone.md` said 20 million instructions a second with the LFO effect. That test pressed HOLD and 5 at the
 same moment, which muted a lane and played no effect. With the effect on it is **31.6 million**.
@@ -109,27 +109,16 @@ should run at two to four times real time. Estimated by reasoning, not run throu
 
 ## A measurement on the machine
 
-A test build, not made yet. It needs a small addition to `drums.c`:
+[hardware-test-drums.md](hardware-test-drums.md) is a test for the SP-404A, about 20 minutes; not run yet. Its drums are a
+test build (`firmware/src/firmware/drums/measure.py`), with a stopwatch in the audio interrupt: a timer 1.07 leaves alone
+(CMT1, 0.24 µs a count). It gives:
 
-- **The clock**: CMT0's counter (0xFFFEC004, 0.24 µs a count, 1 ms round), read on entering `dr_hook`, after the mixer,
-  and after the drums. A block is 3,024 counts.
-- **The display**: the mixer's and the drums' share of a block, mean and longest.
-- **Restarts**: the word at 0x0C137934, which `audio_watchdog` adds 1 to each time it restarts the streams.
-- **The limit**: a wait added in the hook, longer by 5 % of a block at each press, until the sound breaks. This gives the
-  WSP's real deadline, the one unknown that matters most.
+- the mixer's and the drums' share of a block, mean and longest, for the cases above;
+- **the WSP's real deadline**, found by making the interrupt longer until the sound breaks: the unknown that matters most;
+- blocks lost, restarts of the audio streams, and how long a bounce keeps interrupts out;
+- the clock's, the cache's and the SDRAM's settings, and the time a line of the SDRAM takes.
 
-| Step | Expected | If not |
-|---|---|---|
-| 1. Silent | mixer 23 % | the model is wrong for 1.07 too: scale everything |
-| 2. 12 long pads | mixer 32 %, longest 42 % | the same |
-| 3. Lengthen the wait until it clicks | the limit L | – |
-| 4. Patterns 2 and 6 alone | drums 28–30 %, longest 48–53 % | the ratio corrects every figure for the drums |
-| 5. Pattern 4 with HOLD, then 5 | drums 22 %, longest 45 % | |
-| 6. Pattern 2, then 12 pads | interrupt's longest 93 % | clean if it is under L |
-| 7. The same while resampling | longest 83 % (11 pads) | |
-| 8. Bounce while a long pad plays | no click | smaller chunks |
-
-At each step: clicks heard, and restarts counted.
+The usual `DRUMS.PLG` is the same, byte for byte, with or without this code in the source.
 
 ## Ways to make it cheaper
 
@@ -144,9 +133,10 @@ before → after.
 | Lanes worked out in different blocks | 29 → 32, 59 → 60 | 61 → 67, 101 → 95 | **Not worth it**: the cache is emptied four times |
 | A few blocks made ahead, in a ring | unknown | unknown | Would bring the longest towards the mean, for 1 to 3 ms of delay |
 | A guard: with the clock above, simpler sound when a block is running late | unknown | unknown | Protects 1.07's audio whatever plays |
+| `dv_render` in assembly | unknown | unknown | GCC schedules it for an SH-4, not for this SH-2A. Harder to maintain, and no longer the C the tests on a computer run: after the others |
 | The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
 
-**Recommended order:** measure first. If step 6 is clean with room to spare, only the guard and the bounce's chunks are worth
+**Recommended order:** measure first. If step 8 is clean with room to spare, only the guard and the bounce's chunks are worth
 doing. If not, the on-chip RAM, then the ring.
 
 ## Running the estimate again

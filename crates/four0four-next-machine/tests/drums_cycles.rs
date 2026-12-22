@@ -471,6 +471,10 @@ struct Meter {
     drums: u64,
     irqs: Tally,
     drum: Tally,
+    /// From the first instruction of the drums' in the interrupt, and to their last: what measure.h times.
+    hook: Option<(u64, u64)>,
+    /// That without the drums: 1.07's mixer.
+    mixer: Tally,
     /// All interrupts, and everything but waiting.
     in_irq: u64,
     busy: u64,
@@ -501,6 +505,8 @@ impl Follow {
                 drums: 0,
                 irqs: Tally::default(),
                 drum: Tally::default(),
+                hook: None,
+                mixer: Tally::default(),
                 in_irq: 0,
                 busy: 0,
                 misses: [0; 2],
@@ -590,6 +596,7 @@ impl Follow {
                 t.irq += spent;
                 if drums {
                     t.drums += spent;
+                    t.hook = Some((t.hook.map_or(from, |h| h.0), t.core.now));
                     if k == LIKELY && place > 0 {
                         self.now_in[place - 1] += spent;
                     }
@@ -615,6 +622,9 @@ impl Follow {
             for t in &mut self.meters {
                 t.irqs.add(t.irq);
                 t.drum.add(t.drums);
+                if let Some((from, to)) = t.hook.take() {
+                    t.mixer.add((to - from).saturating_sub(t.drums));
+                }
                 (t.irq, t.drums) = (0, 0);
             }
         }
@@ -649,7 +659,7 @@ fn measure(name: &str, m: &mut Machine, t: u64) -> String {
     );
     for x in &f.meters {
         s += &format!(
-            "  miss {:2}: drums {:4.1} % (max {:4.1}), output interrupt {:4.1} % (max {:4.1}), all interrupts {:4.1} %, all work {:4.1} %; \
+            "  miss {:2}: drums {:4.1} % (max {:4.1}), output interrupt {:4.1} % (max {:4.1}), all interrupts {:4.1} %, all work {:4.1} %, mixer {:4.1} % (max {:4.1}); \
              misses of the drums a block: {} code, {} data\n",
             x.core.miss,
             pc(x.drum.sum as f64 / x.drum.n.max(1) as f64),
@@ -658,6 +668,8 @@ fn measure(name: &str, m: &mut Machine, t: u64) -> String {
             pc(x.irqs.max as f64),
             pc(x.in_irq as f64 / blocks),
             pc(x.busy as f64 / blocks),
+            pc(x.mixer.sum as f64 / x.mixer.n.max(1) as f64),
+            pc(x.mixer.max as f64),
             x.misses[0] / x.drum.n.max(1),
             x.misses[1] / x.drum.n.max(1),
         );

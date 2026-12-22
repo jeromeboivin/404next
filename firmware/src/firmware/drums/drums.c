@@ -209,11 +209,19 @@ static void dr_mix(int block, int n) {
 static int dr_busy(void) {
     return cmd.rd != cmd.wr || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E);
 }
+#ifdef DRUMS_MEASURE             /* a test build, with a stopwatch: measure.py */
+#define ME(x) x
+static struct mixhook dr_link;
+static void put(int op, int x, int y);
+#include "measure.h"
+#else
+#define ME(x)
 __attribute__((used, noinline)) static void dr_hook(void *voices, int n) {
     dr_link.next(voices, n);
     a.clock += (unsigned)n;
     if (dr_busy()) dr_fp(dr_mix, (int)(*(volatile unsigned *)(OUT + 4) + ((unsigned)OUT[0] << 10)), n);
 }
+#endif
 ROM_STUB(dr_stub, dr_hook);
 static struct mixhook dr_link = { (mixfn)dr_stub, (mixfn)MIXER };
 
@@ -481,6 +489,7 @@ static int dr_event(void *page, struct event *e) {
         if (v && (id == BTN_CANCEL || id == BTN_SUBPAD)) { xfer_stop(); say(t_end); }
         return 0;
     }
+    ME(if (me_event(id, v)) return 0;)
     k = id >= 1 && id <= 12 ? id - 1 : id >= BTN_BANK && id < BTN_BANK + 4 ? id - BTN_BANK + 12 : -1;
     if (k >= 0) { if (v) key_down(k); else key_up(k); return 0; }
     if (!v) {
@@ -604,6 +613,7 @@ static int dr_refresh(void *page) {
     } else if (u.xfer == 1) s = tx.pre ? t_snd : num('S', (int)udiv((unsigned)tx.at * 100, (unsigned)tx.bits + 1));
     else if (u.xfer == 2) s = rx.state == MDR_DATA ? num('R', rx.nrec) : t_rdy;
     else s = u.write ? num('S', a.sel + 1) : num('P', E.pat + 1);
+    ME(if (!u.nticks && me_show()) s = me_show();)
     R_SHOWS(s, 1);
     return 0;
 }
@@ -715,7 +725,9 @@ static void bounce(void) {
         bo.w = w; bo.n = 0;
         dr_fp(bounce_start, 0, 0);
         while (bo.left) {
+            ME(unsigned short from = ME_NOW();)
             dr_fp(bounce_block, 0, 0);
+            ME(me_bounced(from);)
             if (bo.n > WAV_BUF / 2 - FRAMES || !bo.left) {
                 if (!pass) total += (unsigned)bo.n * 2;
                 else {
@@ -736,6 +748,7 @@ static void bounce(void) {
 }
 
 static void dr_tick(int ms) {
+    ME(me_save();)
     if (u.bn == 3) { bounce(); u.bn = 4; }
     if (!u.dirty) return;
     u.dirty += ms;
@@ -750,6 +763,7 @@ static int dr_init(const struct host *h) {
     load();
     dr_fp(init_fp, 0, 0);
     a.step = -1;
+    ME(me_init();)
     return 0;
 }
 
