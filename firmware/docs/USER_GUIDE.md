@@ -426,7 +426,8 @@ The card needs `/404NEXT/BROWSER.BIN` (see Setting up the card above) and, next 
 
 - **From pattern mode** (SELECT lit): press **SHIFT + SUB PAD**. This works once the browser's file has been opened
   since the SP-404 was switched on; right after power-on, use the next way once.
-- **From the browser:** open the browser (SHIFT + SUB PAD in sample mode), then press **PATTERN SELECT**.
+- **From the browser:** open the browser (SHIFT + SUB PAD in sample mode), then press **PATTERN SELECT**. If the
+  [sidechain's page](#sidechain) opens instead, press SUB PAD first; if the [drums](#drums) do, SHIFT + SUB PAD.
 
 The display shows **`StP`** and the pads show the patterns of the current pattern bank: a lit pad has a pattern, a
 blinking one is empty. The bank buttons choose another bank (pressed again: F to J). Press a pad to open its
