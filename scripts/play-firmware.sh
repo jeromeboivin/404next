@@ -17,15 +17,12 @@ out=$PWD/out/play
 mkdir -p "$out"
 (cd firmware && python3 -I src/tools/build.py "$stock" -o "$out/sp404sx_up.bin" | grep wrote)
 cargo build --release -p four0four-next-emu
+files=$out/files
+rm -rf "$files"
+mkdir -p "$files/404NEXT"
+[ -z "$extra" ] || cp -R "$extra/." "$files/"
+cp "$out/BROWSER.BIN" "$out"/*.PLG "$files/404NEXT/"
 card=$PWD/out/play.img
-if [ ! -f "$card" ] || [ -n "$extra" ]; then
-    card=$out/card
-    rm -rf "$card"
-    mkdir -p "$card/404NEXT"
-    [ -z "$extra" ] || cp -R "$extra/." "$card/"
-    mkdir -p "$card/404NEXT"
-    cp "$out/BROWSER.BIN" "$out"/*.PLG "$card/404NEXT/"
-else
-    echo "the card is out/play.img from the last run, with the files it had: delete it after changing a plugin"
-fi
-exec ./target/release/four0four-next-emu play "$out/sp404sx_up.bin" --card "$card" --card-out "$PWD/out/play.img" "$@"
+# Without a card yet, the build formats one: Roland's firmware works only with a card it formatted.
+[ ! -f "$card" ] || set -- --card "$card" "$@"
+exec ./target/release/four0four-next-emu play "$out/sp404sx_up.bin" --put "$files" --card-out "$card" "$@"

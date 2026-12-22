@@ -121,6 +121,13 @@ impl Card {
     /// A formatted card of `bytes` holding a copy of `dir` (for example a copy of a real card:
     /// `ROLAND/SP-404SX/...`).
     pub fn from_dir(dir: &Path, bytes: u64) -> io::Result<Card> {
+        let mut card = Card::formatted(bytes)?;
+        card.put_dir(dir)?;
+        Ok(card)
+    }
+
+    /// Copies what is in `dir` onto the card, as a computer would: folders already there are kept, files replaced.
+    pub fn put_dir(&mut self, dir: &Path) -> io::Result<()> {
         fn copy(card: &mut Card, dir: &Path, to: &str) -> io::Result<()> {
             let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
             entries.sort_by_key(|e| e.file_name());
@@ -138,9 +145,7 @@ impl Card {
             }
             Ok(())
         }
-        let mut card = Card::formatted(bytes)?;
-        copy(&mut card, dir, "")?;
-        Ok(card)
+        copy(self, dir, "")
     }
 
     /// A card holding a raw image (a whole-card dump).
@@ -540,5 +545,21 @@ mod tests {
         assert_eq!(image.len(), 64 << 20);
         let mut back = Card::from_image(&image);
         assert_eq!(back.read_file("/a.txt").unwrap(), b"hello");
+    }
+
+    #[test]
+    fn a_folder_goes_onto_a_card_again_and_again() {
+        let dir = std::env::temp_dir().join(format!("put-dir-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("404NEXT")).unwrap();
+        let mut card = Card::formatted(DEFAULT_SIZE).unwrap();
+        card.create_dir("/404NEXT").unwrap();
+        card.write_file("/404NEXT/OWN.BIN", b"kept").unwrap();
+        for text in [&b"first, longer"[..], b"second"] {
+            std::fs::write(dir.join("404NEXT/A.BIN"), text).unwrap();
+            card.put_dir(&dir).unwrap();
+            assert_eq!(card.read_file("/404NEXT/A.BIN").unwrap(), text);
+        }
+        assert_eq!(card.read_file("/404NEXT/OWN.BIN").unwrap(), b"kept");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

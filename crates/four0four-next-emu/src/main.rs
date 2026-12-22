@@ -64,7 +64,7 @@ const USAGE: &str = "usage:
       Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
       pass or FAIL for each, with the reason. Exit status 0 only if all pass.
   four0four-next-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
-                [--pad <A1=file>]... [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
+                [--put <dir>] [--pad <A1=file>]... [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                 [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
       The SP-404A to play with: its panel as drawn from the real unit, running at once, with sound.
       Click or drag the controls, right-click a button to keep it held; keys as in debug. POWER
@@ -73,7 +73,8 @@ const USAGE: &str = "usage:
       AIFF files on a pad to put them there (several fill the pads from that one on); put the
       card back and switch off and on to play them. Without --card, the build formats a new card
       first (about 3 s); --card-out writes the card when the window closes, and --card <image>
-      takes it back next time.
+      takes it back next time. --put copies what is in a folder onto the card first, as a
+      computer would (folders there are kept, files of the same name replaced).
   four0four-next-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
                  [--pad <A1=file>]... [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                  [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
@@ -208,6 +209,8 @@ struct RunArgs {
     card: Option<String>,
     card_size: u64,
     card_out: Option<String>,
+    /// A folder whose files go onto the card.
+    put: Option<String>,
     pads: Vec<(String, String)>,
     midi: Option<String>,
     midi_at: u64,
@@ -229,6 +232,7 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
         card: None,
         card_size: card::DEFAULT_SIZE,
         card_out: None,
+        put: None,
         pads: vec![],
         midi: None,
         midi_at: 3500,
@@ -263,6 +267,7 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
                 a.card_size = mb << 20;
             }
             "--card-out" => a.card_out = Some(value()?),
+            "--put" => a.put = Some(value()?),
             "--pad" => {
                 let v = value()?;
                 let (pad, file) = v
@@ -302,6 +307,15 @@ fn make_card(spec: &str, size: u64) -> Result<Card> {
         return Ok(Card::read_image(&mut f).map_err(|e| format!("{spec}: {e}"))?);
     };
     card.map_err(|e| format!("{spec}: {e}").into())
+}
+
+/// Puts what `--put` and `--pad` give onto the card.
+fn put_files(card: &mut Card, args: &RunArgs) -> Result<()> {
+    if let Some(dir) = &args.put {
+        card.put_dir(Path::new(dir))
+            .map_err(|e| format!("{dir}: {e}"))?;
+    }
+    put_pads(card, &args.pads)
 }
 
 /// Puts `--pad` files on the card's pads.
@@ -470,7 +484,7 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
     m.bus.wsp.set_effects(!args.no_effects);
     if let Some(spec) = &args.card {
         let mut card = make_card(spec, args.card_size)?;
-        put_pads(&mut card, &args.pads)?;
+        put_files(&mut card, &args)?;
         m.bus.sdhi.insert(card);
     } else if !args.pads.is_empty() {
         return Err("--pad needs --card".into());
@@ -643,7 +657,7 @@ fn play(path: &str, opts: &[&str]) -> Result<()> {
                 .map_err(|e| format!("{path}: formatting a card: {e}"))?
         }
     };
-    put_pads(&mut card, &args.pads)?;
+    put_files(&mut card, &args)?;
     let inputs = debugger::Inputs {
         card: Some(card),
         midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
@@ -681,7 +695,7 @@ fn debug(path: &str, opts: &[&str]) -> Result<()> {
     let card = match &args.card {
         Some(spec) => {
             let mut card = make_card(spec, args.card_size)?;
-            put_pads(&mut card, &args.pads)?;
+            put_files(&mut card, &args)?;
             Some(card)
         }
         None if !args.pads.is_empty() => return Err("--pad needs --card".into()),

@@ -18,7 +18,8 @@ the [user guide](../../firmware/docs/USER_GUIDE.md#drums).
 
 It is a plugin ([ADR 0009](../adr/0009-plugins-on-the-card.md)), `DRUMS.PLG`; everything 404Next had stays as it was.
 
-`scripts/play-firmware.sh` builds it all and opens it in the emulator's window.
+`scripts/play-firmware.sh [folder]` builds it all and opens it in the emulator's window; what is in the folder (a `LIBRARY`,
+say) goes on the card too. The card is kept in `out/play.img`.
 
 ## The gestures, and why
 
