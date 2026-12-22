@@ -1,7 +1,7 @@
 # 404Next user guide
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds six things, each with its own controls;
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds seven things, each with its own controls;
 everything else works as with Roland's firmware:
 
 | Feature | How to open it | Control |
@@ -12,8 +12,9 @@ everything else works as with Roland's firmware:
 | [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
 | [Sample browser](#sample-browser) | **SHIFT + SUB PAD** on the main screen | Pads, bank buttons, CTRL 1, REC, CANCEL |
+| [Sidechain](#sidechain) | **SHIFT + SUB PAD**, then **SUB PAD** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
 
-Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`) play bit-for-bit as stock.
+Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`, sidechain off) play bit-for-bit as stock.
 
 ## Varispeed (CTRL 3)
 
@@ -428,6 +429,67 @@ pattern still play.
 |---|---|
 | `FUL` | The pattern holds the most steps step entry can keep (4096), or the card is full |
 | `UnS` | The pattern's file could not be read: it opens empty |
+
+## Sidechain
+
+The sidechain lets one or more pads, the **keys**, turn the other pads down while they sound, and lets them come
+back as the keys fade: the pumping of a kick under pads or a loop. It works like the SP-404MkII's SIDE CHAIN,
+with the same four settings, but you choose pads instead of buses. It is part of the sample browser's file, so the
+card needs `/404NEXT/BROWSER.BIN` (see [Setting up the card](#setting-up-the-card)).
+
+### Opening it
+
+On the main screen, press **SHIFT + SUB PAD** (the browser opens), then **SUB PAD**. SUB PAD lights and the
+display shows `S.oF` (off) or `S.on`. SUB PAD again goes back to the browser; **CANCEL** closes. Next time, SHIFT +
+SUB PAD opens the page you left (the browser after power-on).
+
+### Choosing the keys
+
+Each pad has a role, shown by its LED:
+
+| LED | Role |
+|---|---|
+| dark | **Target**: turned down by the keys. Every pad starts as a target |
+| lit | **Key**: turns the targets down |
+| blinking | **Left alone**: neither |
+
+Press a pad to give it the next role: target → key → left alone → target. The bank buttons choose the bank shown
+(pressed again: F to J, their LED blinking). On this page the pads set roles and play nothing; patterns and MIDI
+still play, so you can set it up while a pattern runs. Several pads can be keys: together they act as one.
+
+### Turning it on, and the settings
+
+**REC** turns the sidechain on and off: REC lit is on.
+
+| Control | Setting | Range |
+|---|---|---|
+| CTRL 1 | **Threshold**: how loud the keys must be before the targets go down. Higher acts on quieter keys | 0–255 (0 dB to −64 dB) |
+| CTRL 2 | **Ratio**: how far the targets go down for each dB the keys are above the threshold | 0–255 (64: one dB for one dB; 255: down to silence) |
+| CTRL 3 | **Release**: how fast the targets come back | 0–255 (10 ms to 2.5 s) |
+| SHIFT + CTRL 3 | **Gain**: makeup gain on the targets | 0.0–6.0 dB |
+
+Each value shows for a second as you turn its knob. As on the MkII there is no attack setting: the targets go down
+at once. While the targets are turned down by 1 dB or more, the display shows by how much, such as `-12`.
+
+Start with threshold around 150, ratio around 60 and release around 150 for a kick at pad level 127, then adjust
+by ear. A release in time with the tempo gives the classic pump.
+
+### Saving
+
+The settings and roles are saved on the card in `/404NEXT/SIDECHN.BIN`, half a second after your last change
+(while the extension is open), and come back after a power cycle.
+
+### How it differs from the MkII
+
+- **It starts when you first open the extension.** After power-on, nothing is turned down until you open the
+  browser or the sidechain page once with SHIFT + SUB PAD. From then on it works until power-off, closed or not.
+- **It acts before the effects.** The MkII turns its target bus down after that bus's effect; here the target pads
+  are turned down before the effect, so a delay's or reverb's tail is not ducked, and the keys are heard as the pads
+  play, before any effect.
+- **Pads, not buses.** The line input can't be a key or a target, and a pad can't be both (the MkII's ordinary
+  compressor).
+- Resampling records the ducking, including a pattern resampled. Chop mode's slices are targets.
+- With the sidechain off, or no pad a key, everything sounds bit for bit as without it.
 
 ## What else changes
 

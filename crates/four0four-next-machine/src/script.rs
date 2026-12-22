@@ -137,6 +137,7 @@ enum Action {
     ExpectPlays(String),
     ExpectSilence,
     ExpectSound(u64),
+    ExpectPeak(f64, f64),
     ExpectSample {
         pad: String,
         sound: String,
@@ -225,6 +226,7 @@ impl fmt::Display for Action {
             Action::ExpectPlays(sound) => write!(f, "expect_plays = {sound:?}"),
             Action::ExpectSilence => write!(f, "expect_silence = true"),
             Action::ExpectSound(t) => write!(f, "expect_sound = {:?}", duration(*t)),
+            Action::ExpectPeak(lo, hi) => write!(f, "expect_peak = [\"{lo} dB\", \"{hi} dB\"]"),
             Action::PutOnPad { pad, sound } => {
                 write!(f, "put_on_pad = \"{pad}\", holds = {sound:?}")
             }
@@ -331,6 +333,7 @@ struct RawStep {
     expect_plays: Option<String>,
     expect_silence: Option<bool>,
     expect_sound: Option<String>,
+    expect_peak: Option<Vec<String>>,
     expect_sample: Option<String>,
     put_on_pad: Option<String>,
     holds: Option<String>,
@@ -360,6 +363,14 @@ fn lights(names: Names) -> Result<Vec<&'static Button>, String> {
 }
 
 /// `"100ms"` or `"1.5s"`, in Iφ cycles.
+/// A level such as "-20 dB", in dB of full scale.
+fn parse_db(text: &str) -> Result<f64, String> {
+    text.trim()
+        .strip_suffix("dB")
+        .and_then(|n| n.trim().parse::<f64>().ok())
+        .ok_or_else(|| format!("{text:?} is not a level such as \"-20 dB\""))
+}
+
 fn parse_duration(text: &str) -> Result<u64, String> {
     let secs = if let Some(n) = text.strip_suffix("ms") {
         n.trim().parse::<f64>().map(|v| v / 1000.0)
@@ -440,6 +451,7 @@ impl RawStep {
             ("expect_plays", self.expect_plays.is_some()),
             ("expect_silence", self.expect_silence.is_some()),
             ("expect_sound", self.expect_sound.is_some()),
+            ("expect_peak", self.expect_peak.is_some()),
             ("expect_sample", self.expect_sample.is_some()),
             ("put_on_pad", self.put_on_pad.is_some()),
             ("expect_pattern", self.expect_pattern.is_some()),
@@ -562,6 +574,17 @@ impl RawStep {
             Action::ExpectSilence
         } else if let Some(t) = self.expect_sound {
             Action::ExpectSound(parse_duration(&t)?)
+        } else if let Some(range) = self.expect_peak {
+            let [lo, hi] = &range[..] else {
+                return Err(
+                    "`expect_peak` takes two levels, such as [\"-30 dB\", \"-20 dB\"]".into(),
+                );
+            };
+            let (lo, hi) = (parse_db(lo)?, parse_db(hi)?);
+            if lo > hi {
+                return Err(format!("`expect_peak`: {lo} dB is above {hi} dB"));
+            }
+            Action::ExpectPeak(lo, hi)
         } else if let Some(p) = self.expect_sample {
             let name = self.holds.ok_or("`expect_sample` needs `holds`")?;
             Action::ExpectSample {
@@ -1157,6 +1180,31 @@ impl<'a> Runner<'a> {
                 }
                 Ok(())
             }
+            Action::ExpectPeak(lo, hi) => {
+                let captured = session
+                    .captured
+                    .as_mut()
+                    .ok_or("no `capture` step before")?;
+                captured.extend(m.bus.wsp.take_output());
+                let dropouts = m.bus.wsp.stats.underruns - session.underruns;
+                if dropouts > 0 {
+                    return Err(format!("{dropouts} dropouts since the capture"));
+                }
+                let peak = captured
+                    .iter()
+                    .flat_map(|f| f.iter())
+                    .map(|&v| i32::from(v).unsigned_abs())
+                    .max()
+                    .unwrap_or(0);
+                let db = 20.0 * (f64::from(peak) / 32768.0).log10();
+                if (*lo..=*hi).contains(&db) {
+                    Ok(())
+                } else if peak == 0 {
+                    Err("silence since the capture".into())
+                } else {
+                    Err(format!("the peak since the capture is {db:.1} dB"))
+                }
+            }
             Action::ExpectSample { pad, sound, played } => {
                 let card = &mut m
                     .bus
@@ -1328,20 +1376,40 @@ holds = "noise"
 
     #[test]
     fn patterns_are_read_and_checked() {
-        let head = "name = \"x\"\n[patterns.f2]\nbars = 2\nhits = [\"A1@1.1.1\", \"J12@2.4.4:12*90\"]\n";
-        let s = Script::parse("t.toml", &format!("{head}[[step]]\nexpect_pattern = \"F2\"\nbars = 2\n")).unwrap();
+        let head =
+            "name = \"x\"\n[patterns.f2]\nbars = 2\nhits = [\"A1@1.1.1\", \"J12@2.4.4:12*90\"]\n";
+        let s = Script::parse(
+            "t.toml",
+            &format!("{head}[[step]]\nexpect_pattern = \"F2\"\nbars = 2\n"),
+        )
+        .unwrap();
         assert_eq!(s.patterns.len(), 1);
         let (pad, p) = &s.patterns[0];
         assert_eq!(pad.to_string(), "F2");
         assert_eq!(p.bars, 2);
         assert_eq!(p.hits[1].tick, 384 + 3 * 96 + 72);
         assert_eq!((p.hits[1].length, p.hits[1].velocity), (12, 90));
-        assert!(matches!(&s.steps[0].action, Action::ExpectPattern { bars: 2, hits, .. } if hits.is_empty()));
-        assert!(error("name = \"x\"\n[patterns.A1]\nbars = 0\n[[step]]\nwait = \"1s\"\n").contains("bars"));
+        assert!(
+            matches!(&s.steps[0].action, Action::ExpectPattern { bars: 2, hits, .. } if hits.is_empty())
+        );
+        assert!(
+            error("name = \"x\"\n[patterns.A1]\nbars = 0\n[[step]]\nwait = \"1s\"\n")
+                .contains("bars")
+        );
         assert!(error("name = \"x\"\n[patterns.A1]\nbars = 1\nhits = [\"A1@2.1.1\"]\n[[step]]\nwait = \"1s\"\n").contains("outside"));
-        assert!(error("name = \"x\"\ncard = \"pc\"\n[patterns.A1]\nbars = 1\n[[step]]\nwait = \"1s\"\n").contains("SP-404 formatted"));
-        assert!(error("name = \"x\"\n[[step]]\nexpect_pattern = \"A1\"\n").contains("needs `bars`"));
-        assert!(error("name = \"x\"\n[[step]]\nwait = \"1s\"\nbars = 1\n").contains("goes with expect_pattern"));
+        assert!(
+            error(
+                "name = \"x\"\ncard = \"pc\"\n[patterns.A1]\nbars = 1\n[[step]]\nwait = \"1s\"\n"
+            )
+            .contains("SP-404 formatted")
+        );
+        assert!(
+            error("name = \"x\"\n[[step]]\nexpect_pattern = \"A1\"\n").contains("needs `bars`")
+        );
+        assert!(
+            error("name = \"x\"\n[[step]]\nwait = \"1s\"\nbars = 1\n")
+                .contains("goes with expect_pattern")
+        );
     }
 
     #[test]
@@ -1362,5 +1430,12 @@ holds = "noise"
         assert_eq!(parse_duration("1.5s"), Ok(ms(1500)));
         assert_eq!(duration(ms(1500)), "1.5s");
         assert_eq!(duration(ms(100)), "100ms");
+    }
+
+    #[test]
+    fn levels() {
+        assert_eq!(parse_db("-20 dB"), Ok(-20.0));
+        assert_eq!(parse_db("-6.5dB"), Ok(-6.5));
+        assert!(parse_db("-20").is_err());
     }
 }

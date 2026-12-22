@@ -1,0 +1,215 @@
+name = "the sidechain: a key pad turns the other pads down while it sounds, they come back as it fades, a pad left alone stays, and with no key sounding a pad plays bit for bit"
+
+# The target: a tone 6 dB under full scale as a pad at level 127 plays it. The key: a short burst of noise.
+[sounds.target]
+tone = 330.0
+seconds = 4.0
+amplitude = 16000
+
+[sounds.key]
+noise = true
+seconds = 0.3
+amplitude = 16000
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[pads]
+A1 = "target"
+A2 = "key"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# SHIFT + SUB PAD opens the extension on the browser (no library here: EnP); SUB PAD goes to the sidechain page,
+# off at first, SUB PAD lit.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+expect_display = "S.oF"
+
+[[step]]
+expect_lit = "SUB PAD"
+
+[[step]]
+expect_dark = ["REC", "1", "2"]
+
+# Pad 2 becomes the key (lit), and REC turns the sidechain on.
+[[step]]
+tap = "2"
+
+[[step]]
+expect_steady = "2"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+expect_lit = "REC"
+
+# The threshold at -38 dB (CTRL 1 at 600: 151), the ratio at about one dB a dB (CTRL 2 at 260: 62), a fast release
+# (CTRL 3 at 600: 151, 260 ms), each shown as it is set.
+[[step]]
+turn = "CTRL 1"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+turn = "CTRL 2"
+to = 260
+
+[[step]]
+until_display = " 62"
+within = "1s"
+
+[[step]]
+turn = "CTRL 3"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "1s"
+
+# With the key silent, the target plays exactly as a pad at level 127 plays it: no gain is applied.
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "4.3s"
+
+[[step]]
+expect_plays = "target"
+
+# The target alone: at its level.
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_peak = ["-7 dB", "-5.5 dB"]
+
+# The key, about 31 dB over the threshold: the target is turned down about as much. Just after the key has ended, the
+# target is still well down, coming back.
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "150ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "50ms"
+
+[[step]]
+expect_peak = ["-40 dB", "-14 dB"]
+
+# Two seconds later it is back at its level.
+[[step]]
+wait = "1.5s"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_peak = ["-7 dB", "-5.5 dB"]
+
+[[step]]
+wait = "1.5s"
+
+# Pad 1 left alone (pressed twice on the page: key, then left alone, blinking): the key no longer turns it down.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+expect_steady = "2"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "150ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "50ms"
+
+[[step]]
+expect_peak = ["-7 dB", "-5.5 dB"]
