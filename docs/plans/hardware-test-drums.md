@@ -2,7 +2,10 @@
 
 It answers the question [drums-performance.md](drums-performance.md) leaves open: how much of each audio block 1.07 and
 the drums really take, and how late a block can be before the sound breaks. It runs by itself, in about three minutes, on
-404Next 3.00 as it is installed: nothing to flash. Not run yet.
+404Next 3.00 as it is installed: nothing to flash.
+
+**Result (2026-12-22):** the owner ran it on the SP-404A, to its end. The figures are in
+[drums-performance.md](drums-performance.md#measured-on-the-sp-404a).
 
 ## What to do
 
@@ -33,7 +36,7 @@ python3 firmware/src/firmware/drumtest/make.py out/hardware-test-drums
 
 Afterwards, put 3.00's `BROWSER.BIN` back (SHA-256 `e2db8683…`), and empty bank C.
 
-The emulator runs the whole test on 3.00's release (`tests/drums_measure.rs`); no real machine has.
+The emulator runs the whole test on 3.00's release too (`tests/drums_measure.rs`).
 
 ## Reading the results
 

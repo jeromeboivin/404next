@@ -1,21 +1,23 @@
 # Can the SP-404 play the drums in real time?
 
-An investigation of the processor time of [the drums](drums-milestone.md), 2026-12-22. No SP-404 has run them yet.
+An investigation of the processor time of [the drums](drums-milestone.md), 2026-12-22. The owner's SP-404A ran the
+[test](hardware-test-drums.md) the same evening, on 3.00.
 Each figure below is marked **measured** (on an SP-404), **estimated** (from the model described here) or **unknown**.
 
 ## Verdict
 
-- **The drums alone: very probably yes.** The first bank's patterns take 18 to 30 % of the processor on average
-  (estimated). With 1.07's own work, the longest audio interrupt takes 59 to 79 % of a block.
-- **The drums with 12 pads at once: at the limit.** The longest interrupts reach 82 to 96 % of a block, and all work
-  together 86 to 100 % of the processor (estimated). It may play cleanly, or click, or leave the card's reader late.
-- **Twelve pads stopped at the same instant with the drums: probably a click.** 1.07 fades a pad out for some 20 ms as
-  it stops, and that is its dearest work: 96 % of a block for 12 at once without the drums, 130 % with pattern 2
-  (estimated). Pads let go one by one cost less.
-- **The heaviest sounds we could make: no.** Four of them with the LFO effect take 60 % on average and 101 % in the
-  longest block, before 1.07's own 25 %. With 12 pads, even the average is over what there is.
-- **What decides it is unknown:** how late the WSP lets a block arrive. Only the machine can say; a test for it
-  is ready: [hardware-test-drums.md](hardware-test-drums.md).
+All of it measured on the SP-404A. **The limit is about 92 % of a block**: at 93 % a block is lost.
+
+- **The drums alone: yes.** The first bank's patterns take 22 to 34 % of the processor. With 1.07's mixer the longest block
+  takes 70 to 84 %, 89 % with the LFO effect: no block lost, but little to spare.
+- **The drums with 12 pads ringing: at the limit.** In about five seconds, pattern 2 lost 2 blocks, pattern 6 none, pattern
+  4 with the LFO 24. The processor was so full that the page itself fell behind.
+- **Pads stopping: the worst moment, drums or not.** 1.07 fades a pad out as it stops, and that is its dearest work. 12
+  stopped at the same instant lost 13 blocks **without the drums**, up to 24 with them.
+- **The heaviest sounds we could make:** clean without an effect (82 %), broken with the LFO (129 %, a quarter of the
+  blocks lost).
+- **A late block costs one whole block**, 0.7 ms, and the sound goes on: 1.07 never had to start its streams again. What
+  that sounds like nobody noted.
 
 `drums-milestone.md` said 20 million instructions a second with the LFO effect. That test pressed HOLD and 5 at the
 same moment, which muted a lane and played no effect. With the effect on it is **31.6 million**.
@@ -32,7 +34,8 @@ same moment, which muted a lane and played no effect. With the effect on it is *
 
 **The clock.** The crystal is 16.665 MHz and the peripheral clock 33.33 MHz. In the manual's table of settings only
 two fit: 133 or 200 MHz. The WSP probe's busy loop settles it. It took 26.6 ns a pass on the chip (352 − 35 samples for
-270,000 more passes, sessions 2 and 3). The loop is `bra; dt; bt`: at least 4 cycles, 30 ns at 133 MHz. So it is 200.
+270,000 more passes, sessions 2 and 3). The loop is `bra; dt; bt`: at least 4 cycles, 30 ns at 133 MHz. So it is 200. The test read
+the register itself: 0x1104, 200 MHz.
 
 ## What happens in a block
 
@@ -44,10 +47,10 @@ So a long mix delays the next transfer. The emulator hides this: it assumes one 
 that come meanwhile. On the chip, edges missed while the channel is off would be lost, and 1.07 alone is already off
 for about 7 frames a block. So the WSP must ask for its blocks another way, probably in a quick run with a block in
 hand. In that case the limit is a little under 100 % of a block. **Measured:** the owner resampled 11 voices without dropouts
-(2026-12-12), a load the model puts at around 40 % while they ring; how they stopped isn't recorded. Above 40 % nothing is known.
+(2026-12-12), a load the model puts at around 40 % while they ring; how they stopped isn't recorded.
+The test then found the limit: clean at 92 %, a block lost at 93.
 
-**When a block is late** (unknown, from reading the code): at best one click, with an old or partial block. If the
-stream loses its place, noise or silence until `audio_watchdog` starts both streams again. The drums also delay every
+**When a block is late** (measured): the next one comes a whole block later, so one is lost, and the streams go on. The drums also delay every
 other interrupt: MIDI, the 1 ms tick, the input's blocks.
 
 ## Method
@@ -59,17 +62,50 @@ through a model of:
 - **the FPU**: 3 cycles for add, multiply, multiply-add and conversions, one started each cycle; 12 for a division, 11
   for a square root; 2 for a comparison;
 - **both caches**, with 1.07 and the drums competing for them;
-- **the SDRAM**: 36 cycles a line (12 bus clocks), with 27 and 48 as the best and worst cases. The bootloader sets the
-  real figure, and we have not read it.
+- **the SDRAM**: 36 cycles a line (12 bus clocks), with 27 and 48 as the best and worst cases. Measured since: **40**.
 
 **A check against the chip.** At 4 cycles a pass the probe's loop would take 20 ns; it took 26.6. So 1.07 at rest used
 **24.8 %** of the processor (measured). The model gives 24.6 % for its interrupts and 27.7 % for all its work. This backs
-the model on 1.07's integer code. Nothing has checked it on floating-point code.
+the model on 1.07's integer code. The next section checks the rest.
 
 **Not modelled:** the fetch unit's waits, DMA on the bus, SDRAM refresh, a real card's delays. All but the last make
 the truth worse than the estimate. My allowance for the drums' own figures is ±20 % of their value; it is a judgement.
 
-## Results
+## Measured on the SP-404A
+
+Percent of a block. A mean is the busiest 0.74 seconds'; "both" is the mixer with the drums. In brackets, the estimate.
+
+| | Drums, mean | Drums, longest | Both, longest | Blocks lost |
+|---|---|---|---|---|
+| Silent | – | – | 25 (26) | 0 |
+| 12 pads | – | – | 40 (43) | 0 |
+| 12 pads stopping at once | – | – | 107 (96) | 13 |
+| Pattern 1 | 25 (20) | 47 (35) | 71 (59) | 0 |
+| Pattern 2 | 32 (30) | 57 (53) | 82 (79) | 0 |
+| Pattern 3 | 22 (18) | 46 (36) | 70 (61) | 0 |
+| Pattern 4 | 26 (18) | 55 (42) | 80 (67) | 0 |
+| Pattern 5 | 27 (25) | 56 (48) | 80 (74) | 0 |
+| Pattern 6 | 34 (28) | 56 (48) | 81 (73) | 0 |
+| Pattern 7 | 30 (23) | 55 (46) | 79 (71) | 0 |
+| Pattern 8 | 28 (27) | 60 (42) | 84 (67) | 0 |
+| Pattern 4, LFO | 28 (22) | 65 (45) | 89 (70) | 0 |
+| Pattern 2, 12 pads | 36 (36) | 56 (59) | 92 (93) | 2 |
+| Pattern 6, 12 pads | 38 (37) | 53 (61) | 87 (96) | 0 |
+| Pattern 4, LFO, 12 pads | 31 (29) | 69 (59) | 103 (96) | 24 |
+| Pattern 2, 12 pads stopping at once, three times | 27 (33) | 48 (38) | 95, 133, 133 (130) | 3, 24, 24 |
+| Heaviest | 49 (49) | 57 (56) | 82 (82) | 0 |
+| Heaviest, LFO | 61 (61) | 105 (101) | 129 (127) | 1,507 |
+
+- **The model holds:** 1.07's mixer within 2 points while pads ring, the drums' means within 8. The longest blocks were up
+  to 20 points longer than estimated: the estimate followed half a second, the test four and a half.
+- **The caches** are both on, in write-back mode, as assumed (CCR1 0x101). A line of the SDRAM takes 40 cycles.
+- **A bounce** kept the audio interrupt waiting up to 40 % of a block. Nothing was lost in silence; with the drums or pads
+  playing it could be. The test's own figure for it (155 %) also holds other tasks' work, and says nothing.
+- **How many pads fit**, worked out from these figures, not tried: one ringing pad adds 1.2 points to the longest block,
+  so some 6 beside most patterns; one stopping adds nearly 7 for some 20 ms.
+- With patterns 2 and 6 and 12 pads the test's guard stopped the drums early, as the page had fallen behind.
+
+## Results of the model
 
 Percent of a block, estimated, SDRAM at 36 cycles. "Interrupt" is the mixer with the drums: it is what must be on time.
 
@@ -112,19 +148,6 @@ out. The drums miss about 220 lines a block, some 8,000 cycles or 5 % of the blo
 the drums take in a block (18 to 50 %, more on a hit). With pads playing this could click. From the shares above it
 should run at two to four times real time. Estimated by reasoning, not run through the model.
 
-## A measurement on the machine
-
-[hardware-test-drums.md](hardware-test-drums.md) is a test for the SP-404A that runs by itself in about three minutes, on
-3.00 as installed; not run yet. It is a test build of the drums (`firmware/src/firmware/drumtest`) with a stopwatch in the
-audio interrupt: a timer 1.07 leaves alone (CMT1, 0.24 µs a count). It gives:
-
-- the mixer's and the drums' share of a block, mean and longest, for the cases above;
-- **the WSP's real deadline**, found by making the interrupt longer until the sound breaks: the unknown that matters most;
-- blocks lost, restarts of the audio streams, and how long a bounce keeps interrupts out;
-- the clock's, the cache's and the SDRAM's settings, and the time a line of the SDRAM takes.
-
-The usual `DRUMS.PLG` is the same, byte for byte, with or without this code in the source.
-
 ## Ways to make it cheaper
 
 None is done. The first three were tried on a copy outside the repository, or simulated; figures are the drums' share of a block,
@@ -141,8 +164,9 @@ before → after.
 | `dv_render` in assembly | unknown | unknown | GCC schedules it for an SH-4, not for this SH-2A. Harder to maintain, and no longer the C the tests on a computer run: after the others |
 | The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
 
-**Recommended order:** measure first. If the cases with 12 pads stay under the limit with room to spare, only the guard and the bounce's chunks are worth
-doing. If not, the on-chip RAM, then the ring.
+**Recommended order**, now that it is measured: the voices' loop and the engine's data in on-chip RAM first, once it is
+known to be free: the best found for the longest block. Then a few blocks made ahead, which takes the hits out of the
+longest block. The bounce in smaller chunks whatever else is done. None of it helps 1.07's own fades.
 
 ## Running the estimate again
 
