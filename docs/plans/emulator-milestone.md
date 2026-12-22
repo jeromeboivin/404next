@@ -261,7 +261,7 @@ Each step ends with something runnable and a check that proves it.
 - [x] The stock 1.07 file and EXTRAfirmware v2.30 pass the full gate (E10: checks 1–5 and the fourteen scripts).
 - [x] Dry audio plays from pads and patterns in the virtual panel, close to real time on a typical desktop. The
   window runs the same machine and audio path as the headless runs, which show it: pads at 121% of real time on a
-  2015 desktop CPU (`docs/hardware/wsp.md`, Speed), and a recorded pattern played back exactly at about 124%
+  2015 desktop CPU then, and faster since (`docs/hardware/wsp.md`, Speed), and a recorded pattern played back exactly at about 124%
   (`tests/scripts/pattern-records-and-plays.toml`). Listening in the window itself has not been tried with a
   pattern.
 - [x] `docs/hardware/` documents every peripheral the emulator implements, with its evidence: `core.md` (time,

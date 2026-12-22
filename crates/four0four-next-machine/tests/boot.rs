@@ -402,6 +402,41 @@ fn stock_boot_is_deterministic() {
     assert_eq!(run(), first);
 }
 
+/// `run` leaves out the checks that can't matter from one instruction to the next. Stepping one at
+/// a time makes them all, and so does running with a watchpoint: 1.07's start-up, with its
+/// interrupts, device accesses and task switches, goes the same way in all three.
+#[test]
+fn runs_go_as_single_steps_do() {
+    let Some(file) = stock() else { return };
+    let start = Machine::direct_boot(&file, &Options::default()).unwrap();
+    let seen = |m: &Machine| {
+        let steps: Vec<_> = m
+            .history()
+            .map(|r| (*r, m.accesses_of(r).copied().collect::<Vec<_>>()))
+            .collect();
+        let c = &m.cpu;
+        (
+            (m.trace_hash(), m.bus.now, c.instructions, c.r, c.sr, c.pc),
+            m.interrupts.clone(),
+            steps,
+        )
+    };
+    let (mut run, mut watched, mut stepped) = (start.clone(), start.clone(), start);
+    // Nothing is connected there: a write would stop the machine anyway.
+    watched.watch = vec![0x1400_0000];
+    for _ in 0..5 {
+        assert_eq!(run.run(8_000_000, &[]), Stop::Limit);
+        assert_eq!(watched.run(8_000_000, &[]), Stop::Limit);
+        while stepped.cpu.instructions < run.cpu.instructions {
+            assert_eq!(stepped.step(), None);
+        }
+        assert_eq!(seen(&run), seen(&stepped));
+        assert_eq!(seen(&watched), seen(&stepped));
+    }
+    assert!(run.interrupts.values().sum::<u64>() > 100);
+    assert!(run.bus.sdram == stepped.bus.sdram, "memory differs");
+}
+
 /// E5's exit check: the RTOS tick runs, tasks switch, and the start task waits for a card for
 /// 3 s (30 task delays of 100 ms, with the 1 ms task running in between), then releases the
 /// other tasks, which start the MTU2 tick. Nothing unknown is touched on the way, only

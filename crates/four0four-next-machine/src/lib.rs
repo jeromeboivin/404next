@@ -28,6 +28,7 @@ pub mod mtu2;
 pub mod operate;
 pub mod panel;
 pub mod ports;
+mod record;
 pub mod registers;
 pub mod regs;
 pub mod report;
