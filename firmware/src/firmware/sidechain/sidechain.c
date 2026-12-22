@@ -1,12 +1,11 @@
 /* 404Next: the sidechain, after the SP-404MKII's SIDE CHAIN: while the key pads sound, the other pads are turned
-   down (ducking), and come back as the key fades. Included by browser.c: it shares the extension file, its 16 KB
-   and its entry points (x_open .. x_tick below). See docs/plans/sidechain-milestone.md.
+   down (ducking), and come back as the key fades. A plugin (../plugin.h). See docs/plans/sidechain-milestone.md.
 
    Each pad has a role: a target (the default: turned down), a key (what turns them down), or left alone. The
    settings are the MKII's: threshold, ratio, release and makeup gain (duck.h), and on or off.
 
    The page. SHIFT + SUB PAD opens the extension on the page used last; SUB PAD goes from the browser's folders to
-   the sidechain page and back. On the page: the pads of the bank show their roles (a key lit, a pad left alone
+   the sidechain page and back (host.c). On the page: the pads of the bank show their roles (a key lit, a pad left alone
    blinking, a target dark) and a pad pressed takes the next role; the bank buttons choose the bank; CTRL 1 sets the
    threshold, CTRL 2 the ratio, CTRL 3 the release and SHIFT + CTRL 3 the makeup gain, each shown for a second; REC
    turns the sidechain on and off (REC lit: on); CANCEL closes. The display shows S.on or S.oF, or while the targets
@@ -25,12 +24,8 @@
    voice's object (whose first byte is the pad, 0..119, or 0xFF when idle), the left and right sample pointers
    (the mixer reads 32 frames from each), the level and the gain. 1.07 rewrites the level and gain words before
    every block. */
+#include "../plugin.h"
 #include "duck.h"
-
-#define R_CREATE  ((int (*)(const char *path))0x0C0D2A04)
-#define R_WRITE   ((int (*)(int fd, const void *buf, int n))0x0C0D2B30)
-#define R_CARDOK  ((int (*)(void))0x0C0EF484)              /* a card is in and ready */
-#define R_HELD    ((int (*)(int id))0x0C0BEA7C)            /* 1 while a panel button is held */
 
 #define VOICES     12
 #define V_OBJ      0             /* word offsets in the voice table */
@@ -39,12 +34,6 @@
 #define V_LEVEL    48
 #define V_GAIN     60
 #define PADS       120
-
-#define BTN_SUBPAD 0
-#define BTN_SHIFT  20
-#define LED_SUBPAD 62
-#define KNOB_CTRL2 1
-#define KNOB_CTRL3 2
 
 #define ROLE_TARGET 0
 #define ROLE_KEY    1
@@ -70,13 +59,14 @@ static struct {
     struct sc_file f;
     struct duck d;
     volatile int keys;           /* pads that are keys, with the sidechain on: the hook is linked */
-    int loaded, dirty;           /* dirty: ms since an unsaved change, 0 none */
+    int dirty;                   /* dirty: ms since an unsaved change, 0 none */
     int bank, leds, show;        /* the bank shown, 0..9; the LEDs need setting; refreshes left showing txt */
     reqfn req;
     char txt[5];
 } sc;
 
-static int x_page;               /* the extension's page: 0 the browser, 1 the sidechain */
+static const struct host *H;
+static struct mixhook sc_link;
 
 /* ------------------------------------------------------------------ the sound (audio interrupt) */
 
@@ -103,31 +93,17 @@ __attribute__((used, noinline)) static void sc_mix(void *voices, int n) {
         if (a > peak) peak = a;
     }
     g = duck_block(&sc.d, peak);
-    if (g == DUCK_ONE) { SC_HOOK->next(voices, n); return; }
+    if (g == DUCK_ONE) { sc_link.next(voices, n); return; }
     for (j = 0; j < VOICES; j++) {
         pad = *(const unsigned char *)v[V_OBJ + j];
         keep[j] = v[V_LEVEL + j];
         if (pad >= PADS || sc.f.role[pad] == ROLE_TARGET) v[V_LEVEL + j] = duck_level(keep[j], g);
     }
-    SC_HOOK->next(voices, n);
+    sc_link.next(voices, n);
     for (j = 0; j < VOICES; j++) v[V_LEVEL + j] = keep[j];
 }
-__asm__(
-    "    .text\n"
-    "    .align 2\n"
-    "sc_stub:\n"
-    "    sts.l   mach,@-r15\n"
-    "    sts.l   macl,@-r15\n"
-    "    sts.l   pr,@-r15\n"
-    "    mov.l   1f,r0\n"
-    "    jsr     @r0\n"
-    "    nop\n"
-    "    lds.l   @r15+,pr\n"
-    "    lds.l   @r15+,macl\n"
-    "    rts\n"
-    "    lds.l   @r15+,mach\n"
-    "    .align 2\n"
-    "1:  .long   sc_mix\n");
+ROM_STUB(sc_stub, sc_mix);
+static struct mixhook sc_link = { (mixfn)sc_stub, (mixfn)MIXER };
 
 /* The settings as the hook runs them, and the hook in or out of the chain. */
 static void sc_apply(void) {
@@ -135,8 +111,8 @@ static void sc_apply(void) {
     duck_config(&sc.d, &sc.f.set);
     if (sc.f.on)
         for (p = 0; p < PADS; p++) n += sc.f.role[p] == ROLE_KEY;
-    if (n && !sc.keys) { sc.d.red = 0; mix_link(SC_HOOK); }
-    else if (!n && sc.keys) mix_unlink(SC_HOOK);
+    if (n && !sc.keys) { sc.d.red = 0; H->mix_link(&sc_link); }
+    else if (!n && sc.keys) H->mix_unlink(&sc_link);
     sc.keys = n;
 }
 
@@ -161,7 +137,6 @@ static void sc_load(void) {
     if (n != (int)sizeof sc.f || sc.f.magic != SC_MAGIC || sc.f.on > 1 || sc.f.set.gain > 60) sc_defaults();
     for (p = 0; p < PADS; p++)
         if (sc.f.role[p] > ROLE_KEEP) sc.f.role[p] = ROLE_TARGET;
-    sc.loaded = 1;
     sc_apply();
 }
 
@@ -240,7 +215,7 @@ static int sc_event(void *page, struct event *e) {
         if (v < 0) v = 0;
         if (id == KNOB_CTRL1) { sc.f.set.thr = (unsigned char)(v * 2 + (v >> 6)); sc_value(sc.f.set.thr, 0); }
         else if (id == KNOB_CTRL2) { sc.f.set.ratio = (unsigned char)(v * 2 + (v >> 6)); sc_value(sc.f.set.ratio, 0); }
-        else if (id == KNOB_CTRL3 && R_HELD(BTN_SHIFT)) { sc.f.set.gain = (unsigned char)((v * 61) >> 7); sc_value(sc.f.set.gain, 1); }
+        else if (id == KNOB_CTRL3 && R_HELD(BTN_FUNC)) { sc.f.set.gain = (unsigned char)((v * 61) >> 7); sc_value(sc.f.set.gain, 1); }
         else if (id == KNOB_CTRL3) { sc.f.set.rel = (unsigned char)(v * 2 + (v >> 6)); sc_value(sc.f.set.rel, 0); }
         else return 0;
         sc_changed();
@@ -248,6 +223,11 @@ static int sc_event(void *page, struct event *e) {
     }
     if (!v) return 0;
     if (id == BTN_CANCEL) { sc_leave(); R_SETPAGE(0, 1); return -1; }
+    if (id == BTN_SUBPAD) {          /* back to the browser; with SHIFT, on to the drums */
+        sc_leave();
+        H->go(R_HELD(BTN_FUNC) && H->has(PG_DRUMS) ? PG_DRUMS : PG_BROWSER);
+        return 0;
+    }
     if (id == BTN_REC) { sc.f.on ^= 1; sc.show = 0; sc_changed(); return 0; }
     if (id >= BTN_BANK && id < BTN_BANK + 5) {
         id -= BTN_BANK;
@@ -281,29 +261,10 @@ static int sc_refresh(void *page) {
     return 0;
 }
 
-/* ------------------------------------------------------------------ the extension's entry points */
-
-static void x_open(void) {
-    if (!sc.loaded) sc_load();
-    if (x_page) sc_open();
-    else b_open();
+static int sc_init(const struct host *h) {
+    H = h;
+    sc_load();
+    return 0;
 }
 
-static int x_event(void *page, struct event *e) {
-    if (e->type == 0 && e->id == BTN_SUBPAD) {
-        if (!e->val) return 0;
-        if (x_page) { sc_leave(); x_page = 0; b_open(); }
-        else if (!b.busy && !b.want && !b.step && !b.level) { b_leave(); x_page = 1; sc_open(); }
-        return 0;
-    }
-    return x_page ? sc_event(page, e) : b_event(page, e);
-}
-
-static int x_refresh(void *page) {
-    return x_page ? sc_refresh(page) : b_refresh(page);
-}
-
-static void x_tick(int ms) {
-    b_tick(ms);
-    sc_tick(ms);
-}
+PLUGIN(sc_init, sc_open, sc_event, sc_refresh, sc_tick);

@@ -1,0 +1,196 @@
+/* 404Next: the host: loads the plugins from the card, keeps track of whose page is on, and gives them what they
+   share (../plugin.h). Included by browser.c: the browser is page 0, always there.
+
+   The plugins load when the extension opens for the first time after power-on, and stay. From then on the host's
+   entry stands in front of the fork's 100 ms tick, so a plugin gets its tick with its page off too: the sidechain and
+   the drums work, and save, while 1.07's own pages are on. A file that is missing, for another version or damaged is
+   left out, and its page can't be chosen.
+
+   Pages. FUNC + SUB PAD opens the page used last, step entry excepted. SUB PAD goes from the browser's folders to the
+   sidechain and back; FUNC + SUB PAD goes from either to the drums, and from there to the browser; PATTERN SELECT goes
+   from the browser to step entry. */
+#include "mixchain.h"
+
+static const char p_sidechain[] = "/404NEXT/SIDECHN.PLG";
+static const char p_steps[] = "/404NEXT/STEPS.PLG";
+static const char p_drums[] = "/404NEXT/DRUMS.PLG";
+
+/* The slots, by page: PLUGINS in src/tools/build.py. */
+static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
+    { 0, 0, 0 },
+    { p_sidechain, 0x0CE38C54u, 0x2000 },
+    { p_steps,     0x0CE3AC54u, 0x3000 },
+    { p_drums,     0x0CE3DC54u, 0x17000 },
+};
+#define PLG(p) ((struct plg_hdr *)slots[p].base)
+
+/* 1.07's timer task keeps the tick's address (the fork's tick_stub, ../stubs.S) in a register from power-on, but the
+   stub loads the C function it calls each time, from the fourth of the words after its code. The third is 1.07's own
+   tick: that is how the place is recognized. */
+#define TICK_PTR  ((const unsigned *)0x0C0EF4E8)
+#define TICK_LITS ((volatile unsigned *)((*TICK_PTR + 0x22 + 3) & ~3u))
+#define ROM_TICK  0x0C08A700u
+typedef int (*tickfn)(int ret, int ms);
+
+static struct {
+    int up;                      /* the plugins were loaded */
+    unsigned has;                /* a bit for each page there */
+    int page, last, asked;       /* the page on; the one to open again; the one asked for (0 none) */
+    tickfn tick;
+} hs = { 0, 1u << PG_BROWSER, 0, 0, 0, 0 };
+
+/* ------------------------------------------------------------------ 1.07's import job */
+
+/* The jobs, WAV (34) and AIFF (35): the source folder prefix each puts before the name in parameter 46, and the
+   literal word holding the delete call each uses (for its temporary file and, last, the source). The job builds the
+   source path in a 128-byte buffer. While it runs, the prefix is blanked, so the name we give it is the whole path,
+   and the delete call is ours, which can leave the source alone. Its reply comes to the Play page's message slot. */
+#define CMD_WAV   34
+#define CMD_AIFF  35
+#define PREFIX_WAV  ((char *)0x0C0F5780)
+#define PREFIX_AIFF ((char *)0x0C0F5794)
+#define DEL_WAV   ((void * volatile *)0x0C088424)
+#define DEL_AIFF  ((void * volatile *)0x0C0886B8)
+#define SRC_MAX   128
+#define T_FILE    6              /* the file task, in a message */
+#define T_AUDIO   1              /* told first, as the import does */
+#define P_NAME    46
+#define P_PAD     61
+#define R_INPUTS_OFF ((void (*)(void))0x0C0EF4AC)                      /* the import's calls around a load */
+#define R_INPUTS_ON  ((void (*)(void))0x0C0EF4BC)
+
+typedef void (*msgfn)(void *page, unsigned char *m);
+#define MSG_SLOT  ((msgfn volatile *)0x0C12E068)       /* the Play page's vtable word */
+
+static struct {
+    volatile int busy;
+    int result, keep;
+    msgfn msg;                   /* the Play page's message handler */
+    char *prefix; void * volatile *del; char saved; void *del0;
+    char src[SRC_MAX];
+} im;
+
+static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+/* A WAV (1) or AIFF (2) file by its extension, as the stock import takes them; 0 neither. */
+static int audio(const char *s) {
+    const char *dot = 0;
+    for (; *s; s++) if (*s == '.') dot = s;
+    if (!dot) return 0;
+    if (lower(dot[1]) == 'w' && lower(dot[2]) == 'a' && lower(dot[3]) == 'v' && !dot[4]) return 1;
+    return lower(dot[1]) == 'a' && lower(dot[2]) == 'i' && lower(dot[3]) == 'f' &&
+           (!dot[4] || (lower(dot[4]) == 'f' && !dot[5])) ? 2 : 0;
+}
+
+/* The job's delete call: everything but the source, unless that goes too. Runs in the file task. */
+static int im_delete(const char *path) {
+    const char *a = path, *c = im.src;
+    while (*a && *a == *c) a++, c++;
+    if (*a == *c && im.keep) return 0;
+    return R_DELETE(path);
+}
+
+/* The job's reply: byte 2 is 1 when it worked, 2 or 4 when not, with the reason in byte 4. UI task. */
+static void im_msg(void *page, unsigned char *m) {
+    if (m[0] != 0xA4 || (m[3] != CMD_WAV && m[3] != CMD_AIFF) || (m[2] != 1 && m[2] != 2 && m[2] != 4)) {
+        im.msg(page, m);
+        return;
+    }
+    *im.prefix = im.saved;
+    *im.del = im.del0;
+    *MSG_SLOT = im.msg;
+    R_DOTS_OFF();
+    R_INPUTS_ON();
+    im.result = m[2] == 1 ? 0 : m[4] ? m[4] : 1;
+    im.busy = 0;
+}
+
+/* Queues the job, as the import page does. */
+static int h_import(const char *path, int pad, int keep) {
+    int i, kind = audio(path);
+    if (im.busy || !kind) return -1;
+    for (i = 0; path[i]; i++) { if (i == SRC_MAX - 1) return -1; im.src[i] = path[i]; }
+    im.src[i] = 0;
+    im.keep = keep;
+    im.prefix = kind == 1 ? PREFIX_WAV : PREFIX_AIFF;
+    im.del = kind == 1 ? DEL_WAV : DEL_AIFF;
+    im.saved = *im.prefix; im.del0 = *im.del;
+    *im.prefix = 0;
+    *im.del = (void *)im_delete;
+    im.msg = *MSG_SLOT;
+    *MSG_SLOT = im_msg;
+    im.busy = 1;
+    R_INPUTS_OFF();
+    R_DOTS_ON();
+    R_POSTING(1);
+    R_POST(0, T_AUDIO, 0, 0, 0);
+    R_PSET(P_NAME, (int)im.src, -1);
+    R_PSET(P_PAD, pad, -1);
+    R_POST(kind == 1 ? CMD_WAV : CMD_AIFF, T_FILE, 0, 0, 0);
+    R_POSTING(0);
+    return 0;
+}
+static int h_importing(void) { return im.busy ? 1 : im.result ? im.result : 0; }
+
+/* ------------------------------------------------------------------ pages */
+
+static void b_open(void);
+
+static int h_has(int p) { return hs.has >> p & 1; }
+static void h_ask(int p) { hs.asked = p; }
+static void h_go(int p) {
+    if (!h_has(p)) p = PG_BROWSER;
+    hs.page = p;
+    if (p != PG_STEPS) hs.last = p;
+    if (p) PLG(p)->open(); else b_open();
+}
+
+static const struct host host = { h_has, h_go, h_ask, mix_link, mix_unlink, h_import, h_importing };
+
+/* The fork's tick, then the plugins'. */
+static int h_tick(int ret, int ms) {
+    int r = hs.tick(ret, ms), p;
+    for (p = 1; p < PG_N; p++) if (h_has(p)) PLG(p)->tick(ms);
+    return r;
+}
+
+static void h_load(int p) {
+    struct plg_hdr *h = PLG(p);
+    unsigned *w = (unsigned *)h, sum = 0;
+    int fd, n = 0, i;
+    R_LOCK(14);
+    fd = R_OPEN(slots[p].path, 1);
+    if (fd >= 0) { n = R_READ(fd, h, (int)slots[p].len); R_CLOSE(fd); }
+    R_UNLOCK(14);
+    if (n < (int)sizeof *h || h->magic != PLG_MAGIC || h->base != slots[p].base || h->size != (unsigned)n ||
+        h->end < h->base + h->size || h->end > h->base + slots[p].len) return;
+    for (i = 0; i < n >> 2; i++) sum += w[i];
+    if (sum - h->sum != h->sum) return;                     /* the sum counted its own word as 0 */
+    for (i = n >> 2; &w[i] < (unsigned *)h->end; i++) w[i] = 0;
+    R_OPURGE(h->base, h->end - h->base);                    /* the code out to where the instruction cache reads */
+    if (!h->init(&host)) hs.has |= 1u << p;
+}
+
+/* ------------------------------------------------------------------ the extension's entry points (../ext.h) */
+
+static void x_open(void) {
+    int p;
+    if (!hs.up) {
+        hs.up = 1;
+        if (TICK_LITS[2] == ROM_TICK) {
+            for (p = 1; p < PG_N; p++) h_load(p);
+            hs.tick = (tickfn)TICK_LITS[3];
+            TICK_LITS[3] = (unsigned)h_tick;
+        }
+    }
+    p = hs.asked ? hs.asked : hs.last;
+    hs.asked = 0;
+    h_go(p);
+}
+static int x_event(void *page, struct event *e) { return hs.page ? PLG(hs.page)->event(page, e) : b_event(page, e); }
+static int x_refresh(void *page) { return hs.page ? PLG(hs.page)->refresh(page) : b_refresh(page); }
+static void x_tick(int ms) { if (!hs.page) b_tick(ms); }
+
+/* size and sum are filled in by src/tools/build.py */
+__attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
+    EXT_MAGIC, 0, 0, x_open, x_event, x_refresh, x_tick,
+};

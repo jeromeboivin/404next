@@ -1,10 +1,10 @@
-/* Host test: the sidechain's detector and gain (firmware/browser/duck.h), against floating point: the logarithm and
+/* Host test: the sidechain's detector and gain (firmware/sidechain/duck.h), against floating point: the logarithm and
    its inverse, the threshold, the ratio, the release's time constant, the makeup gain, and unity exactly (so that a
    target comes back bit for bit once the key has faded). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include "browser/duck.h"
+#include "sidechain/duck.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

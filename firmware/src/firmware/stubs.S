@@ -139,7 +139,8 @@ tick_stub:
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
 #if CHOP_FULL
-.Lc_tick:       .long ext_tick       /* chop_tick (around mute_tick, chr_tick, vari_tick), then the loader */
+.Lc_tick:       .long ext_tick       /* chop_tick (around mute_tick, chr_tick, vari_tick), then the loader; once the
+                                        extension is loaded, its host in front of it (browser/host.c) */
 #else
 .Lc_tick:       .long ext_tick       /* mute_tick (then chr_tick, vari_tick), then the loader */
 #endif

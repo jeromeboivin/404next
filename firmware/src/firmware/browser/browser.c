@@ -1,5 +1,6 @@
 /* 404Next: the sample browser, loaded from the card by the loader (../ext.c) the first time FUNC + SUB PAD
-   is pressed on the Play page. See docs/plans/sample-browser-milestone.md and CONTEXT.md.
+   is pressed on the Play page. See docs/plans/sample-browser-milestone.md and CONTEXT.md. Its file also holds the
+   host of the plugins (host.c), which has the extension's entry points.
 
    B2, read-only: the library's folders, then a folder's WAV and AIFF files, 12 to a page on the pads, in the
    stock import's order. The bank buttons choose one of ten pages (a lit bank pressed again: its second page, the
@@ -12,11 +13,8 @@
    bank and pad (the display shows it, A-- .. J12; as when sampling, the free pads blink, then the chosen one is
    lit and REC blinks); REC loads it. A pad that has a
    sample asks once more (rEP, REC blinking) before it is replaced. CANCEL steps back. A protected bank shows Prt.
-   The load is Roland's own import job, queued to Roland's file task as the import page queues it: it converts
+   The load is Roland's own import job (host.c), queued to Roland's file task as the import page queues it: it converts
    the file, writes the pad and its settings (EXTRAfirmware resets its own settings as after any import).
-   Two things in it are aimed at the library for the length of the load: its source folder prefix (blanked, so
-   the name we give it is the whole path) and its delete call, which skips the source file. The job's reply comes
-   to the Play page's message slot, which the browser takes while open.
 
    B5, preview: a file's pad also plays the file once, dry, as a pad at level 127 would (any WAV or AIFF the browser
    lists: 8, 16, 24 or 32-bit, mono or stereo, any rate, brought to 44.1 kHz by linear interpolation). The same pad
@@ -29,77 +27,17 @@
    Listing happens in the tick, with `busy` set so the UI task leaves the list alone meanwhile; LEDs are set from
    the refresh only. Names live in one block from Roland's malloc, taken on open and given back on close. */
 #include "../ext.h"
+#include "../plugin.h"
 
-typedef signed char s8;
-struct event { int type; unsigned char id; s8 val; };
+static int b_event(void *page, struct event *e);
+static int b_refresh(void *page);
+static void b_tick(int ms);
+#include "host.c"
 
-#define R_SHOWS   ((void (*)(const char *s, int f))0x0C0CFF84)        /* display text                     */
-#define R_SETPAGE ((void (*)(void *mgr, int slot))0x0C0BE884)          /* show page `slot` (1 = play page) */
-#define R_LED     ((void (*)(int led, int v))0x0C0AD8F4)               /* LED: 0 off, 1 on, 2 blink        */
-#define R_LOCK    ((void (*)(int n))0x0C0EE838)                        /* card lock 14                     */
-#define R_UNLOCK  ((void (*)(int n))0x0C0EE844)
-#define R_OPEN    ((int (*)(const char *path, int mode))0x0C0D2940)    /* files and folders; 1 = read      */
-#define R_READ    ((int (*)(int fd, void *buf, int n))0x0C0D2A80)      /* a folder: one entry per call     */
-#define R_CLOSE   ((void (*)(int fd))0x0C0D2B8C)
-#define R_MKDIR   ((int (*)(const char *path))0x0C0D28A8)
-#define R_MALLOC  ((void *(*)(unsigned n))0x0C0EFF70)
-#define R_FREE    ((void (*)(void *p))0x0C0F0010)
-#define R_DELETE  ((int (*)(const char *path))0x0C0D2C50)
-#define R_PGET    ((int (*)(int id, int i))0x0C082B34)                /* parameters                       */
-#define R_PSET    ((void (*)(int id, int v, int i))0x0C08F274)
-#define R_POST    ((void (*)(int cmd, int to, int b2, int w6, int w8))0x0C08F244)  /* a 0xA4 message to a task */
-#define R_POSTING ((void (*)(int on))0x0C08FCBC)                      /* set around posting, as the import does */
-#define R_HAS     ((int (*)(int pad))0x0C0903D4)                       /* the pad (0..119) has a sample    */
-#define R_INPUTS_OFF ((void (*)(void))0x0C0EF4AC)                      /* the import's calls around a load */
-#define R_INPUTS_ON  ((void (*)(void))0x0C0EF4BC)
-#define R_DOTS_ON    ((void (*)(void))0x0C0F15B4)                      /* the display's dots blink         */
-#define R_DOTS_OFF   ((void (*)(void))0x0C0F15E0)
-
-/* Preview. The audio interrupt calls the mixer through MIXP (with the voices' state and 32 frames); the mixer writes
-   the output block of the stream object OUT: its buffer at word 1, plus 1024 times its byte 0; 8 channels of 32
-   samples, one channel after another, the first stereo bus on channels 0 and 1. */
-#define MIXER     0x0C093000u
-#define MIXP      ((volatile unsigned *)0xFFF80F94)
-#define OUT       ((volatile unsigned char *)0x0C17931C)
+/* Preview: a ring the tick fills and the audio interrupt empties. */
 #define RATE      44100
 #define RING      16384          /* frames: 370 ms, more than a tick */
 #define RAW       8192           /* bytes read from the file at a time */
-#include "mixchain.h"
-
-/* The import jobs, WAV (34) and AIFF (35): the source folder prefix each puts before the name in parameter 46,
-   and the literal word holding the delete call each uses (for its temporary file and, last, the source). The job
-   builds the source path in a 128-byte buffer. */
-#define CMD_WAV   34
-#define CMD_AIFF  35
-#define PREFIX_WAV  ((char *)0x0C0F5780)
-#define PREFIX_AIFF ((char *)0x0C0F5794)
-#define DEL_WAV   ((void * volatile *)0x0C088424)
-#define DEL_AIFF  ((void * volatile *)0x0C0886B8)
-#define SRC_MAX   128
-#define T_FILE    6              /* the file task, in a message */
-#define T_AUDIO   1              /* told first, as the import does */
-#define P_PROTECT 5              /* parameters 5..14: bank A..J protected */
-#define P_NAME    46
-#define P_PAD     61
-#define P_BANK    53             /* the Play page's bank, 0..9 */
-
-/* The Play page's message slot (its vtable word), where the file task's reply arrives. */
-typedef void (*msgfn)(void *page, unsigned char *m);
-#define MSG_SLOT  ((msgfn volatile *)0x0C12E068)
-
-/* Roland's note handler calls the play request through this word (the fork points it at its req_stub). While
-   the browser is open it points at b_request, so the pads choose items instead of playing. */
-typedef int (*reqfn)(void *q, int kind, int pad, int vel);
-#define REQ_PTR   ((reqfn volatile *)0x0C08948C)
-#define K_PANEL    6             /* a play request from a pad on the panel */
-
-#define BTN_CANCEL 34
-#define BTN_REC    32
-#define LED_REC    64
-#define BTN_BANK   15            /* BANK A/F .. BANK E/J: 15..19, their LEDs 0..4 */
-#define LED_BANK   0
-#define LED_PAD    49            /* pads 1..12: LEDs 49..60 */
-#define KNOB_CTRL1 0
 #define GROUP      120           /* items in a page group: ten pages of 12 */
 #define MAXGROUPS  99            /* G99: the display's limit */
 #define POOL_MAX   0x40000u      /* the name block asked of malloc, halved until it is given */
@@ -129,10 +67,8 @@ static struct {
     int leds;                    /* the LEDs need setting */
     int step;                    /* 0 browsing, 1 choosing the destination, 2 confirming a replacement, 3 loading */
     int dbank, dpad;             /* the destination: bank 0..9, pad 0..11 or -1 */
-    msgfn msg;                   /* the Play page's message handler */
     const char *note; int nticks;   /* a message shown for a while (Prt, UnS..) */
-    char *prefix; void * volatile *del; char saved; void *del0;   /* the job's changed prefix and delete */
-    char src[SRC_MAX];           /* the file being loaded */
+    char src[SRC_MAX];           /* the file to load */
     const char *name; int nlen, npos, ntick;   /* the name scrolling, 0 none */
     char txt[4];
     char pvpath[SRC_MAX];        /* the file to preview */
@@ -159,12 +95,12 @@ static struct {
 /* The audio interrupt's mixer while a preview plays: Roland's mixer, then the ring's next frames added to the first
    bus. pv_stub saves MACH and MACL around it, as Roland's code expects of a call. */
 static void say(const char *t);
-static int audio(const char *s);
+static struct mixhook pv_link;
 __attribute__((used, noinline)) static void pv_mix(void *voices, int n) {
     short *out;
     unsigned r = pv.rd, f;
     int i, v;
-    PV_HOOK->next(voices, n);
+    pv_link.next(voices, n);
     if (!pv.on) return;
     out = (short *)(*(volatile unsigned *)(OUT + 4) + ((unsigned)OUT[0] << 10));
     for (i = 0; i < n && r != pv.wr; i++, r = (r + 1) & (RING - 1)) {
@@ -176,23 +112,8 @@ __attribute__((used, noinline)) static void pv_mix(void *voices, int n) {
     }
     pv.rd = r;
 }
-void pv_stub(void *voices, int n);
-__asm__(
-    "    .text\n"
-    "    .align 2\n"
-    "pv_stub:\n"
-    "    sts.l   mach,@-r15\n"
-    "    sts.l   macl,@-r15\n"
-    "    sts.l   pr,@-r15\n"
-    "    mov.l   1f,r0\n"
-    "    jsr     @r0\n"
-    "    nop\n"
-    "    lds.l   @r15+,pr\n"
-    "    lds.l   @r15+,macl\n"
-    "    rts\n"
-    "    lds.l   @r15+,mach\n"
-    "    .align 2\n"
-    "1:  .long   pv_mix\n");
+ROM_STUB(pv_stub, pv_mix);
+static struct mixhook pv_link = { (mixfn)pv_stub, (mixfn)MIXER };
 
 /* The file, read RAW bytes at a time. Card access: the tick only, under lock 14. -1 at its end. */
 static int pv_byte(void) {
@@ -296,8 +217,8 @@ static inline __attribute__((always_inline)) int pv_frame(int *l, int *r) {
 }
 
 static void pv_hook(int on) {
-    if (on) mix_link(PV_HOOK);
-    else mix_unlink(PV_HOOK);
+    if (on) mix_link(&pv_link);
+    else mix_unlink(&pv_link);
 }
 
 /* Stops the preview and closes its file. The tick, under lock 14. */
@@ -373,18 +294,12 @@ static void pv_tick(void) {
     R_UNLOCK(14);
 }
 
+static int join(char *d, const char *dir, const char *name);
 /* Asks for a preview of item idx, or (idx < 0) for silence. UI task. */
 static void preview(int idx) {
-    const char *s;
-    char *d = b.pvpath;
-    int i = 0;
     pv.on = 0;
     if (idx < 0) { pv.cmd = -1; return; }
-    for (s = b.path; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
-    if (i < SRC_MAX - 1) { *d++ = '/'; i++; }
-    for (s = b.item[idx]; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
-    *d = 0;
-    pv.cmd = *s ? -1 : idx + 1;
+    pv.cmd = join(b.pvpath, b.path, b.item[idx]) ? idx + 1 : -1;
 }
 
 /* The stock import's order (1.07's table): space, digits, letters with each capital just before its lowercase, then
@@ -414,17 +329,6 @@ static void sort(char **v, int n) {          /* Shell sort: small code, fast eno
             for (j = i - gap; j >= 0 && cmp(v[j], v[j + gap]) > 0; j -= gap) {
                 t = v[j]; v[j] = v[j + gap]; v[j + gap] = t;
             }
-}
-
-static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
-/* A WAV (1) or AIFF (2) file by its extension, as the stock import takes them; 0 neither. */
-static int audio(const char *s) {
-    const char *dot = 0;
-    for (; *s; s++) if (*s == '.') dot = s;
-    if (!dot) return 0;
-    if (lower(dot[1]) == 'w' && lower(dot[2]) == 'a' && lower(dot[3]) == 'v' && !dot[4]) return 1;
-    return lower(dot[1]) == 'a' && lower(dot[2]) == 'i' && lower(dot[3]) == 'f' &&
-           (!dot[4] || (lower(dot[4]) == 'f' && !dot[5])) ? 2 : 0;
 }
 
 /* Lists folder `dir`: its folders, or its WAV and AIFF files, without hidden names (".", "..", "._x"). Up to
@@ -502,66 +406,27 @@ static void set_leds(void) {
 
 static void say(const char *t) { b.note = t; b.nticks = 12; b.name = 0; }
 
-/* The job's delete call while the browser loads: everything but the source. Runs in the file task. */
-static int b_delete(const char *path) {
-    const char *a = path, *c = b.src;
-    while (*a && *a == *c) a++, c++;
-    if (*a == *c) return 0;
-    return R_DELETE(path);
+/* Dir + '/' + name into d (SRC_MAX); 0 if it is longer than that. */
+static int join(char *d, const char *dir, const char *name) {
+    int i = 0;
+    while (*dir && i < SRC_MAX - 2) d[i++] = *dir++;
+    d[i++] = '/';
+    while (*name && i < SRC_MAX - 1) d[i++] = *name++;
+    d[i] = 0;
+    return !*name && !*dir;
 }
 
-/* Puts the import job back as it was. */
-static void restore(void) {
-    if (!b.prefix) return;
-    *b.prefix = b.saved;
-    *b.del = b.del0;
-    b.prefix = 0;
-}
-
-/* Queues Roland's import job for the selected file onto the destination, as the import page does. UI task. */
+/* 1.07's import job for the selected file onto the destination (host.c); loaded() takes its result. UI task. */
 static void load(void) {
-    const char *s = b.item[b.sel];
-    char *d = b.src;
-    int i = 0, kind = audio(s);
-    for (s = b.path; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
-    if (i < SRC_MAX - 1) { *d++ = '/'; i++; }
-    for (s = b.item[b.sel]; *s && i < SRC_MAX - 1; i++) *d++ = *s++;
-    *d = 0;
-    if (*s) { say(t_uns); return; }                      /* longer than the job's path */
-    b.prefix = kind == 1 ? PREFIX_WAV : PREFIX_AIFF;
-    b.del = kind == 1 ? DEL_WAV : DEL_AIFF;
-    b.saved = *b.prefix; b.del0 = *b.del;
-    *b.prefix = 0;
-    *b.del = (void *)b_delete;
-    b.step = 3; b.leds = 1; b.name = 0;
+    if (!join(b.src, b.path, b.item[b.sel])) { say(t_uns); return; }      /* longer than the job's path */
     preview(-1);
-    R_INPUTS_OFF();
-    R_DOTS_ON();
-    R_POSTING(1);
-    R_POST(0, T_AUDIO, 0, 0, 0);
-    R_PSET(P_NAME, (int)b.src, -1);
-    R_PSET(P_PAD, b.dbank * 12 + b.dpad, -1);
-    R_POST(kind == 1 ? CMD_WAV : CMD_AIFF, T_FILE, 0, 0, 0);
-    R_POSTING(0);
+    if (h_import(b.src, b.dbank * 12 + b.dpad, 1)) { say(t_uns); return; }
+    b.step = 3; b.leds = 1; b.name = 0;
 }
-
-/* Messages to the Play page while open. The job's reply: byte 2 is 1 when it worked, 2 or 4 when not, with the
-   reason in byte 4 (4 unsupported file, 19 no card, 20 protected, else card full), shown as the import shows it.
-   UI task. */
-static void b_msg(void *page, unsigned char *m) {
-    int r;
-    if (b.step != 3 || m[0] != 0xA4 || (m[3] != CMD_WAV && m[3] != CMD_AIFF) || (m[2] != 1 && m[2] != 2 && m[2] != 4)) {
-        b.msg(page, m);
-        return;
-    }
-    restore();
-    R_DOTS_OFF();
-    R_INPUTS_ON();
+static void loaded(int r) {
     b.step = 0; b.leds = 1;
     unselect();
-    if (m[2] == 1) return;
-    r = m[4];
-    say(r == 4 ? t_uns : r == 19 ? t_ejc : r == 20 ? t_prt : t_ful);
+    if (r) say(r == IMP_UNSUPPORTED ? t_uns : r == IMP_NOCARD ? t_ejc : r == IMP_PROTECTED ? t_prt : t_ful);
 }
 
 /* Play requests while open: panel pads only choose items; MIDI notes still play. Called by Roland's note handler,
@@ -571,15 +436,10 @@ static int b_request(void *q, int kind, int pad, int vel) {
     return b.req(q, kind, pad, vel);
 }
 
-#include "step.c"
-
 static void b_open(void) {
     unsigned size = POOL_MAX;
-    if (st_open()) return;                              /* step entry asked for from pattern mode */
     b.req = *REQ_PTR;
     *REQ_PTR = b_request;
-    b.msg = *MSG_SLOT;
-    *MSG_SLOT = b_msg;
     b.step = 0; b.note = 0; b.nticks = 0;
     b.busy = 1;
     b.n = 0; b.level = 0; b.group = 0; b.page = 0; b.back = -1; b.show = 0; b.want = 0;
@@ -590,13 +450,12 @@ static void b_open(void) {
     b.busy = 0;
 }
 
-/* Leaves the browser for the sidechain page (sidechain.c), or before the Play page comes back (b_close). */
+/* Leaves the browser for a plugin's page, or before the Play page comes back (b_close). */
 static void b_leave(void) {
     int i;
     for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
     R_LED(LED_REC, 0);
     *REQ_PTR = b.req;
-    *MSG_SLOT = b.msg;
     if (b.pool) R_FREE(b.pool);
     b.pool = 0; b.n = 0;
     if (pv.ring) R_FREE(pv.ring);      /* the preview's file is closed: it plays only from a folder's files */
@@ -633,7 +492,7 @@ static int destination(int id) {
 
 static int b_event(void *page, struct event *e) {
     int id = e->id, idx, g;
-    if (st.on) return st_event(page, e);
+    (void)page;
     if (b.busy || b.want || b.step == 3) return 0;      /* listing or loading: everything waits */
     if (e->type == 1) {
         if (b.step) return 0;
@@ -647,7 +506,15 @@ static int b_event(void *page, struct event *e) {
     if (!e->val) return 0;
     b.nticks = 0;
     if (b.step) return destination(id);
-    if (id == BTN_PTN) { b_close(); st_begin(); return 0; }   /* on to step entry */
+    if (id == BTN_PTN) {
+        if (h_has(PG_STEPS)) { b_close(); h_go(PG_STEPS); }
+        return 0;
+    }
+    if (id == BTN_SUBPAD) {
+        idx = R_HELD(BTN_FUNC) ? PG_DRUMS : PG_SIDECHAIN;
+        if (!b.level && h_has(idx)) { b_leave(); h_go(idx); }
+        return 0;
+    }
     if (id == BTN_REC) {
         if (b.level && b.sel >= 0) {
             b.step = 1; b.dpad = -1; b.name = 0; b.leds = 1;
@@ -681,8 +548,9 @@ static int b_event(void *page, struct event *e) {
 static int b_refresh(void *page) {
     char w[4];
     int i;
-    if (st.on) return st_refresh(page);
+    (void)page;
     if (b.busy || b.want) return 0;
+    if (b.step == 3 && !im.busy) loaded(im.result);
     if (b.leds) set_leds();
     if (b.nticks) {
         b.nticks--;
@@ -712,7 +580,7 @@ static int b_refresh(void *page) {
 static void b_tick(int ms) {
     int w = b.want, back = b.back, i;
     char *d, *s;
-    if (st.on) { st_tick(ms); return; }
+    (void)ms;
     if (w) preview(-1);
     pv_tick();
     if (!w) return;
@@ -744,10 +612,3 @@ static void b_tick(int ms) {
     b.leds = 1;
     b.busy = 0;
 }
-
-#include "sidechain.c"
-
-/* size and sum are filled in by src/tools/build.py */
-__attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
-    EXT_MAGIC, 0, 0, x_open, x_event, x_refresh, x_tick,
-};

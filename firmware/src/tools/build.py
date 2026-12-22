@@ -44,7 +44,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
        CHOP_STAGE=A python3 src/tools/build.py ...   (chop mode test build A: its menu only)
 """
-import argparse, hashlib, os, struct, subprocess, sys
+import argparse, hashlib, os, re, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sp404fw
@@ -280,7 +280,12 @@ HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, lite
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # 404Next: the extension loaded from the card (ext.c, ext.h, browser/) runs in EXTRAM_LEN more bytes taken
 # from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
-EXTRAM, EXTRAM_LEN = CHOPRAM + CHOPRAM_LEN, 0x4000
+# Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
+# (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x20000, 0x4000
+PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
+           ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
+           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17000))
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 
@@ -292,6 +297,12 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
          'shll', 'shlr', 'shll2', 'shlr2', 'shll8', 'shlr8', 'shll16', 'shlr16', 'shar', 'shal', 'and', 'or', 'xor',
          'neg', 'not', 'dt', 'movt', 'mova', 'addc', 'subc', 'negc', 'swap.w', 'swap.b', 'rotl', 'rotr', 'sett', 'clrt',
          'rotcl', 'rotcr', 'dmulu.l', 'dmuls.l'}   # SH-2 base instructions, part of the SH-2A's set
+
+# The drums (drums/) play in floating point, on the SH-2A's own FPU (single precision only): compiled for the SH-4 and
+# held to the instructions the two share. Their hook saves and sets the FPU's state (drums/drums.c).
+CF_FPU = [*(f for f in CF if f not in ('-m4-nofpu', '-Os')), '-m4', '-O2', '-ffast-math', '-fno-tree-loop-distribute-patterns']
+ALLOW_FPU = ALLOW | {'fmov', 'fmov.s', 'fadd', 'fsub', 'fmul', 'fdiv', 'fmac', 'fcmp/gt', 'fcmp/eq', 'float', 'ftrc', 'fneg',
+                     'fabs', 'fsqrt', 'fldi0', 'fldi1', 'flds', 'fsts', 'ldc', 'stc', 'div0s', 'div0u', 'div1', 'dmulu.l', 'xtrct'}
 
 def run(cmd, **kw):
     return subprocess.run(cmd, cwd=SRC, check=True, capture_output=True, text=True, **kw).stdout
@@ -337,31 +348,57 @@ def build_probe():
 def build_ext(name, out):
     """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
     in, written to <name>/<out>. Returns the file."""
+    f, _ = link_card_file(name, out, CF, ['-T', name + '.ld'], EXTRAM, 28, ALLOW)
+    assert len(f) <= EXT_MAX, f'{name}: {len(f)} B, more than {EXT_MAX}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, f'{name}: magic'
+    return fill_header(f, 4, 8)
+
+def build_plugin(name, out, base, room):
+    """A plugin (plugin.h), from <name>/<name>.c and plugin.ld: linked for base. Returns the file, and the memory it
+    takes in all."""
+    fpu = name == 'drums'
+    f, syms = link_card_file(name, out, CF_FPU if fpu else CF, ['-T', '../plugin.ld', f'--defsym=PLG_BASE={base:#x}'], base, 40,
+                             ALLOW_FPU if fpu else ALLOW)
+    end = syms['plg_end']
+    assert len(f) <= end - base <= room, f'{name}: {end - base} B of memory, more than {room}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x34504C, f'{name}: magic'
+    f[4:8], f[16:20] = struct.pack('>I', base), struct.pack('>I', end)
+    return fill_header(f, 8, 12), end - base
+
+def build_plugins():
+    """Every plugin: {file name: (file, memory, room)}."""
+    return {out: (*build_plugin(name, out, base, room), room) for name, out, base, room in PLUGINS}
+
+def fill_header(f, size, total):
+    """The file with its length and the sum of its words (that word as 0) at these offsets."""
+    f[size:size + 4] = struct.pack('>I', len(f))
+    f[total:total + 4] = bytes(4)
+    f[total:total + 4] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
+    return bytes(f)
+
+def link_card_file(name, out, cf, ld, base, hdr_len, allow):
+    """Compiles and links <name>/<name>.c; every instruction on the allow-list. Returns the bytes and the symbols."""
     d = os.path.join(SRC, name)
     r = lambda cmd: subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True).stdout
-    r(['sh4-linux-gnu-gcc', *CF, '-c', name + '.c', '-o', name + '.o'])
-    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', name + '.ld',
+    r(['sh4-linux-gnu-gcc', *cf, '-c', name + '.c', '-o', name + '.o'])
+    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', *ld,
        '-Map', name + '.map', '-o', name + '.elf', name + '.o'])
-    assert not r(['sh4-linux-gnu-nm', '-u', name + '.elf']).strip(), f'{name}: undefined symbols'
+    undefined = r(['sh4-linux-gnu-nm', '-u', name + '.elf']).strip()
+    assert not undefined, f'{name}: undefined symbols: {undefined}'
     syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', name + '.elf']).splitlines()}
-    assert syms['ext_header'] == EXTRAM, f'{name}: the header must come first'
+    assert syms['ext_header'] == base, f'{name}: the header must come first'
     r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', name + '.elf', out])
     f = bytearray(open(os.path.join(d, out), 'rb').read())
     f += bytes(-len(f) % 4)
-    assert len(f) <= EXTRAM_LEN, f'{name}: {len(f)} B, more than {EXTRAM_LEN}'
-    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, f'{name}: magic'
-    f[4:8] = struct.pack('>I', len(f))
-    f[8:12] = bytes(4)
-    f[8:12] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
     # every instruction on the SH-2A allow-list (literal pools and the header skipped)
     dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', name + '.elf'])
-    pools = set(range(EXTRAM, EXTRAM + 28))
+    pools = set(range(base, base + hdr_len))
     for line in dis.splitlines():
         p = line.split('\t')
-        if len(p) >= 4 and p[2].split() and p[2].split()[0] in ('mov.l', 'mov.w'):
+        if len(p) >= 4 and p[2].split() and p[2].split()[0] in ('mov.l', 'mov.w', 'mova'):
             try: t = int(p[3].split(',')[0].split()[0], 16)
             except ValueError: continue
-            pools.update(range(t, t + (4 if p[2].split()[0] == 'mov.l' else 2), 2))
+            pools.update(range(t, t + (2 if p[2].split()[0] == 'mov.w' else 4), 2))
     data_lo = syms['ext_text_end']
     bad = []
     for line in dis.splitlines():
@@ -370,9 +407,9 @@ def build_ext(name, out):
         a = int(p[0].strip()[:-1], 16)
         m = p[2].split()[0]
         if a in pools or a >= data_lo or m.startswith('.'): continue
-        if m in DENY or m not in ALLOW: bad.append((hex(a), m))
+        if m in DENY or m not in allow: bad.append((hex(a), m))
     assert not bad, f'{name}: instructions not on the SH-2A list: {bad}'
-    return bytes(f)
+    return f, syms
 
 def check_instructions(dis, syms, cave_len):
     """Decoded instructions in code ranges must be on the SH-2A allow-list.
@@ -686,7 +723,11 @@ def build(official):
         syms['pan_gl'] + syms['size']['pan_gl'] <= syms['vbss_start'] <= syms['vari_vs'] and \
         syms['vari_tab'] + 244 <= syms['vbss_end'] <= CHOPRAM + CHOPRAM_LEN, 'chop slots, pan glide state, then the fork RAM, in CHOPRAM'
     hdr = open(os.path.join(SRC, 'ext.h')).read()
-    assert f'#define EXT_BASE    {EXTRAM:#010X}u'.replace('0X', '0x') in hdr and f'#define EXT_MAX     {EXTRAM_LEN:#x}u' in hdr, 'ext.h'
+    assert f'#define EXT_BASE    {EXTRAM:#010X}u'.replace('0X', '0x') in hdr and f'#define EXT_MAX     {EXT_MAX:#x}u' in hdr, 'ext.h'
+    ends = [EXTRAM + EXT_MAX, *(b + n for _, _, b, n in PLUGINS)]
+    assert [b for _, _, b, _ in PLUGINS] == ends[:-1] and ends[-1] == EXTRAM + EXTRAM_LEN, 'the plugins fill the extension RAM'
+    hsrc = open(os.path.join(SRC, 'browser', 'host.c')).read()
+    assert all(f'"/404NEXT/{f}"' in hsrc and re.search(rf'{b:#010X}u, +{n:#x} '.replace('0X', '0x'), hsrc) for _, f, b, n in PLUGINS), 'host.c slots'
     put32(new, HEAP_LO, CHOPRAM, EXTRAM + EXTRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     old = b''.join(img[a - BASE:a - BASE + 2] for a, _ in LIVE_RESAMPLE)
@@ -817,13 +858,17 @@ if __name__ == '__main__':
     browser = build_browser()
     bp = os.path.join(os.path.dirname(a.o), 'BROWSER.BIN')
     open(bp, 'wb').write(browser)
-    print(f'wrote {bp} ({len(browser)} of {EXTRAM_LEN} B); copy it to the card as /404NEXT/BROWSER.BIN')
+    print(f'wrote {bp} ({len(browser)} of {EXT_MAX} B); copy it to the card as /404NEXT/BROWSER.BIN')
+    for name, (f, mem, room) in build_plugins().items():
+        pp = os.path.join(os.path.dirname(a.o), name)
+        open(pp, 'wb').write(f)
+        print(f'wrote {pp} ({len(f)} B, {mem} of {room} B in memory); copy it to the card as /404NEXT/{name}')
     if a.probe:
         probe = build_probe()
         pp = os.path.join(os.path.dirname(a.o), 'probe', 'BROWSER.BIN')
         os.makedirs(os.path.dirname(pp), exist_ok=True)
         open(pp, 'wb').write(probe)
-        print(f'wrote {pp} ({len(probe)} of {EXTRAM_LEN} B), the WSP probe: a debug build, never released. For a test '
+        print(f'wrote {pp} ({len(probe)} of {EXT_MAX} B), the WSP probe: a debug build, never released. For a test '
               'session only, copy it to the card as /404NEXT/BROWSER.BIN in place of the browser\'s')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; fork RAM {info['ram'][0]:#x}..{info['ram'][1]:#x}; "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")

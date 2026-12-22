@@ -14,6 +14,7 @@ A2 = "high"
 
 [build_files]
 "/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/STEPS.PLG" = "STEPS.PLG"
 
 [[step]]
 until_display = "---"

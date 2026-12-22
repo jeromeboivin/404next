@@ -21,3 +21,14 @@ __pycache__/
 *.pyc
 .DS_Store
 .idea/
+# the plugins' build products (src/firmware/plugin.ld)
+src/firmware/sidechain/*.o
+src/firmware/sidechain/*.elf
+src/firmware/sidechain/*.map
+src/firmware/steps/*.o
+src/firmware/steps/*.elf
+src/firmware/steps/*.map
+src/firmware/drums/*.o
+src/firmware/drums/*.elf
+src/firmware/drums/*.map
+*.PLG

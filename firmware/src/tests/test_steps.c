@@ -1,9 +1,9 @@
-/* Host test: step entry's pattern (browser/steps.h): the hit list, the step gestures, swing, and the pattern file
+/* Host test: step entry's pattern (steps/steps.h): the hit list, the step gestures, swing, and the pattern file
    written and read back, checked against the format as the pads crate's codec writes it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "browser/steps.h"
+#include "steps/steps.h"
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)

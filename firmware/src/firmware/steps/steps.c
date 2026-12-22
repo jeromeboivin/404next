@@ -1,11 +1,10 @@
-/* 404Next: step entry, after the SP-404MKII's step recording. Included by browser.c: it shares the extension file,
-   its 16 KB and its entry points, which hand over to the st_* functions here while step entry is open. See
+/* 404Next: step entry, after the SP-404MKII's step recording. A plugin (../plugin.h). See
    docs/plans/step-entry-milestone.md for the gestures and why.
 
-   Opening. FUNC + SUB PAD in pattern mode, once the extension has been opened since power-on (its first open puts
-   st_ptnev in the pattern page's event slot; the update file has no room to do it earlier), or PATTERN SELECT in the
-   browser. The first goes to the Play page and hands the press to the loader there, which opens the extension: its
-   open sees `pend` and starts step entry instead of the browser.
+   Opening. FUNC + SUB PAD in pattern mode, once the extension has been opened since power-on (st_init puts st_ptnev
+   in the pattern page's event slot; the update file has no room to do it earlier), or PATTERN SELECT in the browser.
+   The first asks the host for this page, goes to the Play page and hands the press to the loader there, which opens
+   the extension.
 
    The page. First the pattern pads of a pattern bank (recorded ones lit, empty ones blinking); a pad opens its
    pattern, which the tick reads from the card into a list of hits (steps.h) in a block from Roland's malloc. Then
@@ -18,56 +17,36 @@
 
    Tasks: event and refresh in the UI task, open and tick in the background task that may use the card. While the
    tick reads or writes (`busy`), the UI task leaves the list alone. LEDs are set from the refresh only. */
+#include "../plugin.h"
 #include "steps.h"
 
-typedef int (*evfn)(void *page, struct event *e);
-#define R_CREATE  ((int (*)(const char *path))0x0C0D2A04)
-#define R_WRITE   ((int (*)(int fd, const void *buf, int n))0x0C0D2B30)
-#define R_HELD    ((int (*)(int id))0x0C0BEA7C)                       /* 1 while a panel button is held   */
 #define R_LOADPTN ((void (*)(int n))0x0C0BB6CC)                       /* reads pattern n's file into RAM  */
 #define R_DELPTN  ((void (*)(int n))0x0C0BBCE0)                       /* deletes pattern n, file and RAM  */
 #define R_PTNNEW  ((void (*)(void))0x0C0B5484)                        /* after the current one is reloaded */
-#define R_SEQGET  ((int (*)(int what, int i))0x0C0B9A8C)              /* 0: playing; 2: the pattern       */
 #define R_SEQSET  ((void (*)(int what, int v, int next))0x0C0B9BD4)   /* 2: choose the pattern            */
 #define R_SEQGO   ((void (*)(void))0x0C0B9AC0)
 #define R_SEQSTOP ((void (*)(void))0x0C0B9AA4)
-#define SEQ_TICK  (*(volatile unsigned *)0x0C13B234)                  /* ticks played                     */
-#define SEQ_BLOCK (*(unsigned char * volatile *)0x0C13B230)           /* +2 the current pattern, +4 next  */
 #define PTN_BARS  ((volatile unsigned short *)0x0CDAE36C)             /* pattern n's bars at [4n]; 0 none */
 #define PAGES     ((void * volatile *)0x0CDAF84C)                     /* the page registry                */
 #define PTN_EVENT ((evfn volatile *)0x0C12EFFC)                       /* the pattern page's event slot    */
-#define PLAY_EVENT ((evfn volatile *)0x0C12E060)                      /* the Play page's (the loader's)   */
 #define SLOT_PTN  18
 
-#define BTN_SUBPAD 0
-#define BTN_HOLD   14
-#define BTN_FUNC   20
-#define BTN_PTN    22
-#define BTN_LENGTH 23
-#define BTN_QTZ    24
-#define BTN_DEL    31
-#define LED_HOLD   48
-#define LED_LENGTH 14
-#define LED_QTZ    15
-#define KNOB_CTRL2 1
-#define KNOB_CTRL3 2
 #define ST_MAX     4096          /* hits: 32 KB */
 #define ST_IO      512           /* bytes read or written at a time */
-/* The browser is closed while step entry is open: its folder entry and path buffers serve as step entry's. */
-#define ST_BUF     b.entry
-#define ST_PATH    b.path
-
 /* The grids: a step's ticks and the steps on a page (16, 32, 8.3, 16.3). */
 static const unsigned char g_tick[4] = { 24, 12, 32, 16 };
 static const unsigned char g_steps[4] = { 8, 8, 12, 12 };
 static const char * const g_name[4] = { " 16", " 32", " 8.3", "16.3" };
 
 static const char t_stp[] = "STP";
+static const char t_uns[] = "UNS";
+static const char t_ful[] = "FUL";
+
+static const struct host *H;
 
 static struct {
-    int on, stage;               /* stage: 0 the pattern pads, 1 reading, 2 editing, 3 writing */
+    int stage;                   /*  0 the pattern pads, 1 reading, 2 editing, 3 writing */
     volatile int busy, want;     /* want: 1 read, 2 write, 3 write then play */
-    int pend;                    /* FUNC + SUB PAD in pattern mode asked for step entry */
     evfn ptnev;                  /* the pattern page's own event */
     reqfn req;                   /* the play request before opening */
     struct se s;
@@ -82,12 +61,22 @@ static struct {
     int fd, iol;
     char txt[6];
     unsigned char led[65];       /* each LED's state + 1 as last set, 0 unknown: a blink set again restarts */
-} st = { 0, 0, 0, 0, 0, 0, 0 };
+    char num[4];
+    char path[32];               /* a pattern's file: se_path */
+    unsigned char buf[ST_IO] __attribute__((aligned(4)));
+} st;
 
 static unsigned st_pticks(void) { return (unsigned)g_tick[st.grid] * g_steps[st.grid]; }
 static int st_npages(void) { return (int)se_div(se_ticks(&st.s), st_pticks()); }
 static unsigned st_t0(void) { return (unsigned)st.page * st_pticks(); }
 static int st_has(int n) { return PTN_BARS[4 * n] != 0; }
+/* Display text: letter c, then n (1..99) in two places ("S50", "A12"). */
+static const char *num(int c, int n) {
+    int d = 0;
+    while (n >= 10) { n -= 10; d++; }
+    st.num[0] = (char)c; st.num[1] = d ? (char)('0' + d) : ' '; st.num[2] = (char)('0' + n); st.num[3] = 0;
+    return st.num;
+}
 static void st_say(const char *t) { st.note = t; st.nticks = 10; }
 static void st_led(int id, int v) { if (st.led[id] != v + 1) { st.led[id] = (unsigned char)(v + 1); R_LED(id, v); } }
 
@@ -99,8 +88,8 @@ static unsigned st_off(int k) { return st.grid == 0 && (k & 1) ? se_offset(st.sw
 static void st_put(const unsigned char *r, void *c) {
     int i;
     (void)c;
-    for (i = 0; i < 8; i++) ST_BUF[st.iol++] = r[i];
-    if (st.iol == ST_IO) { R_WRITE(st.fd, ST_BUF, ST_IO); st.iol = 0; }
+    for (i = 0; i < 8; i++) st.buf[st.iol++] = r[i];
+    if (st.iol == ST_IO) { R_WRITE(st.fd, st.buf, ST_IO); st.iol = 0; }
 }
 
 /* Reads pattern st.ptn, or starts a new one of a bar. */
@@ -109,12 +98,12 @@ static void st_read(void) {
     int n = 0, i, r = 0;
     st.s.n = 0; st.s.bars = 1;
     if (!st_has(st.ptn)) return;
-    se_path(ST_PATH, st.ptn);
+    se_path(st.path, st.ptn);
     R_LOCK(14);
-    st.fd = R_OPEN(ST_PATH, 1);
+    st.fd = R_OPEN(st.path, 1);
     if (st.fd >= 0) {
-        while (!r && (n = R_READ(st.fd, ST_BUF, ST_IO)) >= 8)
-            for (i = 0; i + 8 <= n && !r; i += 8) r = se_read(&st.s, &d, ST_BUF + i);
+        while (!r && (n = R_READ(st.fd, st.buf, ST_IO)) >= 8)
+            for (i = 0; i + 8 <= n && !r; i += 8) r = se_read(&st.s, &d, st.buf + i);
         R_CLOSE(st.fd);
     }
     R_UNLOCK(14);
@@ -130,15 +119,15 @@ static void st_write(void) {
         st.dirty = 0;
         return;
     }
-    se_path(ST_PATH, st.ptn);
+    se_path(st.path, st.ptn);
     R_LOCK(14);
     R_MKDIR(se_dir);
-    R_DELETE(ST_PATH);
-    st.fd = R_CREATE(ST_PATH);
+    R_DELETE(st.path);
+    st.fd = R_CREATE(st.path);
     if (st.fd >= 0) {
         st.iol = 0;
         se_write(&st.s, st_put, 0);
-        if (st.iol) R_WRITE(st.fd, ST_BUF, st.iol);
+        if (st.iol) R_WRITE(st.fd, st.buf, st.iol);
         R_CLOSE(st.fd);
     }
     R_UNLOCK(14);
@@ -168,7 +157,7 @@ static void st_leds_off(void) {
 static void st_begin(void) {
     int p = R_SEQGET(2, 0);
     st_leds_off();
-    st.on = 1; st.stage = 0; st.busy = 0; st.want = 0; st.err = 0; st.nticks = 0;
+    st.stage = 0; st.busy = 0; st.want = 0; st.err = 0; st.nticks = 0;
     st.pbank = p >= 0 && p < 120 ? (int)se_div((unsigned)p, 12) : 0;
     st.req = *REQ_PTR;
     *REQ_PTR = st_request;
@@ -188,7 +177,6 @@ static int st_close(void) {
     *REQ_PTR = st.req;
     if (st.s.h) R_FREE(st.s.h);
     st.s.h = 0; st.s.n = 0;
-    st.on = 0;
     R_SETPAGE(0, SLOT_PTN);
     return -1;
 }
@@ -196,20 +184,18 @@ static int st_close(void) {
 /* FUNC + SUB PAD in pattern mode: on to the Play page, where the loader takes the same press and opens us. */
 static int st_ptnev(void *page, struct event *e) {
     if (e->type == 0 && e->id == BTN_SUBPAD && e->val && R_HELD(BTN_FUNC)) {
-        st.pend = 1;
+        H->ask(PG_STEPS);
         R_SETPAGE(0, 1);
         return (*PLAY_EVENT)(PAGES[1], e);
     }
     return st.ptnev(page, e);
 }
 
-/* From the extension's open: puts the pattern-mode hook in, and starts step entry if it was asked for. */
-static int st_open(void) {
-    if (*PTN_EVENT != st_ptnev) { st.ptnev = *PTN_EVENT; *PTN_EVENT = st_ptnev; }
-    if (!st.pend) return 0;
-    st.pend = 0;
-    st_begin();
-    return 1;
+static int st_init(const struct host *h) {
+    H = h;
+    st.ptnev = *PTN_EVENT;
+    *PTN_EVENT = st_ptnev;
+    return 0;
 }
 
 /* ---- editing ---- */
@@ -408,3 +394,5 @@ static void st_tick(int ms) {
     st.want = 0;
     st.busy = 0;
 }
+
+PLUGIN(st_init, st_begin, st_event, st_refresh, st_tick);

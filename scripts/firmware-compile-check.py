@@ -17,5 +17,6 @@ bad, _ = build.check_instructions(dis, syms, len(cave))
 if bad:
     sys.exit(f'non-SH-2A or unexpected instructions: {bad}')
 browser = build.build_browser()   # the sample browser's file: header, size and SH-2A check
-print(f'compiled: cave {len(cave)} B, text {len(dump)} B, {len(extra)} extra areas, browser file {len(browser)} B; '
+plugins = ', '.join(f'{n} {len(f)} B' for n, (f, *_) in build.build_plugins().items())
+print(f'compiled: cave {len(cave)} B, text {len(dump)} B, {len(extra)} extra areas, browser file {len(browser)} B, {plugins}; '
       'all instructions on the SH-2A allow-list')

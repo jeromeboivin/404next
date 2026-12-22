@@ -17,7 +17,7 @@
 #define EXT_VERSION 1u               /* bumped whenever this interface changes: a mismatched file is refused */
 #define EXT_MAGIC   (0x53505800u | EXT_VERSION)   /* "SPX" and the version: one word for the loader to check */
 #define EXT_BASE    0x0CE34C54u      /* = CHOPRAM + CHOPRAM_LEN in src/tools/build.py */
-#define EXT_MAX     0x4000u          /* EXTRAM_LEN in src/tools/build.py */
+#define EXT_MAX     0x4000u          /* EXT_MAX in src/tools/build.py: the plugins' slots come after it */
 
 struct event;
 struct ext_hdr {

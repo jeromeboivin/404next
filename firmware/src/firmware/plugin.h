@@ -1,0 +1,143 @@
+/* 404Next: what the host (browser/host.c) and the plugins it loads from the card share: 1.07's routines and words,
+   the panel, and the interface between them. See docs/adr/0009-plugins-on-the-card.md.
+
+   A plugin is a file in /404NEXT, linked for its own slot of the extension RAM (the PG_ list below; the slots are in
+   src/tools/build.py and host.c). It starts with struct plg_hdr. The host loads the ones that are there the first
+   time the extension opens, and calls:
+   - init(host): once, from the tick, before anything else (card access allowed, lock 14 not held); not 0: the plugin
+     stays out.
+   - open(): its page comes on. From the tick or the UI task.
+   - event(page, e): every Play page event while its page is on; < 0 = closed, with 1.07's page put back.
+   - refresh(page): every 100 ms while its page is on, in the UI task: the display and the LEDs are its own.
+   - tick(ms): every 100 ms from init on, its page on or not (card access allowed, lock 14 not held).
+   A page puts away what it changed before it closes or calls go(). */
+#ifndef PLUGIN_H
+#define PLUGIN_H
+
+#define PLG_VERSION 1u               /* bumped whenever this interface changes: a mismatched file is left out */
+#define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
+
+enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_N };
+
+typedef signed char s8;
+struct event { int type; unsigned char id; s8 val; };      /* type 0: a button, val 1 pressed; 1: a knob, 0..127 */
+
+typedef void (*mixfn)(void *voices, int n);
+struct mixhook { mixfn stub; mixfn volatile next; };       /* the audio interrupt's mixer chain: mixchain.h */
+
+struct host {
+    int  (*has)(int page);                       /* is the page's plugin there? */
+    void (*go)(int page);                        /* to another page, once this one has put its things away */
+    void (*ask)(int page);                       /* the next opening shows this page */
+    void (*mix_link)(struct mixhook *h);         /* in and out of the mixer chain */
+    void (*mix_unlink)(struct mixhook *h);
+    int  (*import)(const char *path, int pad, int keep);   /* 1.07's import of a WAV or AIFF file onto a pad (0..119),
+                                                    keep: 0 deletes the file after. UI task. 0, or -1 not started */
+    int  (*importing)(void);                     /* 1 while it runs; then 0, or what 1.07 said went wrong (IMP_) */
+};
+#define IMP_UNSUPPORTED 4
+#define IMP_NOCARD      19
+#define IMP_PROTECTED   20                       /* any other: the card is full */
+
+struct plg_hdr {
+    unsigned magic, base, size, sum, end;        /* size: the file's; sum: 32-bit sum of its words with this field as
+                                                    0; end: of its memory, which the host clears after the file */
+    int  (*init)(const struct host *h);
+    void (*open)(void);
+    int  (*event)(void *page, struct event *e);
+    int  (*refresh)(void *page);
+    void (*tick)(int ms);
+};
+/* base, size, sum and end are filled in by src/tools/build.py */
+#define PLUGIN(init, open, event, refresh, tick) \
+    __attribute__((section(".ext.header"), used)) const struct plg_hdr ext_header = { \
+        PLG_MAGIC, 0, 0, 0, 0, init, open, event, refresh, tick }
+
+/* An entry for 1.07 to call, `name`, around the C function `fn` (up to four arguments, an int back): 1.07's calls
+   expect MACH and MACL kept, C's don't. */
+#define ROM_STUB(name, fn) \
+    extern void name(void); \
+    __asm__("    .text\n    .align 2\n" #name ":\n" \
+            "    sts.l   mach,@-r15\n    sts.l   macl,@-r15\n    sts.l   pr,@-r15\n" \
+            "    mov.l   1f,r0\n    jsr     @r0\n    nop\n" \
+            "    lds.l   @r15+,pr\n    lds.l   @r15+,macl\n    rts\n    lds.l   @r15+,mach\n" \
+            "    .align 2\n1:  .long   " #fn "\n")
+
+/* ------------------------------------------------------------------ 1.07's routines */
+
+#define R_SHOWS   ((void (*)(const char *s, int f))0x0C0CFF84)        /* display text                     */
+#define R_SETPAGE ((void (*)(void *mgr, int slot))0x0C0BE884)          /* show page `slot` (1 = play page) */
+#define R_LED     ((void (*)(int led, int v))0x0C0AD8F4)               /* LED: 0 off, 1 on, 2 blink        */
+#define R_HELD    ((int (*)(int id))0x0C0BEA7C)                       /* 1 while a panel button is held   */
+#define R_LOCK    ((void (*)(int n))0x0C0EE838)                        /* card lock 14                     */
+#define R_UNLOCK  ((void (*)(int n))0x0C0EE844)
+#define R_CARDOK  ((int (*)(void))0x0C0EF484)                         /* a card is in and ready           */
+#define R_OPEN    ((int (*)(const char *path, int mode))0x0C0D2940)    /* files and folders; 1 = read      */
+#define R_CREATE  ((int (*)(const char *path))0x0C0D2A04)
+#define R_READ    ((int (*)(int fd, void *buf, int n))0x0C0D2A80)      /* a folder: one entry per call     */
+#define R_WRITE   ((int (*)(int fd, const void *buf, int n))0x0C0D2B30)
+#define R_CLOSE   ((void (*)(int fd))0x0C0D2B8C)
+#define R_MKDIR   ((int (*)(const char *path))0x0C0D28A8)
+#define R_DELETE  ((int (*)(const char *path))0x0C0D2C50)
+#define R_MALLOC  ((void *(*)(unsigned n))0x0C0EFF70)
+#define R_FREE    ((void (*)(void *p))0x0C0F0010)
+#define R_OPURGE  ((void (*)(unsigned a, unsigned n))0x0C080828)       /* operand cache purge over a range */
+#define R_PGET    ((int (*)(int id, int i))0x0C082B34)                /* parameters                       */
+#define R_PSET    ((void (*)(int id, int v, int i))0x0C08F274)
+#define R_POST    ((void (*)(int cmd, int to, int b2, int w6, int w8))0x0C08F244)  /* a 0xA4 message to a task */
+#define R_POSTING ((void (*)(int on))0x0C08FCBC)                      /* set around posting, as the import does */
+#define R_HAS     ((int (*)(int pad))0x0C0903D4)                       /* the pad (0..119) has a sample    */
+#define R_DOTS_ON    ((void (*)(void))0x0C0F15B4)                      /* the display's dots blink         */
+#define R_DOTS_OFF   ((void (*)(void))0x0C0F15E0)
+#define R_SEQGET  ((int (*)(int what, int i))0x0C0B9A8C)              /* 0: playing; 2: the pattern       */
+#define SEQ_TICK  (*(volatile unsigned *)0x0C13B234)                  /* ticks played, 96 a quarter       */
+#define SEQ_BLOCK (*(unsigned char * volatile *)0x0C13B230)           /* +2 the current pattern, +4 next  */
+
+#define P_PROTECT 5              /* parameters 5..14: bank A..J protected */
+#define P_BANK    53             /* the Play page's bank, 0..9 */
+
+/* The audio interrupt calls the mixer through MIXP (with the voices' state and 32 frames); the mixer writes the
+   output block of the stream object OUT: its buffer at word 1, plus 1024 times its byte 0; 8 channels of 32 samples,
+   one channel after another, the first stereo bus on channels 0 and 1. */
+#define MIXER     0x0C093000u
+#define MIXP      ((volatile unsigned *)0xFFF80F94)
+#define OUT       ((volatile unsigned char *)0x0C17931C)
+
+/* Roland's note handler calls the play request through this word (the fork points it at its req_stub). A page points
+   it at its own while it is on, so the pads choose things instead of playing. */
+typedef int (*reqfn)(void *q, int kind, int pad, int vel);
+#define REQ_PTR   ((reqfn volatile *)0x0C08948C)
+#define K_PANEL    6             /* a play request from a pad on the panel */
+
+/* The Play page's event slot: the loader's hook. */
+typedef int (*evfn)(void *page, struct event *e);
+#define PLAY_EVENT ((evfn volatile *)0x0C12E060)
+
+/* ------------------------------------------------------------------ the panel */
+
+#define BTN_SUBPAD 0
+#define BTN_EXT    13            /* pads 1..12 are buttons 1..12 */
+#define BTN_HOLD   14
+#define BTN_BANK   15            /* BANK A/F .. BANK E/J: 15..19, their LEDs 0..4 */
+#define BTN_FUNC   20            /* SHIFT on the SP-404SX */
+#define BTN_PTN    22
+#define BTN_LENGTH 23
+#define BTN_QTZ    24
+#define BTN_DEL    31
+#define BTN_REC    32
+#define BTN_CANCEL 34
+#define KNOB_CTRL1 0
+#define KNOB_CTRL2 1
+#define KNOB_CTRL3 2
+
+#define LED_BANK   0
+#define LED_LENGTH 14
+#define LED_QTZ    15
+#define LED_PTN    16
+#define LED_HOLD   48
+#define LED_PAD    49            /* pads 1..12: LEDs 49..60 */
+#define LED_SUBPAD 62
+#define LED_DEL    63
+#define LED_REC    64
+
+#endif

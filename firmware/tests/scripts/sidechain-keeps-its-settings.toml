@@ -13,6 +13,7 @@ amplitude = 16000
 
 [build_files]
 "/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"
 
 [pads]
 A1 = "target"
