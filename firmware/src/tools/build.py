@@ -302,7 +302,7 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
 # held to the instructions the two share. Their hook saves and sets the FPU's state (drums/drums.c).
 CF_FPU = [*(f for f in CF if f not in ('-m4-nofpu', '-Os')), '-m4', '-O2', '-ffast-math', '-fno-tree-loop-distribute-patterns']
 ALLOW_FPU = ALLOW | {'fmov', 'fmov.s', 'fadd', 'fsub', 'fmul', 'fdiv', 'fmac', 'fcmp/gt', 'fcmp/eq', 'float', 'ftrc', 'fneg',
-                     'fabs', 'fsqrt', 'fldi0', 'fldi1', 'flds', 'fsts', 'ldc', 'stc', 'div0s', 'div0u', 'div1', 'dmulu.l', 'xtrct'}
+                     'fabs', 'fsqrt', 'fldi0', 'fldi1', 'flds', 'fsts', 'ldc', 'stc', 'div0s', 'div0u', 'div1', 'xtrct', 'braf', 'bsrf'}
 
 def run(cmd, **kw):
     return subprocess.run(cmd, cwd=SRC, check=True, capture_output=True, text=True, **kw).stdout
@@ -348,7 +348,7 @@ def build_probe():
 def build_ext(name, out):
     """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
     in, written to <name>/<out>. Returns the file."""
-    f, _ = link_card_file(name, out, CF, ['-T', name + '.ld'], EXTRAM, 28, ALLOW)
+    f, _ = link_card_file(name, out, CF, ['-T', name + '.ld'], EXTRAM, ALLOW)
     assert len(f) <= EXT_MAX, f'{name}: {len(f)} B, more than {EXT_MAX}'
     assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, f'{name}: magic'
     return fill_header(f, 4, 8)
@@ -357,7 +357,7 @@ def build_plugin(name, out, base, room):
     """A plugin (plugin.h), from <name>/<name>.c and plugin.ld: linked for base. Returns the file, and the memory it
     takes in all."""
     fpu = name == 'drums'
-    f, syms = link_card_file(name, out, CF_FPU if fpu else CF, ['-T', '../plugin.ld', f'--defsym=PLG_BASE={base:#x}'], base, 40,
+    f, syms = link_card_file(name, out, CF_FPU if fpu else CF, ['-T', '../plugin.ld', f'--defsym=PLG_BASE={base:#x}'], base,
                              ALLOW_FPU if fpu else ALLOW)
     end = syms['plg_end']
     assert len(f) <= end - base <= room, f'{name}: {end - base} B of memory, more than {room}'
@@ -376,7 +376,7 @@ def fill_header(f, size, total):
     f[total:total + 4] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
     return bytes(f)
 
-def link_card_file(name, out, cf, ld, base, hdr_len, allow):
+def link_card_file(name, out, cf, ld, base, allow):
     """Compiles and links <name>/<name>.c; every instruction on the allow-list. Returns the bytes and the symbols."""
     d = os.path.join(SRC, name)
     r = lambda cmd: subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True).stdout
@@ -390,24 +390,13 @@ def link_card_file(name, out, cf, ld, base, hdr_len, allow):
     r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', name + '.elf', out])
     f = bytearray(open(os.path.join(d, out), 'rb').read())
     f += bytes(-len(f) % 4)
-    # every instruction on the SH-2A allow-list (literal pools and the header skipped)
-    dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', name + '.elf'])
-    pools = set(range(base, base + hdr_len))
-    for line in dis.splitlines():
-        p = line.split('\t')
-        if len(p) >= 4 and p[2].split() and p[2].split()[0] in ('mov.l', 'mov.w', 'mova'):
-            try: t = int(p[3].split(',')[0].split()[0], 16)
-            except ValueError: continue
-            pools.update(range(t, t + (2 if p[2].split()[0] == 'mov.w' else 4), 2))
-    data_lo = syms['ext_text_end']
+    # every instruction on the SH-2A allow-list, as the compiler wrote them: floating-point constants are read through a
+    # moving pointer, so a disassembly can't tell them from code
     bad = []
-    for line in dis.splitlines():
-        p = line.split('\t')
-        if len(p) < 3 or not p[0].strip().endswith(':') or not p[2].strip(): continue
-        a = int(p[0].strip()[:-1], 16)
-        m = p[2].split()[0]
-        if a in pools or a >= data_lo or m.startswith('.'): continue
-        if m in DENY or m not in allow: bad.append((hex(a), m))
+    for n, line in enumerate(r(['sh4-linux-gnu-gcc', *cf, '-S', name + '.c', '-o', '-']).splitlines(), 1):
+        for part in line.split('!')[0].split(';'):
+            m = re.sub(r'^\s*[\w.$]+:', '', part).split()
+            if m and not m[0].startswith(('.', '#')) and (m[0] in DENY or m[0] not in allow): bad.append((n, m[0]))
     assert not bad, f'{name}: instructions not on the SH-2A list: {bad}'
     return f, syms
 

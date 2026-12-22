@@ -4,8 +4,6 @@
 //! `/404NEXT/SIDECHN.BIN`, read the first time the extension opens. Skipped when `official/` does not hold
 //! the stock file, or when python3 or the SH cross compiler (`sh4-linux-gnu-gcc`, on PATH) is missing.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 
 use four0four_next_machine::Machine;
@@ -16,53 +14,8 @@ use four0four_next_machine::panel::{Button, button};
 use four0four_next_machine::wav;
 use four0four_next_pads::{Audio, PadId, Pads};
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// The fork's update file and the extension, built once for all the tests.
-fn build() -> Option<&'static (Vec<u8>, Vec<u8>)> {
-    static BUILD: OnceLock<Option<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
-    BUILD
-        .get_or_init(|| {
-            let stock = root().join("official/sp404sx_sys_v107/sp404sx_up.bin");
-            if !stock.exists() {
-                eprintln!("skipped: {} not found (see README)", stock.display());
-                return None;
-            }
-            let dir = std::env::temp_dir().join(format!("sp404-sidechain-test-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            let out = dir.join("sp404sx_up.bin");
-            let run = Command::new("python3")
-                .arg("-I")
-                .arg("src/tools/build.py")
-                .arg(&stock)
-                .arg("-o")
-                .arg(&out)
-                .current_dir(root().join("firmware"))
-                .output();
-            let files = match run {
-                Ok(o) if o.status.success() && dir.join("BROWSER.BIN").exists() => (
-                    std::fs::read(&out).unwrap(),
-                    std::fs::read(dir.join("BROWSER.BIN")).unwrap(),
-                ),
-                Ok(o) => {
-                    eprintln!(
-                        "skipped: build.py failed or made no extension (is sh4-linux-gnu-gcc on PATH?): {}",
-                        String::from_utf8_lossy(&o.stderr)
-                    );
-                    return None;
-                }
-                Err(e) => {
-                    eprintln!("skipped: python3 not available ({e})");
-                    return None;
-                }
-            };
-            std::fs::remove_dir_all(&dir).ok();
-            Some(files)
-        })
-        .as_ref()
-}
+mod common;
+use common::build;
 
 fn b(name: &str) -> &'static Button {
     button(name).unwrap()
@@ -111,7 +64,8 @@ fn settings(on: bool, keep: &[usize]) -> Vec<u8> {
 /// The SP-404 running the build on the Play page, the target on A1 and the key on A2, the extension and
 /// `settings` (if any) on the card. With `effects`, the emulated WSP runs the effects.
 fn machine(settings: Option<&[u8]>, effects: bool) -> Option<Machine> {
-    let (update, ext) = build()?;
+    let build = build()?;
+    let update = &build.update;
     static CARD: OnceLock<Card> = OnceLock::new();
     let mut card = CARD
         .get_or_init(|| {
@@ -123,8 +77,7 @@ fn machine(settings: Option<&[u8]>, effects: bool) -> Option<Machine> {
             card
         })
         .clone();
-    card.create_dir("/404NEXT").unwrap();
-    card.write_file("/404NEXT/BROWSER.BIN", ext).unwrap();
+    build.install(&mut card);
     if let Some(s) = settings {
         card.write_file("/404NEXT/SIDECHN.BIN", s).unwrap();
     }

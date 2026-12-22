@@ -300,8 +300,10 @@ static void md_unlock(struct dr_bank *b) {
             for (s = 0; s < DR_STEPS; s++)
                 for (j = 0; j < 2; j++) {
                     t = p->lane[i].trig[s];
-                    if ((t & DR_TIMES) && p->lane[i].pm[s][j] == b->knob[i + 4 * DR_GROUP(t)][j])
+                    if ((t & DR_TIMES) && p->lane[i].pm[s][j] == b->knob[i + 4 * DR_GROUP(t)][j]) {
                         p->lock[j][i] &= (u16)~(1u << s);
+                        p->lane[i].pm[s][j] = (u8)(j ? 0x01 : 0x80);
+                    }
                 }
 }
 

@@ -81,6 +81,7 @@ struct de {
     u8 mute;                                     /* a bit for each lane */
     u8 bar;                                      /* counts pattern starts */
     u8 last;                                     /* the last step that played something */
+    u8 skip[DR_LANES];                           /* a step (1..16) that lane leaves out once: it was just played by hand */
 };
 
 static void de_init(struct de *e, const struct dr_bank *b) {
@@ -203,6 +204,9 @@ DM_INLINE int de_any(const struct dr_pattern *p, int s) {
     return ((p->lane[0].trig[s] | p->lane[1].trig[s] | p->lane[2].trig[s] | p->lane[3].trig[s]) & DR_TIMES) != 0;
 }
 
+/* Ticks between a multiple's hits, over two steps. */
+static const u8 de_every[9] = { 0, 96, 48, 32, 24, 19, 16, 13, 12 };
+
 /* Every hit of step s. slow: 1, or 2 at half rate; lev, atk: the effect's; soft: 0..32 thirty-seconds off. */
 static void de_step(struct de *e, int s, int slow, float lev, float atk, int soft) {
     const struct dr_pattern *p = &e->b->pat[e->pat];
@@ -212,6 +216,7 @@ static void de_step(struct de *e, int s, int slow, float lev, float atk, int sof
     for (i = 0; i < DR_LANES; i++) {
         t = p->lane[i].trig[s];
         m = t & DR_TIMES;
+        if (e->skip[i] == s + 1) { e->skip[i] = 0; continue; }
         if (!m || e->mute >> i & 1) continue;
         vel = t & DR_ACCENT ? 127 : 64;
         vel -= (vel * soft) >> 5;
@@ -220,7 +225,7 @@ static void de_step(struct de *e, int s, int slow, float lev, float atk, int sof
         l = &e->lane[i];
         l->lev = lev;
         l->atk = atk;
-        if (m > 1 && m <= 8) { l->left = (u8)(m - 1); l->every = l->wait = (u16)(DR_TICKS * slow / m); }
+        if (m > 1 && m <= 8) { l->left = (u8)(m - 1); l->every = l->wait = (u16)(de_every[m] >> (2 - slow)); }
         de_hit(e, l);
     }
 }
@@ -336,11 +341,14 @@ static int de_voices(struct de *e, float *out, int from, int to, float gain) {
     return to;
 }
 
+/* Ticks a block, 2^20 = 1: bpm x 48 x 4 / 60 x 4 / 44100. */
+#define DE_INC(bpm) ((u32)(bpm) * 304u + ((u32)(bpm) * 90u >> 8))
+
 /* Adds nb blocks to out. ticks < 0: at the bank's tempo; else this many ticks, all at the first block (following
    another clock). */
 static void de_render(struct de *e, float *out, int nb, float gain, int ticks) {
     int b, i, from = 0, hit;
-    u32 inc = (u32)e->b->bpm * 304u + ((u32)e->b->bpm * 90u >> 8);       /* bpm x 48 x 4 / 60 x 4 / 44100, 2^20 */
+    u32 inc = DE_INC(e->b->bpm);
     struct de_lane *l;
     for (b = 0; b < nb; b++) {
         hit = 0;

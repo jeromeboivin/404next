@@ -191,7 +191,7 @@ static void test_modem(void) {
             for (k = 0; k < 2; k++) {
                 u8 own = bank.knob[j + 4 * DR_GROUP(p->lane[j].trig[s])][k];
                 if (r8() & 1) { p->lane[j].pm[s][k] = (u8)(own ^ 0x55); p->lock[k][j] |= (u16)(1u << s); }
-                else p->lane[j].pm[s][k] = own;
+                else p->lane[j].pm[s][k] = (u8)(k ? 0x01 : 0x80);          /* the knob's own */
             }
         }
         for (s = 0; s < 16; s++) bank.pat[i].fx[s] = (u8)r8();
