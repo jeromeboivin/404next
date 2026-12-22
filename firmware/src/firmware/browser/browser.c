@@ -64,6 +64,7 @@ struct event { int type; unsigned char id; s8 val; };
 #define RATE      44100
 #define RING      16384          /* frames: 370 ms, more than a tick */
 #define RAW       8192           /* bytes read from the file at a time */
+#include "mixchain.h"
 
 /* The import jobs, WAV (34) and AIFF (35): the source folder prefix each puts before the name in parameter 46,
    and the literal word holding the delete call each uses (for its temporary file and, last, the source). The job
@@ -163,7 +164,7 @@ __attribute__((used, noinline)) static void pv_mix(void *voices, int n) {
     short *out;
     unsigned r = pv.rd, f;
     int i, v;
-    ((void (*)(void *, int))MIXER)(voices, n);
+    PV_HOOK->next(voices, n);
     if (!pv.on) return;
     out = (short *)(*(volatile unsigned *)(OUT + 4) + ((unsigned)OUT[0] << 10));
     for (i = 0; i < n && r != pv.wr; i++, r = (r + 1) & (RING - 1)) {
@@ -295,8 +296,8 @@ static inline __attribute__((always_inline)) int pv_frame(int *l, int *r) {
 }
 
 static void pv_hook(int on) {
-    if (on) { if (*MIXP == MIXER) *MIXP = (unsigned)pv_stub; }
-    else if (*MIXP == (unsigned)pv_stub) *MIXP = MIXER;
+    if (on) mix_link(PV_HOOK);
+    else mix_unlink(PV_HOOK);
 }
 
 /* Stops the preview and closes its file. The tick, under lock 14. */
@@ -586,7 +587,8 @@ static void b_open(void) {
     b.busy = 0;
 }
 
-static void b_close(void) {
+/* Leaves the browser for the sidechain page (sidechain.c), or before the Play page comes back (b_close). */
+static void b_leave(void) {
     int i;
     for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
     R_LED(LED_REC, 0);
@@ -596,6 +598,10 @@ static void b_close(void) {
     b.pool = 0; b.n = 0;
     if (pv.ring) R_FREE(pv.ring);      /* the preview's file is closed: it plays only from a folder's files */
     pv.ring = 0;
+}
+
+static void b_close(void) {
+    b_leave();
     R_SETPAGE(0, 1);
 }
 
@@ -735,7 +741,9 @@ static void b_tick(int ms) {
     b.busy = 0;
 }
 
+#include "sidechain.c"
+
 /* size and sum are filled in by src/tools/build.py */
 __attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
-    EXT_MAGIC, 0, 0, b_open, b_event, b_refresh, b_tick,
+    EXT_MAGIC, 0, 0, x_open, x_event, x_refresh, x_tick,
 };

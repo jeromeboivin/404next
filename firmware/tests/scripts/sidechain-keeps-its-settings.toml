@@ -1,0 +1,189 @@
+name = "the sidechain keeps its settings and the pads' roles across a power cycle, and works again from the first time the extension is opened"
+
+# The target: a tone 6 dB under full scale as a pad at level 127 plays it. The key: a short burst of noise.
+[sounds.target]
+tone = 330.0
+seconds = 4.0
+amplitude = 16000
+
+[sounds.key]
+noise = true
+seconds = 0.3
+amplitude = 16000
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[pads]
+A1 = "target"
+A2 = "key"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Pad 2 a key, the sidechain on, the settings of the other session.
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+expect_display = "S.oF"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+turn = "CTRL 1"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+turn = "CTRL 2"
+to = 260
+
+[[step]]
+until_display = " 62"
+within = "1s"
+
+[[step]]
+turn = "CTRL 3"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+# Written half a second after the last change.
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Until the extension is opened, nothing is turned down.
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "150ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "50ms"
+
+[[step]]
+expect_peak = ["-7 dB", "-5.5 dB"]
+
+[[step]]
+wait = "4s"
+
+# Opened after power-on, the extension shows the browser; SUB PAD shows the sidechain as it was left.
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+expect_lit = "REC"
+
+[[step]]
+expect_steady = "2"
+
+[[step]]
+expect_dark = "1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "500ms"
+
+# And the key turns the target down again, as deep as before the power cycle.
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "150ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "50ms"
+
+[[step]]
+expect_peak = ["-40 dB", "-14 dB"]
+
+[[step]]
+wait = "4s"
