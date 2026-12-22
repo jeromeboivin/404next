@@ -153,10 +153,14 @@ static int h_tick(int ret, int ms) {
     return r;
 }
 
+/* 1.07's heap starts here (build.py raises it over the extension RAM): a slot past it isn't ours. */
+#define HEAP_LO (*(const volatile unsigned *)0x0C138F50)
+
 static void h_load(int p) {
     struct plg_hdr *h = PLG(p);
     unsigned *w = (unsigned *)h, sum = 0;
     int fd, n = 0, i;
+    if (slots[p].base + slots[p].len > HEAP_LO) return;
     R_LOCK(14);
     fd = R_OPEN(slots[p].path, 1);
     if (fd >= 0) { n = R_READ(fd, h, (int)slots[p].len); R_CLOSE(fd); }

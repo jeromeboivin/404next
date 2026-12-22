@@ -545,13 +545,9 @@ fn the_drums_follow_1_07s_sequencer() {
         .iter()
         .map(|h| parse_hit(h).unwrap().0)
         .collect();
-    let file = Hits {
-        bars: 1,
-        hits,
-        ..Hits::new(1)
-    }
-    .encode()
-    .unwrap();
+    let mut pattern = Hits::new(1);
+    pattern.hits = hits;
+    let file = pattern.encode().unwrap();
     card.write_file(&format!("/{}", pattern_path(a1)), &file)
         .unwrap();
     let mut m = power_on(&build.update, Some(card), &[]).unwrap();
@@ -590,6 +586,35 @@ fn the_drums_follow_1_07s_sequencer() {
     wait(&mut m, ms(2500)).unwrap();
     let left = m.bus.wsp.take_output();
     assert!(left.iter().all(|f| *f == [0, 0]), "still playing");
+}
+
+#[test]
+fn an_effect_of_the_sp_404_takes_the_drums() {
+    let Some(mut m) = machine(None) else { return };
+    m.bus.wsp.set_effects(true);
+    open(&mut m);
+    tap(&mut m, b("SUB PAD")).unwrap();
+    // FX 1 works on the drums' page; its knobs are 1.07's again once the page is closed.
+    tap(&mut m, b("FX 1")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    tap(&mut m, b("CANCEL")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    // FILTER+DRIVE's cutoff all the way up, then down: less and less of the hats. The differences between frames.
+    let mut highs = |to: u16| {
+        turn(&mut m, 0, 1023 - to);
+        turn(&mut m, 0, to);
+        wait(&mut m, ms(500)).unwrap();
+        m.bus.wsp.take_output();
+        wait(&mut m, ms(2000)).unwrap();
+        let o = m.bus.wsp.take_output();
+        o.windows(2)
+            .map(|w| (f64::from(w[1][0]) - f64::from(w[0][0])).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let (bright, dull) = (highs(1023), highs(0));
+    println!("bright {bright:.0}, dull {dull:.0}");
+    assert!(bright > 5.0 * dull, "bright {bright}, dull {dull}");
 }
 
 /// A recording of a transfer (`TRANSFER_WAV`, 44.1 kHz) played into the line input is received. Run by hand: there is

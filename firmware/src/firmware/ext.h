@@ -14,7 +14,8 @@
 #ifndef EXT_H
 #define EXT_H
 
-#define EXT_VERSION 1u               /* bumped whenever this interface changes: a mismatched file is refused */
+#define EXT_VERSION 2u               /* bumped whenever this interface changes: a mismatched file is refused. 2: the update
+                                        file keeps 128 KB for the extension, not 16: the plugins (plugin.h) need it */
 #define EXT_MAGIC   (0x53505800u | EXT_VERSION)   /* "SPX" and the version: one word for the loader to check */
 #define EXT_BASE    0x0CE34C54u      /* = CHOPRAM + CHOPRAM_LEN in src/tools/build.py */
 #define EXT_MAX     0x4000u          /* EXT_MAX in src/tools/build.py: the plugins' slots come after it */
