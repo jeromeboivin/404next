@@ -33,7 +33,7 @@ use crate::operate::{display, format_card, lit, power_on, wait};
 use crate::panel::{Button, Display, KNOBS, button};
 use crate::wav;
 use crate::wsp::RATE_1_07;
-use four0four_next_pads::{PadId, Pads};
+use four0four_next_pads::{Hit, PadId, Pads, Pattern, parse_hit, pattern_path};
 
 /// How long `tap`, `hold`, `release` and `turn` take: long enough for the key scan, which
 /// debounces over two 1 ms passes, and the knob scan to see them.
@@ -69,6 +69,8 @@ pub struct Script {
     /// The build's own files put on the card before power-on: path, the file's name next to the
     /// update file, and its bytes once [`Script::load_build_files`] found them.
     build_files: Vec<(String, String, Option<Vec<u8>>)>,
+    /// Patterns put on the card before power-on: the pad in pattern mode, the pattern.
+    patterns: Vec<(PadId, Pattern)>,
     steps: Vec<Step>,
 }
 
@@ -105,27 +107,53 @@ enum Action {
     Tap(Vec<&'static Button>),
     Hold(Vec<&'static Button>),
     Release(Vec<&'static Button>),
-    Turn { knob: usize, to: u16 },
+    Turn {
+        knob: usize,
+        to: u16,
+    },
     InsertCard(Source),
     RemoveCard,
     PowerCycle(Vec<&'static Button>),
     Wait(u64),
-    UntilDisplay { text: String, within: u64 },
-    UntilEmpty { folder: String, within: u64 },
+    UntilDisplay {
+        text: String,
+        within: u64,
+    },
+    UntilEmpty {
+        folder: String,
+        within: u64,
+    },
     ExpectDisplay(String),
     ExpectLit(Vec<&'static Button>),
     ExpectDark(Vec<&'static Button>),
     ExpectBlinking(Vec<&'static Button>),
     ExpectSteady(Vec<&'static Button>),
-    LineIn { sound: String, after: u64 },
+    LineIn {
+        sound: String,
+        after: u64,
+    },
     Midi(Vec<u8>),
     Capture,
     ExpectPlays(String),
     ExpectSilence,
     ExpectSound(u64),
     ExpectPeak(f64, f64),
-    ExpectSample { pad: String, sound: String, played: bool },
-    PutOnPad { pad: PadId, sound: String },
+    ExpectSample {
+        pad: String,
+        sound: String,
+        played: bool,
+    },
+    /// The pattern file of a pad in pattern mode: its bars and hits; a hit's length is checked
+    /// only where it was written.
+    ExpectPattern {
+        pad: PadId,
+        bars: u16,
+        hits: Vec<(Hit, bool)>,
+    },
+    PutOnPad {
+        pad: PadId,
+        sound: String,
+    },
 }
 
 fn names(bs: &[&Button]) -> String {
@@ -199,7 +227,16 @@ impl fmt::Display for Action {
             Action::ExpectSilence => write!(f, "expect_silence = true"),
             Action::ExpectSound(t) => write!(f, "expect_sound = {:?}", duration(*t)),
             Action::ExpectPeak(lo, hi) => write!(f, "expect_peak = [\"{lo} dB\", \"{hi} dB\"]"),
-            Action::PutOnPad { pad, sound } => write!(f, "put_on_pad = \"{pad}\", holds = {sound:?}"),
+            Action::PutOnPad { pad, sound } => {
+                write!(f, "put_on_pad = \"{pad}\", holds = {sound:?}")
+            }
+            Action::ExpectPattern { pad, bars, hits } => {
+                write!(
+                    f,
+                    "expect_pattern = \"{pad}\", bars = {bars}, {} hits",
+                    hits.len()
+                )
+            }
             Action::ExpectSample { pad, sound, played } => {
                 write!(f, "expect_sample = {pad:?}, holds = {sound:?}")?;
                 if *played {
@@ -228,7 +265,21 @@ struct RawScript {
     pads: BTreeMap<String, String>,
     #[serde(default)]
     build_files: BTreeMap<String, String>,
+    #[serde(default)]
+    patterns: BTreeMap<String, RawPattern>,
     step: Vec<Spanned<RawStep>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPattern {
+    bars: u16,
+    #[serde(default)]
+    hits: Vec<String>,
+}
+
+fn hits(texts: &[String]) -> Result<Vec<(Hit, bool)>, String> {
+    texts.iter().map(|t| parse_hit(t)).collect()
 }
 
 #[derive(Deserialize)]
@@ -287,6 +338,9 @@ struct RawStep {
     put_on_pad: Option<String>,
     holds: Option<String>,
     as_played: Option<bool>,
+    expect_pattern: Option<String>,
+    bars: Option<u16>,
+    hits: Option<Vec<String>>,
 }
 
 fn buttons(names: Names) -> Result<Vec<&'static Button>, String> {
@@ -400,6 +454,7 @@ impl RawStep {
             ("expect_peak", self.expect_peak.is_some()),
             ("expect_sample", self.expect_sample.is_some()),
             ("put_on_pad", self.put_on_pad.is_some()),
+            ("expect_pattern", self.expect_pattern.is_some()),
         ];
         let given: Vec<&str> = actions.iter().filter(|a| a.1).map(|a| a.0).collect();
         let action = match given[..] {
@@ -416,8 +471,14 @@ impl RawStep {
                 &["until_display", "until_empty"],
             ),
             ("after", self.after.is_some(), &["line_in"]),
-            ("holds", self.holds.is_some(), &["expect_sample", "put_on_pad"]),
+            (
+                "holds",
+                self.holds.is_some(),
+                &["expect_sample", "put_on_pad"],
+            ),
             ("as_played", self.as_played.is_some(), &["expect_sample"]),
+            ("bars", self.bars.is_some(), &["expect_pattern"]),
+            ("hits", self.hits.is_some(), &["expect_pattern"]),
         ];
         for (key, set, owners) in modifiers {
             if set && !owners.contains(&action) {
@@ -536,6 +597,12 @@ impl RawStep {
             Action::PutOnPad {
                 pad: pad(&p)?.parse().map_err(|e| format!("{e}"))?,
                 sound: sound(name)?,
+            }
+        } else if let Some(p) = self.expect_pattern {
+            Action::ExpectPattern {
+                pad: pad(&p)?.parse().map_err(|e| format!("{e}"))?,
+                bars: self.bars.ok_or("`expect_pattern` needs `bars`")?,
+                hits: hits(&self.hits.unwrap_or_default())?,
             }
         } else {
             unreachable!("one action was given")
@@ -661,7 +728,9 @@ impl Script {
                 return Err(format!("{file}: pads: no sound {sound:?} in [sounds]"));
             }
             if card != Some(Source::Sp404) {
-                return Err(format!("{file}: pads: pads need a card the SP-404 formatted"));
+                return Err(format!(
+                    "{file}: pads: pads need a card the SP-404 formatted"
+                ));
             }
             let id = pad(&p)
                 .and_then(|p| p.parse::<PadId>().map_err(|e| e.to_string()))
@@ -676,6 +745,29 @@ impl Script {
                 ));
             }
             build_files.push((path, name, None));
+        }
+        let mut patterns = Vec::new();
+        for (p, raw) in raw.patterns {
+            if card != Some(Source::Sp404) {
+                return Err(format!(
+                    "{file}: patterns: patterns need a card the SP-404 formatted"
+                ));
+            }
+            let id = pad(&p)
+                .and_then(|p| p.parse::<PadId>().map_err(|e| e.to_string()))
+                .map_err(|e| format!("{file}: patterns: {e}"))?;
+            let pattern = Pattern {
+                bars: raw.bars,
+                hits: hits(&raw.hits)
+                    .map_err(|e| format!("{file}: patterns: {id}: {e}"))?
+                    .into_iter()
+                    .map(|h| h.0)
+                    .collect(),
+            };
+            pattern
+                .encode()
+                .map_err(|e| format!("{file}: patterns: {id}: {e}"))?;
+            patterns.push((id, pattern));
         }
         let mut steps = Vec::new();
         for s in raw.step {
@@ -695,6 +787,7 @@ impl Script {
             files,
             pads,
             build_files,
+            patterns,
             steps,
         })
     }
@@ -771,8 +864,8 @@ impl<'a> Runner<'a> {
                         .map_err(|e| format!("{}: files: {path}: {e}", script.file))?;
                 }
                 if !script.pads.is_empty() {
-                    let mut pads = Pads::open(&mut card)
-                        .map_err(|e| format!("{}: pads: {e}", script.file))?;
+                    let mut pads =
+                        Pads::open(&mut card).map_err(|e| format!("{}: pads: {e}", script.file))?;
                     for (id, sound) in &script.pads {
                         pads.import_file_bytes(*id, &script.sounds[sound].file())
                             .map_err(|e| format!("{}: pads: {id}: {e}", script.file))?;
@@ -787,6 +880,11 @@ impl<'a> Runner<'a> {
                     })?;
                     card.write_file(path, bytes)
                         .map_err(|e| format!("{}: build_files: {path}: {e}", script.file))?;
+                }
+                for (id, pattern) in &script.patterns {
+                    let file = pattern.encode().expect("checked when parsed");
+                    card.write_file(&format!("/{}", pattern_path(*id)), &file)
+                        .map_err(|e| format!("{}: patterns: {id}: {e}", script.file))?;
                 }
                 Some(card)
             }
@@ -1072,6 +1170,41 @@ impl<'a> Runner<'a> {
                     Err(format!("the peak since the capture is {db:.1} dB"))
                 }
             }
+            Action::ExpectPattern { pad, bars, hits } => {
+                let card = &mut m
+                    .bus
+                    .sdhi
+                    .card
+                    .as_mut()
+                    .ok_or("no card in the slot")?
+                    .contents;
+                let path = format!("/{}", pattern_path(*pad));
+                let file = card
+                    .read_file(&path)
+                    .map_err(|_| format!("no {path} on the card"))?;
+                let got = Pattern::decode(&file).map_err(|e| format!("{path}: {e}"))?;
+                let mut want = hits.clone();
+                want.sort_by_key(|(h, _)| (h.tick, h.pad.index()));
+                let mut have = got.hits.clone();
+                have.sort_by_key(|h| (h.tick, h.pad.index()));
+                let same = have.len() == want.len()
+                    && have.iter().zip(&want).all(|(h, (w, length))| {
+                        h.tick == w.tick
+                            && h.pad == w.pad
+                            && h.velocity == w.velocity
+                            && (!length || h.length == w.length)
+                    });
+                if got.bars != *bars || !same {
+                    let list = |hs: Vec<String>| hs.join(" ");
+                    return Err(format!(
+                        "{path} holds {} bars: {}; expected {bars} bars: {}",
+                        got.bars,
+                        list(have.iter().map(Hit::to_string).collect()),
+                        list(want.iter().map(|w| w.0.to_string()).collect()),
+                    ));
+                }
+                Ok(())
+            }
             Action::ExpectSample { pad, sound, played } => {
                 let card = &mut m
                     .bus
@@ -1238,6 +1371,44 @@ holds = "noise"
         assert!(
             error("name = \"x\"\ncard = \"none\"\n[build_files]\n\"/A.BIN\" = \"A.BIN\"\n[[step]]\nwait = \"1s\"\n")
                 .contains("build_files: there is no card to put /A.BIN on")
+        );
+    }
+
+    #[test]
+    fn patterns_are_read_and_checked() {
+        let head =
+            "name = \"x\"\n[patterns.f2]\nbars = 2\nhits = [\"A1@1.1.1\", \"J12@2.4.4:12*90\"]\n";
+        let s = Script::parse(
+            "t.toml",
+            &format!("{head}[[step]]\nexpect_pattern = \"F2\"\nbars = 2\n"),
+        )
+        .unwrap();
+        assert_eq!(s.patterns.len(), 1);
+        let (pad, p) = &s.patterns[0];
+        assert_eq!(pad.to_string(), "F2");
+        assert_eq!(p.bars, 2);
+        assert_eq!(p.hits[1].tick, 384 + 3 * 96 + 72);
+        assert_eq!((p.hits[1].length, p.hits[1].velocity), (12, 90));
+        assert!(
+            matches!(&s.steps[0].action, Action::ExpectPattern { bars: 2, hits, .. } if hits.is_empty())
+        );
+        assert!(
+            error("name = \"x\"\n[patterns.A1]\nbars = 0\n[[step]]\nwait = \"1s\"\n")
+                .contains("bars")
+        );
+        assert!(error("name = \"x\"\n[patterns.A1]\nbars = 1\nhits = [\"A1@2.1.1\"]\n[[step]]\nwait = \"1s\"\n").contains("outside"));
+        assert!(
+            error(
+                "name = \"x\"\ncard = \"pc\"\n[patterns.A1]\nbars = 1\n[[step]]\nwait = \"1s\"\n"
+            )
+            .contains("SP-404 formatted")
+        );
+        assert!(
+            error("name = \"x\"\n[[step]]\nexpect_pattern = \"A1\"\n").contains("needs `bars`")
+        );
+        assert!(
+            error("name = \"x\"\n[[step]]\nwait = \"1s\"\nbars = 1\n")
+                .contains("goes with expect_pattern")
         );
     }
 

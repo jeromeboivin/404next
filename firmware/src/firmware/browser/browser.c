@@ -571,8 +571,11 @@ static int b_request(void *q, int kind, int pad, int vel) {
     return b.req(q, kind, pad, vel);
 }
 
+#include "step.c"
+
 static void b_open(void) {
     unsigned size = POOL_MAX;
+    if (st_open()) return;                              /* step entry asked for from pattern mode */
     b.req = *REQ_PTR;
     *REQ_PTR = b_request;
     b.msg = *MSG_SLOT;
@@ -630,7 +633,7 @@ static int destination(int id) {
 
 static int b_event(void *page, struct event *e) {
     int id = e->id, idx, g;
-    (void)page;
+    if (st.on) return st_event(page, e);
     if (b.busy || b.want || b.step == 3) return 0;      /* listing or loading: everything waits */
     if (e->type == 1) {
         if (b.step) return 0;
@@ -644,6 +647,7 @@ static int b_event(void *page, struct event *e) {
     if (!e->val) return 0;
     b.nticks = 0;
     if (b.step) return destination(id);
+    if (id == BTN_PTN) { b_close(); st_begin(); return 0; }   /* on to step entry */
     if (id == BTN_REC) {
         if (b.level && b.sel >= 0) {
             b.step = 1; b.dpad = -1; b.name = 0; b.leds = 1;
@@ -677,7 +681,7 @@ static int b_event(void *page, struct event *e) {
 static int b_refresh(void *page) {
     char w[4];
     int i;
-    (void)page;
+    if (st.on) return st_refresh(page);
     if (b.busy || b.want) return 0;
     if (b.leds) set_leds();
     if (b.nticks) {
@@ -708,7 +712,7 @@ static int b_refresh(void *page) {
 static void b_tick(int ms) {
     int w = b.want, back = b.back, i;
     char *d, *s;
-    (void)ms;
+    if (st.on) { st_tick(ms); return; }
     if (w) preview(-1);
     pv_tick();
     if (!w) return;

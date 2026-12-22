@@ -1,0 +1,140 @@
+name = "step entry from pattern mode edits a pattern and keeps hits off the grid"
+
+[sounds.low]
+tone = 330.0
+seconds = 0.2
+
+[sounds.high]
+tone = 550.0
+seconds = 0.2
+
+[pads]
+A1 = "low"
+A2 = "high"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[patterns.A2]
+bars = 2
+hits = ["A2@1.1.1", "A2@1.1.2", "A1@30", "A2@2.1.1"]
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Open and close the browser once: the extension is loaded from then on.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+expect_lit = "2"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+# The sample is the pattern's first: A2, on steps 1 and 2.
+[[step]]
+expect_lit = ["1", "2", "9", "10"]
+
+[[step]]
+expect_dark = ["3", "4", "11", "12"]
+
+# HOLD shows every sample: A1 at tick 30 is in step 2 too.
+[[step]]
+hold = "HOLD"
+
+[[step]]
+expect_lit = ["1", "2"]
+
+[[step]]
+release = "HOLD"
+
+# Clear step 2 (A2 only), choose A1 with SUB PAD, set step 4.
+[[step]]
+tap = "2"
+
+[[step]]
+hold = "SUB PAD"
+
+[[step]]
+tap = "1"
+
+[[step]]
+release = "SUB PAD"
+
+[[step]]
+tap = "4"
+
+[[step]]
+expect_lit = ["2", "4"]
+
+[[step]]
+expect_dark = ["1", "3"]
+
+# The second page (pad 11): beats 3 and 4.
+[[step]]
+tap = "11"
+
+[[step]]
+until_display = " 1.3"
+within = "1.5s"
+
+[[step]]
+expect_lit = ["11", "12"]
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A2"
+bars = 2
+hits = ["A2@1.1.1", "A1@30", "A1@1.1.4", "A2@2.1.1"]

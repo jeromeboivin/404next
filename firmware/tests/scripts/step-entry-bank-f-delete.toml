@@ -1,0 +1,153 @@
+name = "step entry: a sample of bank F, and a pattern emptied is deleted"
+
+[sounds.low]
+tone = 330.0
+seconds = 0.15
+
+[sounds.high]
+tone = 550.0
+seconds = 0.15
+
+[pads]
+A1 = "low"
+F1 = "high"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+expect_blinking = "7"
+
+[[step]]
+tap = "7"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+# SUB PAD held: the sample's bank is lit (A); BANK A/F pressed again is bank F, then pad 1.
+[[step]]
+hold = "SUB PAD"
+
+[[step]]
+expect_lit = "BANK A/F"
+
+[[step]]
+tap = "BANK A/F"
+
+# BANK A/F blinks for bank F: the emulator reads a bank LED at one instant, so only the others are checked.
+[[step]]
+expect_dark = ["BANK B/G", "BANK C/H", "BANK D/I", "BANK E/J"]
+
+[[step]]
+tap = "1"
+
+[[step]]
+release = "SUB PAD"
+
+[[step]]
+expect_display = "F 1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_lit = "7"
+
+[[step]]
+expect_pattern = "A7"
+bars = 1
+hits = ["F1@1.1.1"]
+
+# Played from pattern mode, it plays F1.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "7"
+
+[[step]]
+wait = "800ms"
+
+[[step]]
+expect_plays = "high"
+
+[[step]]
+tap = "7"
+
+# Its only step cleared: the pattern is gone.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "7"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+expect_lit = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_blinking = "7"
