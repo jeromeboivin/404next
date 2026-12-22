@@ -209,10 +209,9 @@ static void dr_mix(int block, int n) {
 static int dr_busy(void) {
     return cmd.rd != cmd.wr || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E);
 }
-#ifdef DRUMS_MEASURE             /* a test build, with a stopwatch: measure.py */
+#ifdef DRUMS_MEASURE             /* a test build, with a stopwatch: ../drumtest */
 #define ME(x) x
 static struct mixhook dr_link;
-static void put(int op, int x, int y);
 #include "measure.h"
 #else
 #define ME(x)
@@ -457,6 +456,10 @@ static int bounce_event(int id) {
     return 0;
 }
 
+#ifdef DRUMS_MEASURE
+#include "measure_page.h"
+#endif
+
 static void leave(void) {
     static const u8 ids[] = { LED_REC, LED_SUBPAD, LED_EXT, LED_PTN, LED_BPM, LED_HOLD, LED_RESAMPLE, LED_ACC };
     int i;
@@ -470,6 +473,7 @@ static void leave(void) {
 
 static int dr_event(void *page, struct event *e) {
     int id = e->id, v = e->val, k;
+    ME(if (e->type || id != BTN_CANCEL || !v) return 0; me_close();)
     if (e->type == 1) {
         if (v < 0) v = 0;
         if (u.bn) { if (!u.bsound && u.bn < 3 && id == KNOB_CTRL1) { u.bars = 1 << (v >> 5); say(num('N', u.bars)); } return 0; }
@@ -489,7 +493,6 @@ static int dr_event(void *page, struct event *e) {
         if (v && (id == BTN_CANCEL || id == BTN_SUBPAD)) { xfer_stop(); say(t_end); }
         return 0;
     }
-    ME(if (me_event(id, v)) return 0;)
     k = id >= 1 && id <= 12 ? id - 1 : id >= BTN_BANK && id < BTN_BANK + 4 ? id - BTN_BANK + 12 : -1;
     if (k >= 0) { if (v) key_down(k); else key_up(k); return 0; }
     if (!v) {
@@ -613,7 +616,7 @@ static int dr_refresh(void *page) {
     } else if (u.xfer == 1) s = tx.pre ? t_snd : num('S', (int)udiv((unsigned)tx.at * 100, (unsigned)tx.bits + 1));
     else if (u.xfer == 2) s = rx.state == MDR_DATA ? num('R', rx.nrec) : t_rdy;
     else s = u.write ? num('S', a.sel + 1) : num('P', E.pat + 1);
-    ME(if (!u.nticks && me_show()) s = me_show();)
+    ME(me_run(); s = me_show();)
     R_SHOWS(s, 1);
     return 0;
 }
@@ -627,6 +630,7 @@ static void dr_open(void) {
     u.write = 0; u.step = u.fxkey = u.mutekey = u.solokey = -1;
     u.recused = 1; u.bpmused = 1;                /* their releases, if they are held now, do nothing */
     u.bn = 0; u.xfer = 0; u.nticks = 0;
+    ME(me_open();)
 }
 
 /* ------------------------------------------------------------------ the card (background task) */
@@ -699,6 +703,23 @@ static unsigned bars_blocks(int n) {
     }
 }
 
+#ifdef DRUMS_MEASURE             /* how long two bars of a bounce keep interrupts out, 32 frames at a time */
+static void me_bounce(void) {
+    static short w[FRAMES];
+    unsigned t;
+    unsigned short from;
+    E.pat = 1; B.nchain = 1; B.chain[0] = 1; u.bsound = 0; u.bars = 1;
+    dr_fp(bounce_start, 0, 0);
+    for (bo.w = w; bo.left; ) {
+        bo.n = 0;
+        from = ME_NOW();
+        dr_fp(bounce_block, 0, 0);
+        t = (unsigned short)(ME_NOW() - from);
+        if (t > me.bounce) me.bounce = t;
+    }
+}
+#endif
+
 static void put32le(u8 *p, unsigned v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
 static void bounce(void) {
     static const u8 head[44] = { 'R','I','F','F', 0,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
@@ -725,9 +746,7 @@ static void bounce(void) {
         bo.w = w; bo.n = 0;
         dr_fp(bounce_start, 0, 0);
         while (bo.left) {
-            ME(unsigned short from = ME_NOW();)
             dr_fp(bounce_block, 0, 0);
-            ME(me_bounced(from);)
             if (bo.n > WAV_BUF / 2 - FRAMES || !bo.left) {
                 if (!pass) total += (unsigned)bo.n * 2;
                 else {
@@ -748,7 +767,7 @@ static void bounce(void) {
 }
 
 static void dr_tick(int ms) {
-    ME(me_save();)
+    ME(me_save(); return;)
     if (u.bn == 3) { bounce(); u.bn = 4; }
     if (!u.dirty) return;
     u.dirty += ms;

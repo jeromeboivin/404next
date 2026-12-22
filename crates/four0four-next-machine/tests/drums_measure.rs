@@ -1,67 +1,98 @@
-//! The drums' test build with a stopwatch (`firmware/src/firmware/drums/measure.h`), which
-//! `docs/plans/hardware-test-drums.md` has someone run on a real SP-404: that its buttons, its figures and the file it
-//! writes work. The figures themselves mean nothing here: the emulator counts instructions, and lets a block be late.
+//! The drums' test for a real SP-404 (`firmware/src/firmware/drumtest`, `docs/plans/hardware-test-drums.md`), on the
+//! release of 404Next 3.00 it is for: SHIFT + SUB PAD, and it runs by itself and writes its results. The figures mean
+//! nothing here: the emulator counts instructions, and lets a block be late.
 
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use four0four_next_machine::Machine;
 use four0four_next_machine::card::{Card, DEFAULT_SIZE};
 use four0four_next_machine::clock::ms;
-use four0four_next_machine::operate::{display, format_card, power_on, tap, wait, watch};
+use four0four_next_machine::operate::{display, format_card, power_on, tap, wait};
 use four0four_next_machine::panel::{Button, button};
+use four0four_next_pads::{Audio, PadId, Pads};
 
-mod common;
-use common::{build, root};
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
 
 fn b(name: &str) -> &'static Button {
     button(name).unwrap()
 }
 
-/// The drums' page open, with the test build on the card. `MEASURE_PLG`: a test build made already.
+/// 3.00 with the test on its card and a note of 30 seconds on each of bank C's pads, the test just opened.
+/// `DRUMTEST`: a folder with the test built already.
 fn machine() -> Option<Machine> {
-    let build = build()?;
-    let plg = if let Ok(p) = std::env::var("MEASURE_PLG") {
-        std::fs::read(p).unwrap()
-    } else {
-        let dir = std::env::temp_dir().join(format!("404next-measure-{}", std::process::id()));
+    let stock = root().join("official/sp404sx_sys_v107/sp404sx_up.bin");
+    if !stock.exists() {
+        eprintln!("skipped: {} not found (see README)", stock.display());
+        return None;
+    }
+    let dir = std::env::temp_dir().join(format!("404next-drumtest-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let python = |script: &str, args: &[&std::ffi::OsStr]| {
         let o = Command::new("python3")
-            .arg(root().join("firmware/src/firmware/drums/measure.py"))
-            .arg(&dir)
-            .output()
-            .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let plg = std::fs::read(dir.join("DRUMS.PLG")).unwrap();
-        std::fs::remove_dir_all(&dir).ok();
-        plg
+            .arg(root().join(script))
+            .args(args)
+            .output();
+        o.map_err(|e| e.to_string())
+            .and_then(|o| match o.status.success() {
+                true => Ok(()),
+                false => Err(String::from_utf8_lossy(&o.stderr).into_owned()),
+            })
     };
-    let mut c = format_card(&build.update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
-    build.install(&mut c);
-    c.write_file("/404NEXT/DRUMS.PLG", &plg).unwrap();
-    let mut m = power_on(&build.update, Some(c), &[]).unwrap();
+    let update = dir.join("sp404sx_up.bin");
+    python(
+        "firmware/patch.py",
+        &[stock.as_os_str(), "-o".as_ref(), update.as_os_str()],
+    )
+    .unwrap();
+    let update = std::fs::read(update).unwrap();
+    let made = std::env::var("DRUMTEST").map_or_else(|_| dir.clone(), Into::into);
+    if made == dir
+        && let Err(e) = python("firmware/src/firmware/drumtest/make.py", &[dir.as_os_str()])
+    {
+        eprintln!("skipped: make.py failed (is sh4-linux-gnu-gcc on PATH?): {e}");
+        return None;
+    }
+    let mut c = format_card(&update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
+    c.create_dir("/404NEXT").unwrap();
+    for f in ["BROWSER.BIN", "DRTEST.PLG"] {
+        c.write_file(
+            &format!("/404NEXT/{f}"),
+            &std::fs::read(made.join(f)).unwrap(),
+        )
+        .unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    let mut pads = Pads::open(c).unwrap();
+    for n in 1..=12u8 {
+        let v: Vec<i16> = (0..44_100 * 30)
+            .map(|i| (1900.0 * (f64::from(i) * 0.02 * f64::from(n)).sin()) as i16)
+            .collect();
+        pads.import(
+            PadId::new('C', n).unwrap(),
+            &Audio::from_samples(44_100, 1, &v),
+        )
+        .unwrap();
+    }
+    let mut m = power_on(&update, Some(pads.into_storage()), &[]).unwrap();
     m.bus.wsp.set_effects(false);
     wait(&mut m, ms(3200)).unwrap();
     m.bus.button(b("FUNC"), true);
     wait(&mut m, ms(100)).unwrap();
     tap(&mut m, b("SUB PAD")).unwrap();
-    wait(&mut m, ms(1500)).unwrap();
-    tap(&mut m, b("SUB PAD")).unwrap();
     m.bus.button(b("FUNC"), false);
-    let seen = watch(&mut m, ms(500)).unwrap();
-    assert!(seen.iter().any(|d| d.reads("P 1")), "no drums: {seen:?}");
     Some(m)
 }
 
-/// Writes a line of figures and returns the file.
-fn note(m: &mut Machine) -> String {
-    tap(m, b("QUANTIZE")).unwrap();
-    wait(m, ms(1200)).unwrap();
+fn results(m: &mut Machine) -> String {
     let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
     String::from_utf8(card.read_file("/404NEXT/DRTEST.TXT").unwrap()).unwrap()
 }
 
-/// The number after `name` in the last line.
-fn figure(text: &str, name: &str) -> f64 {
-    let line = text.lines().last().unwrap();
+/// The number after `name` in `line`.
+fn figure(line: &str, name: &str) -> f64 {
     let at = line
         .find(name)
         .unwrap_or_else(|| panic!("no {name}: {line}"))
@@ -72,98 +103,74 @@ fn figure(text: &str, name: &str) -> f64 {
     line[at..end].parse().unwrap()
 }
 
-#[test]
-fn the_stopwatch_shows_and_writes_its_figures() {
-    let Some(mut m) = machine() else { return };
-    wait(&mut m, ms(1000)).unwrap();
-    let silent = note(&mut m);
-    eprintln!("{silent}");
-    assert!(silent.lines().nth(1).unwrap().starts_with("FRQCR "));
-    let mixer = figure(&silent, "mixer ");
-    assert!(mixer > 2.0 && figure(&silent, "drums ") < 1.0, "{silent}");
-    assert_eq!(figure(&silent, "lost "), 0.0, "{silent}");
-    assert!(
-        (95.0..115.0).contains(&figure(&silent, "block to block ")),
-        "{silent}"
-    );
+/// Until the display shows `text`, for at most `s` seconds.
+fn until(m: &mut Machine, text: &str, s: u64) {
+    let mut seen = vec![];
+    for _ in 0..s * 5 {
+        wait(m, ms(200)).unwrap();
+        let d = display(m).to_string();
+        if d.trim().eq_ignore_ascii_case(text) {
+            return;
+        }
+        if seen.last() != Some(&d) {
+            eprintln!("{:.1} s: {d}", m.bus.now as f64 / ms(1000) as f64);
+            seen.push(d);
+        }
+    }
+    panic!("no {text}: {seen:?}");
+}
 
+/// The first three measurements; then CANCEL gives 1.07's page back, and opening it again starts afresh.
+#[test]
+fn the_test_runs_by_itself_and_cancel_stops_it() {
+    let Some(mut m) = machine() else { return };
+    until(&mut m, "L40", 25);
+    wait(&mut m, ms(300)).unwrap();
+    let t = results(&mut m);
+    eprintln!("{t}");
+    let l: Vec<&str> = t.lines().collect();
+    assert!(l[1].starts_with("FRQCR "), "{t}");
+    assert!(l[3].starts_with("silence: "), "{t}");
+    assert!(figure(l[4], "mixer ") > figure(l[3], "mixer ") + 1.0, "{t}");
+    // The pads stopping, 1.07's dearest work, and all at once.
+    assert!(figure(l[5], "longest ") > 80.0, "{t}");
+    tap(&mut m, b("CANCEL")).unwrap();
+    wait(&mut m, ms(500)).unwrap();
+    m.bus.wsp.take_output();
+    wait(&mut m, ms(300)).unwrap();
+    assert!(m.bus.wsp.take_output().iter().all(|f| f[0].abs() < 8));
+    m.bus.button(b("FUNC"), true);
+    wait(&mut m, ms(100)).unwrap();
     tap(&mut m, b("SUB PAD")).unwrap();
-    wait(&mut m, ms(3000)).unwrap();
-    for _ in 0..3 {
-        tap(&mut m, b("MARK")).unwrap();
-        wait(&mut m, ms(200)).unwrap();
-    }
-    let shown = display(&mut m).to_string();
-    let playing = note(&mut m);
-    eprintln!("{shown}\n{playing}");
-    let drums = figure(&playing, "drums ");
-    assert!(drums > 5.0, "{playing}");
-    assert!(figure(&playing, "longest ") >= mixer.floor(), "{playing}");
-    let digits: String = shown.chars().filter(char::is_ascii_digit).collect();
-    let n: f64 = digits.parse().unwrap_or_else(|_| panic!("shows {shown}"));
-    assert!((n - drums).abs() <= 1.0, "shows {shown}: {playing}");
-    // The other pages don't stop it, and seven more presses bring the page's own display back.
-    for _ in 0..8 {
-        tap(&mut m, b("MARK")).unwrap();
-        wait(&mut m, ms(150)).unwrap();
-    }
-    assert!(display(&mut m).reads("P 1"), "{}", display(&mut m));
+    m.bus.button(b("FUNC"), false);
+    until(&mut m, "T 1", 2);
 }
 
 #[test]
-fn the_search_plays_a_tone_and_stops_by_hand() {
-    let Some(mut a) = machine() else { return };
-    tap(&mut a, b("LENGTH")).unwrap();
-    wait(&mut a, ms(300)).unwrap();
-    assert!(display(&mut a).reads("L40"), "{}", display(&mut a));
-    a.bus.wsp.take_output();
-    wait(&mut a, ms(1000)).unwrap();
-    let out = a.bus.wsp.take_output();
-    let ups = out
-        .windows(2)
-        .filter(|w| w[0][0] < 0 && w[1][0] >= 0)
-        .count();
-    assert!((435..=447).contains(&ups), "{ups} Hz");
-    wait(&mut a, ms(2000)).unwrap();
-    tap(&mut a, b("LENGTH")).unwrap();
-    wait(&mut a, ms(300)).unwrap();
-    let text = note(&mut a);
-    eprintln!("{text}");
-    assert!(text.trim_end().ends_with("(by hand)"), "{text}");
-    assert_eq!(figure(&text, "limit "), 42.0, "{text}");
-}
-
-/// Here a block is lost only once there is no time left. The search ends by itself and the panel answers again.
-#[test]
-fn the_search_ends_by_itself() {
-    let Some(mut a) = machine() else { return };
-    tap(&mut a, b("LENGTH")).unwrap();
-    // MARK: on to the next length; once the search is over, the next figure.
-    let mut n = 0;
-    while !display(&mut a).reads("U 0") {
-        n += 1;
-        assert!(n < 45, "still searching: {}", display(&mut a));
-        tap(&mut a, b("MARK")).unwrap();
-        wait(&mut a, ms(60)).unwrap();
-    }
-    let text = note(&mut a);
-    eprintln!("{text}");
-    assert!(figure(&text, "limit ") >= 90.0, "{text}");
-    tap(&mut a, b("SUB PAD")).unwrap();
-    wait(&mut a, ms(1500)).unwrap();
-    assert!(figure(&note(&mut a), "drums ") > 5.0);
-}
-
-#[test]
-fn a_bounce_is_timed() {
+#[ignore = "by hand: every measurement, some minutes"]
+fn the_whole_test_ends() {
     let Some(mut m) = machine() else { return };
-    note(&mut m);
-    for t in ["RESAMPLE", "12", "REC"] {
-        tap(&mut m, b(t)).unwrap();
-        wait(&mut m, ms(200)).unwrap();
+    until(&mut m, "END", 240);
+    let t = results(&mut m);
+    eprintln!("{t}");
+    assert_eq!(t.lines().count(), 3 + 23, "{t}");
+    assert!(!t.contains("cut short"), "{t}");
+    let line = |name: &str| t.lines().find(|l| l.starts_with(name)).unwrap();
+    for (name, least) in [
+        ("pattern 1:", 5.0),
+        ("pattern 4, LFO:", 5.0),
+        ("pattern 6, 12 pads:", 5.0),
+        ("heaviest:", 25.0),
+    ] {
+        assert!(figure(line(name), "drums ") > least, "{t}");
     }
-    wait(&mut m, ms(8000)).unwrap();
-    let text = note(&mut m);
-    eprintln!("{text}");
-    assert!(figure(&text, "bounce ") > 5.0, "{text}");
+    assert!(figure(line("bounce:"), "bounce ") > 5.0, "{t}");
+    // Here a block is only lost once there is no time left; and it is one that was lost, not one left over.
+    for name in ["the limit:", "the limit, finer:"] {
+        let l = line(name);
+        assert!(
+            figure(l, "limit ") >= 97.0 && figure(l, "lost ") >= 1.0,
+            "{t}"
+        );
+    }
 }

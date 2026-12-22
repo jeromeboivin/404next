@@ -17,6 +17,10 @@ src/firmware/probe/*.o
 src/firmware/probe/*.elf
 src/firmware/probe/*.map
 src/firmware/probe/PROBE.BIN
+src/firmware/drumtest/*.o
+src/firmware/drumtest/*.elf
+src/firmware/drumtest/*.map
+src/firmware/drumtest/DRTEST.BIN
 __pycache__/
 *.pyc
 .DS_Store

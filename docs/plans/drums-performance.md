@@ -114,9 +114,9 @@ should run at two to four times real time. Estimated by reasoning, not run throu
 
 ## A measurement on the machine
 
-[hardware-test-drums.md](hardware-test-drums.md) is a test for the SP-404A, about 20 minutes; not run yet. Its drums are a
-test build (`firmware/src/firmware/drums/measure.py`), with a stopwatch in the audio interrupt: a timer 1.07 leaves alone
-(CMT1, 0.24 µs a count). It gives:
+[hardware-test-drums.md](hardware-test-drums.md) is a test for the SP-404A that runs by itself in about three minutes, on
+3.00 as installed; not run yet. It is a test build of the drums (`firmware/src/firmware/drumtest`) with a stopwatch in the
+audio interrupt: a timer 1.07 leaves alone (CMT1, 0.24 µs a count). It gives:
 
 - the mixer's and the drums' share of a block, mean and longest, for the cases above;
 - **the WSP's real deadline**, found by making the interrupt longer until the sound breaks: the unknown that matters most;
@@ -141,7 +141,7 @@ before → after.
 | `dv_render` in assembly | unknown | unknown | GCC schedules it for an SH-4, not for this SH-2A. Harder to maintain, and no longer the C the tests on a computer run: after the others |
 | The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
 
-**Recommended order:** measure first. If steps 9 and 10 are clean with room to spare, only the guard and the bounce's chunks are worth
+**Recommended order:** measure first. If the cases with 12 pads stay under the limit with room to spare, only the guard and the bounce's chunks are worth
 doing. If not, the on-chip RAM, then the ring.
 
 ## Running the estimate again
