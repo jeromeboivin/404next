@@ -1,0 +1,59 @@
+name = "a plugin whose file is missing is left out: SUB PAD, FUNC + SUB PAD and PATTERN SELECT stay on the browser"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+until_display = "EnP"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "EnP"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "EnP"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "EnP"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_dark = "SUB PAD"

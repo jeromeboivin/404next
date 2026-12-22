@@ -1,0 +1,228 @@
+name = "the drums open from the browser, their keys and patterns sound, tempo and pattern are kept across a power cycle, and FUNC + SUB PAD goes back to the browser"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/DRUMS.PLG" = "DRUMS.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# FUNC + SUB PAD: the browser (no library here: EnP); again: the drums, on pattern 1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+until_display = "EnP"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "P 1"
+
+# Stopped, a key sounds and is the sound chosen, whose light is on.
+[[step]]
+capture = true
+
+[[step]]
+tap = "BANK A/F"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_peak = ["-30 dB", "-3 dB"]
+
+[[step]]
+expect_lit = "BANK A/F"
+
+[[step]]
+expect_dark = "1"
+
+# SUB PAD plays and stops.
+[[step]]
+capture = true
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_lit = "SUB PAD"
+
+[[step]]
+expect_peak = ["-15 dB", "0 dB"]
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+expect_dark = "SUB PAD"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+# REC: the keys are the steps of the sound chosen; sound 1 is on steps 1, 7 and 9 of pattern 1.
+[[step]]
+hold = "EXT SOURCE"
+
+[[step]]
+tap = "1"
+
+[[step]]
+release = "EXT SOURCE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "S 1"
+
+[[step]]
+expect_lit = ["REC", "1", "7", "9"]
+
+[[step]]
+expect_dark = ["2", "8", "BANK A/F"]
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_dark = "REC"
+
+# TIME/BPM pressed alone: 140 after 120. PATTERN SELECT and two keys: a chain of two.
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+until_display = "140"
+
+[[step]]
+hold = "PATTERN SELECT"
+
+[[step]]
+tap = "3"
+
+[[step]]
+until_display = "P 3"
+
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = "C 2"
+
+[[step]]
+expect_lit = ["2", "3"]
+
+[[step]]
+release = "PATTERN SELECT"
+
+[[step]]
+wait = "1500ms"
+
+# It plays on with the page closed, and is kept.
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_peak = ["-15 dB", "0 dB"]
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+until_display = "EnP"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+until_display = "P 3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_lit = "PATTERN SELECT"
+
+[[step]]
+hold = "TIME/BPM"
+
+[[step]]
+turn = "CTRL 1"
+to = 1000
+
+[[step]]
+turn = "CTRL 1"
+to = 500
+
+[[step]]
+release = "TIME/BPM"
+
+[[step]]
+until_display = "P 3"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "EnP"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_dark = ["SUB PAD", "REC", "PATTERN SELECT"]

@@ -132,6 +132,7 @@ static void dr_command(const volatile u8 *c) {
 /* The ticks of this block when 1.07's sequencer leads, -1 for the drums' own tempo. It counts 24 a step. */
 static int dr_follow(void) {
     unsigned t = SEQ_TICK, d = t - a.seqt;
+    int x;
     a.seqt = t;
     if (!B.follow) { a.locked = 0; return -1; }
     if (!d) {
@@ -143,8 +144,10 @@ static int dr_follow(void) {
     if (a.locked && d < 24) return (int)d * 2;
     if (!E.playing) de_start(&E);                                      /* it started, or jumped */
     a.locked = 1;
-    E.tick = (int)(t * 2 % DR_BAR) - 1;
-    return 1;
+    x = (int)(t * 2 % DR_BAR);
+    if (x > 12) { E.tick = x - 1; return 1; }
+    E.tick = -1;                                                       /* just begun: the first step too */
+    return x + 1;
 }
 
 /* What the steps going by record: the effect as a step begins; the knobs just before one does. */
@@ -224,7 +227,7 @@ void *memcpy(void *d, const void *s, unsigned n) {
 }
 void *memset(void *d, int c, unsigned n) { char *p = d; while (n--) *p++ = (char)c; return d; }
 
-static void copy(void *d, const void *s, int n) {                      /* whole words */
+static void copy(void *d, const void *s, int n) {                      /* whole words: banks and sounds, not patterns */
     unsigned *p = d; const unsigned *q = s;
     for (n >>= 2; n > 0; n--) *p++ = *q++;
 }
@@ -311,7 +314,7 @@ static void key_down(int k) {
     int l = a.sel & 3, i;
     u8 *t;
     if (R_HELD(BTN_PTN)) {
-        if (R_HELD(BTN_REC)) { copy(&B.pat[k], p, sizeof *p & ~3u); B.pat[k].lock[1][3] = p->lock[1][3]; u.recused = 1; say(t_cpy); }
+        if (R_HELD(BTN_REC)) { memcpy(&B.pat[k], p, sizeof *p); u.recused = 1; say(t_cpy); }
         else {
             if (!u.ptnkeys || B.nchain >= DR_CHAIN) B.nchain = 0;
             B.chain[B.nchain] = (u8)k;

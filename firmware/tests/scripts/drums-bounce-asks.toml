@@ -1,0 +1,138 @@
+name = "a bounce asks before replacing a pad, CANCEL steps back, and a sound alone lands on a pad"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[pads]
+A1 = "tone"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/DRUMS.PLG" = "DRUMS.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# FUNC + SUB PAD: the browser (no library here: EnP); again: the drums, on pattern 1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+until_display = "EnP"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "P 1"
+
+# RESAMPLE: the free pads blink (A1 has a sample). A1 and REC ask once more; CANCEL twice, and nothing changed.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+until_display = "A--"
+
+[[step]]
+expect_blinking = ["2", "12"]
+
+[[step]]
+expect_dark = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "A 1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "rEP"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "A 1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "P 1"
+
+[[step]]
+expect_sample = "A1"
+holds = "tone"
+
+# EXT SOURCE held with RESAMPLE: the sound chosen, here 9, onto B2.
+[[step]]
+tap = "9"
+
+[[step]]
+hold = "EXT SOURCE"
+
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+release = "EXT SOURCE"
+
+[[step]]
+until_display = "A--"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = "b 2"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "don"
+within = "5s"
+
+[[step]]
+until_display = "P 1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "2"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+release = "2"
+
+[[step]]
+expect_peak = ["-30 dB", "-3 dB"]
