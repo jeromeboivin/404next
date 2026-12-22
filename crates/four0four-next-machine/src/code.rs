@@ -13,12 +13,13 @@ const SLOTS: usize = 1 << 16;
 /// The address an empty slot holds: odd, so no fetch matches it.
 const EMPTY: u32 = 1;
 
-/// A decoded instruction as fetched (`len` 2 or 4), with its first word.
+/// A decoded instruction as fetched (`len` 2 or 4).
 #[derive(Clone, Copy)]
 pub struct Entry {
     pub insn: Insn,
-    pub word: u16,
     pub len: u8,
+    /// Its first word is one that a known busy-wait loop starts with.
+    pub may_loop: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -27,10 +28,29 @@ struct Slot {
     entry: Entry,
 }
 
-#[derive(Default)]
 pub struct CodeCache {
-    /// Allocated on first use.
-    slots: Vec<Slot>,
+    slots: Box<[Slot; SLOTS]>,
+}
+
+impl Default for CodeCache {
+    fn default() -> CodeCache {
+        let empty = Slot {
+            addr: EMPTY,
+            entry: Entry {
+                insn: Insn::Illegal,
+                len: 2,
+                // An empty slot's address may still be asked for, as a bad PC: `burst` leaves
+                // what may be a busy loop to the slow path.
+                may_loop: true,
+            },
+        };
+        let slots = vec![empty; SLOTS].into_boxed_slice();
+        CodeCache {
+            slots: slots
+                .try_into()
+                .unwrap_or_else(|_| unreachable!("SLOTS long")),
+        }
+    }
 }
 
 /// A copy starts empty: the cache only saves host time.
@@ -47,33 +67,19 @@ fn slot(halfword: usize) -> usize {
 
 impl CodeCache {
     /// The entry for the instruction at `addr` (even), if decoded.
-    #[inline]
-    pub fn get(&self, addr: u32) -> Option<Entry> {
-        let s = self.slots.get(slot(addr as usize >> 1))?;
-        (s.addr == addr).then_some(s.entry)
+    #[inline(always)]
+    pub fn get(&self, addr: u32) -> Option<&Entry> {
+        let s = &self.slots[slot(addr as usize >> 1)];
+        (s.addr == addr).then_some(&s.entry)
     }
 
     pub fn put(&mut self, addr: u32, entry: Entry) {
-        if self.slots.is_empty() {
-            let empty = Slot {
-                addr: EMPTY,
-                entry: Entry {
-                    insn: Insn::Illegal,
-                    word: 0,
-                    len: 2,
-                },
-            };
-            self.slots = vec![empty; SLOTS];
-        }
         self.slots[slot(addr as usize >> 1)] = Slot { addr, entry };
     }
 
     /// Empties what a write of `size` bytes at SDRAM offset `o` may change.
     #[inline]
     pub fn written(&mut self, o: usize, size: u8) {
-        if self.slots.is_empty() {
-            return;
-        }
         let first = o.saturating_sub(2) >> 1;
         let last = (o + size as usize - 1) >> 1;
         for h in first..=last {
@@ -91,8 +97,8 @@ mod tests {
         let mut c = CodeCache::default();
         let e = Entry {
             insn: Insn::Nop,
-            word: 0x0009,
             len: 2,
+            may_loop: false,
         };
         let at = |o: u32| 0x0C00_0000 + o;
         for o in [0x100, 0x102, 0x104, 0x106] {
