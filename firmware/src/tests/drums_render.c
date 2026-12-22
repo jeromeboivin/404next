@@ -2,6 +2,7 @@
    four0four-next-machine/tests/drums.rs). Writes 16-bit little-endian mono samples to the standard output.
      drums_render play <pattern 1..16> <frames>     the first bank's pattern from its start, as added to the bus
      drums_render bounce <pattern 1..16> <bars>     the same pattern's bounce, as written to the card
+     drums_render hit <2 x sound + side, from 0> <hits>             that sound alone, a second for each hit, at 8000
      drums_render receive                           standard input: 16-bit mono at 44.1 kHz, a transfer; output: the bank
                                                     it holds (struct dr_bank, big-endian as on the card), exit 1 if bad */
 #include <stdio.h>
@@ -9,10 +10,30 @@
 #include <string.h>
 #include "drums/modem.h"
 #include "drums/kit.h"
+#include "drums/extra_kit.h"
 
 static struct dr_bank B;
 static struct de E;
 static void md_record(struct md_rx *r, int tag, const u8 *d, int n) { (void)r; md_apply(&B, tag, d, n); }
+
+/* What drums.c's make_loops makes. */
+static struct dx_mem mem[DR_SOUNDS][2];
+static void make_loops(void) {
+    static struct px p;
+    void *room = malloc(8192 * 8);
+    int i;
+    for (i = 0; i < 2 * DR_SOUNDS; i++) {
+        const struct ps_sound *s = dx_kit[i >> 1][i & 1].ps;
+        struct ps_ready *r;
+        if (!s) continue;
+        r = calloc(1, PX_SIZE(s));
+        px_begin(&p, s, room, r, DX_SEED(i >> 1, i & 1));
+        while (!px_step(&p)) ;
+        mem[i >> 1][i & 1] = (struct dx_mem){ r, (short *)(r + 1) };
+    }
+    free(room);
+    E.dx = dx_kit; E.mem = mem;
+}
 
 static void out(float x) {
     int v = (int)x;
@@ -43,6 +64,22 @@ int main(int argc, char **argv) {
     }
     if (argc < 4) return 2;
     de_init(&E, &B);
+    if (!getenv("CLASSIC")) make_loops();
+    if (!strcmp(argv[1], "hit")) {                                     /* <2 x sound + side> <hits, a second each> */
+        for (i = atoi(argv[2]); n > 0; n--) {
+            int k;
+            B.knob[i >> 1][1] = i & 1 ? 255 : 0;
+            de_sound(&E, i >> 1, 127, 0, 0);
+            de_hit(&E, &E.lane[i >> 1 & 3]);
+            for (bar = 0; bar < 44100; bar += 32) {
+                memset(buf, 0, sizeof buf);
+                de_render(&E, buf, 8, 8000.0f, -1);
+                for (k = 0; k < 32; k++) out(buf[k]);
+            }
+            while (de_active(&E)) de_render(&E, buf, 8, 0.0f, -1);     /* the next one from silence */
+        }
+        return 0;
+    }
     E.pat = (u8)(atoi(argv[2]) - 1);
     if (!strcmp(argv[1], "play")) de_render(&E, buf, 8, 0.0f, -1);     /* the block that chose the pattern */
     de_start(&E);

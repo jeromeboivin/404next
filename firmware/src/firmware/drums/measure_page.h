@@ -41,13 +41,14 @@ static void me_line(const char *what, int plays) {
 
 /* Is the on-chip RAM the drums take (drums.ld) really theirs? Their code there against the file's, and what is left of
    it, filled at the start. */
-extern unsigned fast_image[], fast_start[], fast_end[], fast_bss_end[];
+extern unsigned fast_image[], fast_start[], fast_end[], fast_bss[], fast_bss_end[];
 #define ME_FAST_END ((volatile unsigned *)0xFFF90000)
 #define ME_FILL     0x5AA55AA5u
 static void me_ours(void) {
     volatile unsigned *p;
     unsigned bad = 0;
     for (p = fast_start; p < fast_end; p++) bad += *p != fast_image[p - fast_start];
+    for (p = fast_end; p < fast_bss; p++) bad += *p != ME_FILL;
     for (p = fast_bss_end; p < ME_FAST_END; p++) bad += *p != ME_FILL;
     me_str("on-chip RAM: "); me_int(bad); me_str(" words changed\r\n");
     me.saved = 1;
@@ -55,6 +56,7 @@ static void me_ours(void) {
 
 static void me_init(void) {
     volatile unsigned *p;
+    for (p = fast_end; p < fast_bss; p++) *p = ME_FILL;
     for (p = fast_bss_end; p < ME_FAST_END; p++) *p = ME_FILL;
     ME_CMT(8) = 0;                                         /* a count every 8 of the peripheral clock, no interrupt */
     ME_CMT(0xC) = 0xFFFF;
@@ -113,6 +115,7 @@ static void me_heaviest(void) {
     for (k = 0; k < (int)(sizeof B.sound / 42); k++) for (i = 0; i < 21; i++) *d++ = v[i];
     for (i = 0; i < DR_LANES; i++) for (k = 0; k < DR_STEPS; k++) B.pat[15].lane[i].trig[k] = 0x88;
     B.bpm = 240;
+    B.extra[0] = B.extra[1] = 0;
     put(C_TOUCH, 255, 0);
 }
 static void me_quiet(void) {

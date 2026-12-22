@@ -15,6 +15,7 @@ the [user guide](../../firmware/docs/USER_GUIDE.md#drums).
 | The transfer | `modem.h` | the PO-32's audio signal, both ways: sounds, patterns, knobs, tempo, chain |
 | The plugin | `drums.c` | the page, the audio interrupt, recording, bounces, the file `/404NEXT/DRUMS.BIN` |
 | The first bank | `kit.h` | 16 sounds and 8 patterns of ours, made by `src/tools/make_kit.py` from pythonic's own presets |
+| Metal and partials | `extra.h`, `extra_kit.h` | A prototype: [drums-live-metal-partials.md](drums-live-metal-partials.md) |
 
 It is a plugin ([ADR 0009](../adr/0009-plugins-on-the-card.md)), `DRUMS.PLG`; everything 404Next had stays as it was.
 

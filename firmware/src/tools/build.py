@@ -367,7 +367,7 @@ def build_plugin(name, out, base, room):
         run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.fast', f'{name}/{name}.elf', f'{name}/fast.bin'])
         f += open(os.path.join(SRC, name, 'fast.bin'), 'rb').read()
         assert syms['fast_image'] + syms['fast_end'] - syms['fast_start'] == base + len(f), f'{name}: the on-chip part'
-        assert syms['fast_start'] <= syms['dv_render'] < syms['fast_start'] + 0x4000 <= syms['E'], f'{name}: the pages'
+        assert syms['fast_end'] <= syms['fast_start'] + 0x8000 <= syms['E'], f'{name}: the pages'
     assert len(f) <= end - base <= room, f'{name}: {end - base} B of memory, more than {room}'
     assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x34504C, f'{name}: magic'
     f[4:8], f[16:20] = struct.pack('>I', base), struct.pack('>I', end)
@@ -402,6 +402,7 @@ def link_card_file(name, out, cf, ld, base, allow):
     # moving pointer, so a disassembly can't tell them from code
     bad = []
     for n, line in enumerate(r(['sh4-linux-gnu-gcc', *cf, '-S', name + '.c', '-o', '-']).splitlines(), 1):
+        line = re.sub(r'"(\\.|[^"\\])*"', '""', line)                  # tables are written as strings
         for part in line.split('!')[0].split(';'):
             m = re.sub(r'^\s*[\w.$]+:', '', part).split()
             if m and not m[0].startswith(('.', '#')) and (m[0] in DENY or m[0] not in allow): bad.append((n, m[0]))

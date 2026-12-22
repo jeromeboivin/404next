@@ -55,7 +55,7 @@ struct dr_bank {
     struct dr_pattern pat[DR_PATTERNS];
     u8 knob[DR_SOUNDS][2];                       /* each sound's pitch and morph, as the knobs left them */
     u8 bpm, swing, level, follow;                /* swing: twelfths of a step the off steps come late, 0..11 */
-    u8 nchain, spare[3];
+    u8 nchain, extra[2], spare;                  /* extra: a bit for each sound, 16 first, that plays as its struct dx_sound */
     u8 chain[DR_CHAIN];
 };
 
@@ -68,6 +68,9 @@ struct de_lane {
     float lev, atk;                              /* what the effect adds to the level and the attacks of this hit */
 };
 
+/* A section's partials and its loops of noise, as px_step makes them. ready is set last: until then the sound plays
+   as the bank has it. */
+struct dx_mem { const struct ps_ready *ready; const short *loops; };
 struct de {
     const struct dr_bank *b;
     struct de_lane lane[DR_LANES];
@@ -82,6 +85,10 @@ struct de {
     u8 bar;                                      /* counts pattern starts */
     u8 last;                                     /* the last step that played something */
     u8 skip[DR_LANES];                           /* a step (1..16) that lane leaves out once: it was just played by hand */
+    const struct dx_sound (*dx)[2];              /* metal and partials (extra.h): each sound's two sides; 0: none here */
+    const struct dx_mem (*mem)[2];               /* what is worked out for them */
+    struct mt mt[DR_LANES];                      /* and what plays, beside each lane's voice, or in its place */
+    struct ps ps[DR_LANES];
 };
 
 static void de_init(struct de *e, const struct dr_bank *b) {
@@ -90,8 +97,23 @@ static void de_init(struct de *e, const struct dr_bank *b) {
     for (i = 0; i < (int)sizeof *e; i++) p[i] = 0;
     e->b = b;
     e->tick = -1;
-    for (i = 0; i < DR_LANES; i++) { dv_init(&e->lane[i].v, 0x1234567u + 0x9E3779B9u * (u32)i); e->lane[i].snd = 255; }
+    mt_table();
+    for (i = 0; i < DR_LANES; i++) {
+        dv_init(&e->lane[i].v, 0x1234567u + 0x9E3779B9u * (u32)i);
+        e->lane[i].snd = 255;
+        e->mt[i].seed = 0x2345671u + 0x9E3779B9u * (u32)i;
+        e->ps[i].seed = 0x3456712u + 0x9E3779B9u * (u32)i;
+    }
 }
+
+/* The metal or the partials of what lane l plays, 0 for a classic sound: of the side the morph knob is nearer. */
+DM_INLINE const struct dx_sound *de_extra(const struct de *e, const struct de_lane *l) {
+    const struct dx_sound *d;
+    if (!e->dx || l->snd >= DR_SOUNDS || !((e->b->extra[0] << 8 | e->b->extra[1]) >> l->snd & 1)) return 0;
+    d = &e->dx[l->snd][l->morph >> 7];
+    return d->mt || (d->ps && e->mem && e->mem[l->snd][l->morph >> 7].ready) ? d : 0;
+}
+DM_INLINE int de_sounds(const struct de *e, int i) { return dv_active(&e->lane[i].v) || e->mt[i].st || e->ps[i].st; }
 
 /* ------------------------------------------------------------------ a sound with its knobs and its effect */
 
@@ -100,6 +122,7 @@ static void de_init(struct de *e, const struct dr_bank *b) {
 /* Pitch moves everything that has a frequency, and the times and the modulation with it. */
 DM_INLINE void de_pitch(float *n, float off) {
     float q = off * 0.25f;
+    n[DV_N] += off;                              /* all of it, for the metal and the partials */
     n[DV_FREQ] += off; n[DV_FFREQ] += off; n[DV_EQFREQ] += off;
     if (n[DV_ATK] > 0.0f) n[DV_ATK] -= q;
     if (n[DV_NATK] > 0.0f) n[DV_NATK] -= q;
@@ -147,25 +170,37 @@ static void de_effect(const struct de *e, const struct de_lane *l, float *n) {
 /* The lane's sound at its knobs, with the effect, into its voice. */
 static void de_prepare(struct de *e, struct de_lane *l) {
     const struct dr_sound *s = &e->b->sound[l->snd];
-    float n[DV_N], m, a, b;
+    const struct dx_sound *x;
+    struct ps *ps = &e->ps[l - e->lane];
+    float n[DV_N + 1], m, a, b;
     int i;
     if (l->fresh && !l->dirty && !e->fx) return;
     if (!(l->locked & 1)) l->pitch = e->b->knob[l->snd][0];
     if (!(l->locked & 2)) l->morph = e->b->knob[l->snd][1];
     m = (float)l->morph * (1.0f / 255.0f);
     if (e->fx == 7) m = (float)(e->fxt % DR_BAR) * (1.0f / DR_BAR);
+    x = de_extra(e, l);
     for (i = 0; i < DV_N; i++) {
-        a = (float)(int)s->side[0][i];
-        b = (float)(int)s->side[1][i];
+        a = (float)(int)(x ? x->n[i] : s->side[0][i]);
+        b = (float)(int)(x ? x->n[i] : s->side[1][i]);
         n[i] = (a + (b - a) * m) * (1.0f / 65536.0f);
     }
+    n[DV_N] = 0.0f;
     if (l->pitch != 128) de_pitch(n, DE_PITCH(l->pitch));
     if (e->fx) de_effect(e, l, n);
     for (i = 0; i < DV_N; i++) n[i] = dm_clamp(n[i], 0.0f, 1.0f);
-    dv_derive(&l->v.d, n);
-    dv_changed(&l->v, n);
     l->fresh = e->fx == 0;
     l->dirty = 0;
+    a = n[DV_N] == 0.0f ? 1.0f : dm_exp2(n[DV_N] * 9.965784285f);                         /* as dv_hz */
+    if (x && x->ps) {                            /* pitch and level are what a section takes of the knobs and effects */
+        b = n[DV_LEVEL];
+        ps->level = b <= 0.0666667f ? 0.0f : dm_exp10((60.0f * b - 49.0f - 1.0f / b) * 0.05f) * (0.5f * 0.75f);
+        ps->want = a;
+        return;
+    }
+    dv_derive(&l->v.d, n);
+    dv_changed(&l->v, n);
+    if (x) mt_derive(&e->mt[l - e->lane], x->mt, a);
 }
 
 /* The bank's sound n changed (its numbers or its knobs), or all of them (n < 0): heard at once. */
@@ -180,9 +215,23 @@ static void de_touch(struct de *e, int n) {
 #define DE_HIT(e, l)                             /* the tests' log */
 #endif
 static void de_hit(struct de *e, struct de_lane *l) {
+    const struct dx_sound *x;
+    const struct dx_mem *m;
+    int i = (int)(l - e->lane);
+    float vel = (float)(int)l->vel;
     de_prepare(e, l);
     DE_HIT(e, l);
-    dv_trigger(&l->v, (float)(int)l->vel);
+    x = de_extra(e, l);
+    if (!x || !x->mt) mt_release(&e->mt[i]);
+    if (x && x->ps) {
+        if (l->v.ost < DVS_RELEASE || l->v.nst < DVS_RELEASE) dv_choke(&l->v);
+        m = &e->mem[l->snd][l->morph >> 7];
+        ps_start(&e->ps[i], x->ps, m->ready, m->loops, vel);
+        return;
+    }
+    ps_release(&e->ps[i]);
+    dv_trigger(&l->v, vel);
+    if (x) mt_start(&e->mt[i], x->mt, vel);
 }
 
 /* Sound snd on its lane; pm: the step's own pitch and morph where locked says so (0 when played by hand). */
@@ -337,7 +386,10 @@ static void de_stop(struct de *e) {
 static int de_voices(struct de *e, float *out, int from, int to, float gain) {
     int i;
     if (to > from)
-        for (i = 0; i < DR_LANES; i++) dv_render(&e->lane[i].v, out + 4 * from, to - from, e->blk + (u32)from, gain);
+        for (i = 0; i < DR_LANES; i++) {
+            dv_render(&e->lane[i].v, &e->mt[i], out + 4 * from, to - from, e->blk + (u32)from, gain);
+            if (e->ps[i].st) ps_render(&e->ps[i], out + 4 * from, to - from, gain);
+        }
     return to;
 }
 
@@ -370,7 +422,7 @@ static void de_render(struct de *e, float *out, int nb, float gain, int ticks) {
                 l->gwait = 121;
                 de_hit(e, l);
             }
-            if (!((e->blk + (u32)b) & 31) && l->snd < DR_SOUNDS && dv_active(&l->v) &&
+            if (!((e->blk + (u32)b) & 31) && l->snd < DR_SOUNDS && de_sounds(e, i) &&
                 (l->dirty || (DE_MOVING >> e->fx & 1))) {
                 from = de_voices(e, out, from, b, gain);
                 l->dirty = 1;
@@ -383,7 +435,7 @@ static void de_render(struct de *e, float *out, int nb, float gain, int ticks) {
 }
 
 DM_INLINE int de_active(const struct de *e) {
-    return dv_active(&e->lane[0].v) || dv_active(&e->lane[1].v) || dv_active(&e->lane[2].v) || dv_active(&e->lane[3].v);
+    return de_sounds(e, 0) || de_sounds(e, 1) || de_sounds(e, 2) || de_sounds(e, 3);
 }
 
 #endif

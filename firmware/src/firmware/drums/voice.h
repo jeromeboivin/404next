@@ -9,6 +9,7 @@
 #ifndef DRUM_VOICE_H
 #define DRUM_VOICE_H
 #include "dmath.h"
+#include "extra.h"
 
 #define DV_SR 44100.0f
 
@@ -532,13 +533,16 @@ DM_INLINE float dv_shaper(const struct dv_drv *d, float x) {
     return (m + 1.0f) * c + 0.407407403f;
 }
 
-/* Adds nb blocks to out[0..4 nb), times gain; blk: the first block's number since power-on. */
-static void dv_render(struct dv *v, float *out, int nb, u32 blk, float gain) {
+/* Adds nb blocks to out[0..4 nb), times gain; blk: the first block's number since power-on; mt: the sound's metal, or 0. */
+static void dv_render(struct dv *v, struct mt *mt, float *out, int nb, u32 blk, float gain) {
     const struct dv_drv *d = &v->d;
-    float oe[4], ne[4], os[4], s, u, w, g;
-    int i, k, noise, osc, reset;
-    if (!dv_active(v)) return;
-    for (; nb > 0; nb--, blk++, out += 4) {
+    float oe[4], ne[4], os[4], me[32], *mp = me, s, u, w, g;
+    int i, k, noise, osc, reset, metal;
+    if (mt && !mt->st) mt = 0;
+    if (!dv_active(v) && !mt) return;
+    metal = mt != 0;
+    if (metal) mt_render(mt, me, nb);            /* 8 blocks at most */
+    for (; nb > 0; nb--, blk++, out += 4, mp += 4) {
         osc = v->ost != DVS_OFF;
         reset = 0;
         if (osc) { reset = dv_osc_env(v, oe); dv_osc(v, os, blk); if (reset) dv_reset_osc(v); }
@@ -552,7 +556,7 @@ static void dv_render(struct dv *v, float *out, int nb, u32 blk, float gain) {
             }
             v->smooth = (unsigned char)k;
         }
-        if (!osc && !noise && v->nst == DVS_OFF) {
+        if (!osc && !noise && v->nst == DVS_OFF && !metal) {
             if (dm_abs(v->es1) + dm_abs(v->es2) < 1e-5f || v->g[DVG_EQ] == 0.0f) {
                 v->es1 = v->es2 = 0.0f;
                 v->tail = 0;
@@ -569,6 +573,7 @@ static void dv_render(struct dv *v, float *out, int nb, u32 blk, float gain) {
                 v->ns2 += d->nf.p6 * w;
                 s += (d->nf.c1 * v->ns1 + d->nf.c2 * v->ns2 + d->nf.cv * w) * ne[k] * v->g[DVG_NOISE];
             }
+            if (metal) s += mp[k];
             s = dv_shaper(d, s * v->g[DVG_DRIVE]);
             if (v->g[DVG_EQ] != 0.0f) {
                 v->es1 += d->eq.p6 * v->es2;

@@ -28,7 +28,7 @@ const BLOCK: f64 = 200e6 * 32.0 / 44_100.0;
 /// The drums' slot of the extension's memory (browser/host.c).
 const SLOT: std::ops::Range<u32> = 0x0CE3_DC54..0x0CE5_4C54;
 /// What drums.ld puts in the on-chip RAM.
-const FAST: std::ops::Range<u32> = 0xFFF8_8000..0xFFF9_0000;
+const FAST: std::ops::Range<u32> = 0xFFF8_4000..0xFFF9_0000;
 const DMA1_END: u32 = 0x0C08_985C;
 
 /// Cycles (Iφ) a line takes to come from the SDRAM, best, likely and worst: 9, 12 and 16 bus clocks of 3.
@@ -750,7 +750,20 @@ fn drums(m: &mut Machine) {
     wait(m, ms(1500)).unwrap();
     tap(m, b("SUB PAD")).unwrap();
     m.bus.button(b("FUNC"), false);
-    wait(m, ms(500)).unwrap();
+    // The sections' loops of noise are made meanwhile, with interrupts out for a while at a time: how long, in
+    // instructions? The last of them is the cymbal's.
+    let (last, from) = (symbol("mem") + 29 * 8, m.bus.now);
+    let (mut out, mut most) = (0u32, 0u32);
+    while m.bus.peek(last, 4) == Some(0) {
+        assert!(m.bus.now < from + ms(10_000), "the loops are not made");
+        assert!(m.step().is_none());
+        out = if m.cpu.sr >> 4 & 15 == 15 { out + 1 } else { 0 };
+        most = most.max(out);
+    }
+    println!(
+        "loops made in {:.1} s, at most {most} instructions with interrupts out",
+        (m.bus.now - from) as f64 / ms(1000) as f64
+    );
     tap(m, b("SUB PAD")).unwrap();
     tap(m, b("CANCEL")).unwrap();
 }
@@ -804,6 +817,10 @@ enum Play {
     Nothing,
     Kit(u32),
     Heavy,
+    /// The bank's cymbal, 96 partials and four loops of noise, on all four lanes.
+    Partials,
+    /// The heaviest with a cowbell's metal on all four lanes.
+    Metal,
 }
 
 /// Where the plugin's `name` is, from `DRUMS_NM`.
@@ -823,10 +840,10 @@ fn play(m: &mut Machine, what: Play, fx: u8) -> String {
     let n = match what {
         Play::Nothing => return String::new(),
         Play::Kit(n) => n - 1,
-        Play::Heavy => 15,
+        Play::Heavy | Play::Partials | Play::Metal => 15,
     };
     let p = pats + n * 226;
-    if let Play::Heavy = what {
+    if n == 15 {
         // Every sound: a saw with a fast sine on its pitch, worked out for each oversampled sample; noise, in bursts
         // and never decaying; the shaper and the EQ. The order of voice.h's DV_*.
         let sound: [f32; 21] = [
@@ -839,6 +856,33 @@ fn play(m: &mut Machine, what: Play, fx: u8) -> String {
                     .write16(bank + 4 + k * 42 + i * 2, (v * 65535.0) as u16);
             }
         }
+        if let Play::Partials | Play::Metal = what {
+            // struct dx_sound: metal, section, the 21 numbers. struct dx_mem: the section's two parts (extra.h, seq.h).
+            let (dx, mem) = (symbol("dx_kit"), symbol("mem"));
+            let from = if let Play::Metal = what { 15 } else { 29 };
+            let words = |m: &Machine, a: u32, n: u32| -> Vec<u32> {
+                (0..n).map(|i| m.bus.peek(a + i * 4, 4).unwrap()).collect()
+            };
+            let (d, l) = (words(m, dx + from * 52, 13), words(m, mem + from * 8, 2));
+            assert!(d[0] != 0 || l[0] != 0, "the loops are not made yet");
+            for k in 0..32 {
+                for (i, w) in (0u32..).zip(&d) {
+                    m.bus.write32(dx + k * 52 + i * 4, *w);
+                }
+                for (i, w) in (0u32..).zip(&l) {
+                    m.bus.write32(mem + k * 8 + i * 4, *w);
+                }
+                if d[0] != 0 {
+                    for (i, v) in (0u32..).zip(sound) {
+                        m.bus.write16(dx + k * 52 + 8 + i * 2, (v * 65535.0) as u16);
+                    }
+                }
+            }
+        }
+        // struct dr_bank's extra: the sounds that play as their struct dx_sound, all or none.
+        let extra = if let Play::Heavy = what { 0 } else { 0xFF };
+        m.bus.write8(pats + 16 * 226 + 37, extra);
+        m.bus.write8(pats + 16 * 226 + 38, extra);
         for lane in 0..4 {
             for step in 0..16 {
                 m.bus.write8(p + lane * 48 + step, 0x88); // eight times in the step, accented
@@ -943,8 +987,21 @@ fn estimated_cycles() {
             all.push((format!("heaviest, effect {fx}{with}"), m, Play::Heavy, fx));
         }
         all.push((format!("pattern 4, effect 5{with}"), m, Play::Kit(4), 5));
+        for fx in [0, 5] {
+            all.push((
+                format!("partials, effect {fx}{with}"),
+                m,
+                Play::Partials,
+                fx,
+            ));
+            all.push((format!("metal, effect {fx}{with}"), m, Play::Metal, fx));
+        }
     }
-    const SHORT: [&str; 16] = [
+    const SHORT: [&str; 20] = [
+        "partials, effect 0",
+        "partials, effect 5",
+        "metal, effect 0",
+        "metal, effect 5",
         "1.07 alone, 12 pads let go",
         "pattern 2, 12 pads let go",
         "1.07 alone",
@@ -991,7 +1048,13 @@ fn estimated_cycles() {
                         wait(&mut m, ms(10)).unwrap(); // the panel's own delay, and measure's 5 ms
                         t = ms(35);
                     }
-                    let line = measure(&format!("{name}{state}"), &mut m, t);
+                    let mut line = measure(&format!("{name}{state}"), &mut m, t);
+                    // The FPU's stack starts as zeros and grows down.
+                    let stack = symbol("dr_stack");
+                    let used = (0..768)
+                        .find(|i| m.bus.peek(stack + i * 4, 4) != Some(0))
+                        .map_or(0, |i| 3072 - i * 4);
+                    line += &format!("  the drums' stack: {used} of 3072 bytes used\n");
                     done.lock().unwrap().insert(i, line);
                 }
             });

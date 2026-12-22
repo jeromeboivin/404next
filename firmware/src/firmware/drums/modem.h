@@ -259,7 +259,11 @@ static int md_apply(struct dr_bank *b, int tag, const u8 *d, int n) {
     int i, j, s, k;
     if (tag == MD_PATCH && n == 43 && ((d[0] >> 4) == 1 || (d[0] >> 4) == 2)) {
         u16 *w = b->sound[d[0] & 15].side[(d[0] >> 4) - 1];
-        for (i = 0; i < DV_N; i++) w[i] = (u16)(d[1 + 2 * i] | d[2 + 2 * i] << 8);
+        for (i = 0; i < DV_N; i++) {
+            u16 v = (u16)(d[1 + 2 * i] | d[2 + 2 * i] << 8);
+            if (v != w[i]) b->extra[(d[0] & 15) < 8] &= (u8)~(1u << (d[0] & 7));     /* another sound: just these numbers */
+            w[i] = v;
+        }
         return 1;
     }
     if ((tag == MD_PATTERN && n == 211 && d[0] < 16) || (tag == MD_SLOT && n == 1 && d[0] < 16)) {

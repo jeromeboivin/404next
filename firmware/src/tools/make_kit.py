@@ -92,6 +92,8 @@ def pattern(hits, fx):
         for s in range(a, b + 1): e[s] = a << 4 | (n & 15)
     return trig, e, acc
 
+# .extra: the sounds that play as make_extra.py's, with metal or partials (3, 7, 8, 11, 15). The numbers here are what is
+# sent in a transfer, and what plays without them.
 row = lambda v: ', '.join(map(str, v))
 with open(OUT, 'w') as f:
     f.write('/* 404Next drums: the first bank. Made by src/tools/make_kit.py: change it there. */\n'
@@ -109,5 +111,5 @@ with open(OUT, 'w') as f:
         f.write('        { .lane = {\n')
         for l in t: f.write(f'            {{ {{ {row(l)} }}, KL }},\n')
         f.write(f'          }}, .fx = {{ {row(e)} }}, .accent = {{ {acc & 255}, {acc >> 8} }} }},\n')
-    f.write('    },\n    .knob = { ' + ', '.join(['{ 128, 0 }'] * 16) + ' },\n    .bpm = 120, .level = 100,\n};\n\n#endif\n')
+    f.write('    },\n    .knob = { ' + ', '.join(['{ 128, 0 }'] * 16) + ' },\n    .bpm = 120, .level = 100, .extra = { 0x44, 0xC4 },\n};\n\n#endif\n')
 print(f'wrote {os.path.normpath(OUT)}')

@@ -122,7 +122,9 @@ fn error_db(got: &[i32], want: &[i32]) -> f64 {
 fn a_pattern_sounds_as_the_engine_on_this_computer() {
     let Some(mut m) = machine(None) else { return };
     open(&mut m);
-    for (n, pad) in [(1, "1"), (4, "4"), (8, "8")] {
+    // The sections' loops of noise are made in some three seconds; pattern 6 has the ride, the last but one.
+    wait(&mut m, ms(4000)).unwrap();
+    for (n, pad) in [(1, "1"), (4, "4"), (6, "6"), (8, "8")] {
         let mut m = m.clone();
         // PATTERN SELECT and a key: the pattern.
         m.bus.button(b("PATTERN SELECT"), true);
@@ -269,7 +271,7 @@ fn the_drums_leave_the_processor_free() {
     wait(&mut m, ms(500)).unwrap();
     // The drums' slot of the extension's memory (browser/host.c), and their part of the on-chip RAM (drums.ld).
     let slot = 0x0CE3_DC54..0x0CE5_4C54u32;
-    let fast = 0xFFF8_8000..=0xFFF8_FFFFu32;
+    let fast = 0xFFF8_4000..=0xFFF8_FFFFu32;
     let (from, mut inside, mut most) = (m.bus.now, 0u64, 0u64);
     let (mut run, mut outside) = (0u64, 0u64);
     while m.bus.now < from + ms(2000) {

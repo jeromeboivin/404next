@@ -207,6 +207,20 @@ static void test_modem(void) {
         for (j = 0; j < (int)sizeof bank && ((u8 *)&got)[j] == ((u8 *)&bank)[j]; j++) ;
         CHECK(j == (int)sizeof bank, "way %u: byte %d of the bank is not what was sent", i, j);
     }
+    {   /* sounds received over a bank: those that are new play as their numbers say, without metal or partials */
+        u8 d[43] = { 0 };
+        got = bank;
+        got.extra[0] = got.extra[1] = 0xFF;
+        for (i = 0; i < 3; i++) {
+            static const u8 which[3] = { 2, 9, 14 };
+            const u16 *w = bank.sound[which[i]].side[1];
+            d[0] = (u8)(0x20 | which[i]);
+            for (k = 0; k < DV_N; k++) { d[1 + 2 * k] = (u8)w[k]; d[2 + 2 * k] = (u8)(w[k] >> 8); }
+            if (i) d[5] ^= 1;                    /* the first is the same sound again */
+            CHECK(md_apply(&got, MD_PATCH, d, 43) == 1, "sound %d not taken", which[i]);
+        }
+        CHECK(got.extra[0] == 0xBD && got.extra[1] == 0xFF, "extra sounds %02x%02x after a transfer", got.extra[0], got.extra[1]);
+    }
     s = transfer(1, 0.5, 0, 0, 400000);
     CHECK(s == MDR_BAD || s == MDR_DONE, "a click ends in state %d", s);
     /* a wrong byte anywhere is found */

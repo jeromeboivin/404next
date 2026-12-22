@@ -156,7 +156,7 @@ should run at two to four times real time. Estimated by reasoning, not run throu
 
 The SH7263 has 64 KB of RAM of its own, which takes one cycle where a line of the SDRAM takes 40. Since 2026-12-22
 the drums' code for the interrupt (20 KB) and what it changes (5 KB: the engine, the buffer, the stack) are there, at
-0xFFF88000 (`drums.ld`, `fast_load`). The sound is the same to the last bit, and so is the number of instructions.
+0xFFF88000 (`drums.ld`, `fast_load`). [Live metal and partials](drums-live-metal-partials.md) take a page more, from 0xFFF84000. The sound is the same to the last bit, and so is the number of instructions.
 
 Percent of a block, estimated, SDRAM at 36 cycles, before → after:
 

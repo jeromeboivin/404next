@@ -18,6 +18,7 @@
 #include "../plugin.h"
 #include "modem.h"
 #include "kit.h"
+#include "extra_kit.h"
 
 #define BTN_FX1    25            /* FX 1..5 and MFX: 25..30, left to 1.07 */
 #define BTN_RESAMPLE 33
@@ -54,6 +55,7 @@ static struct mixhook dr_link;
 static struct dr_bank B;         /* the sounds and patterns that play */
 static struct dr_bank N;         /* those being received */
 static struct de E, E2;          /* what is heard; a bounce's */
+static struct dx_mem mem[DR_SOUNDS][2];                 /* the partials and loops made for them: make_loops */
 static struct md_tx tx;
 static struct md_rx rx;
 static u8 frame[MD_FRAME];
@@ -71,6 +73,7 @@ static struct {
     volatile u8 knobrec;         /* bit 0 pitch, 1 morph: steps of the sound `sel` going by take the knob's place */
     volatile u8 sel;             /* the sound chosen, 0..15 */
     volatile u8 changed;         /* the interrupt wrote into the bank */
+    volatile u8 made;            /* a section became ready */
     unsigned seqt, inn;          /* 1.07's sequencer tick, and the input's block count, last seen */
     int idle, locked;            /* blocks since that tick moved; the drums run on it */
     int step;                    /* the last step seen */
@@ -177,18 +180,32 @@ static void dr_record(void) {
     }
 }
 
+/* The modem's part of a block: apart, for it to stay out of the on-chip RAM. */
+static __attribute__((noinline)) void modem_send(int n) {
+    int i;
+    for (i = 0; i < n; i++) buf[i] = md_tx_sample(&tx) * 3454.0f;                 /* 0.85 of full scale once out */
+    if (tx.done) a.sending = 0;
+}
+static __attribute__((noinline)) void modem_receive(void) {
+    const short *in;
+    int i;
+    if (*(volatile unsigned *)(IN + 12) == a.inn) return;              /* a new block of the input: channels 0 and 1 */
+    a.inn = *(volatile unsigned *)(IN + 12);
+    in = (const short *)(*(volatile unsigned *)(IN + 4) + ((unsigned)IN[0] << 10));
+    for (i = 0; i < 32; i++) md_rx_sample(&rx, (float)(in[i] + in[i + 32]) * (1.0f / 65536.0f));
+    if (rx.state == MDR_DONE || rx.state == MDR_BAD) a.receiving = 0;
+}
+
 /* Adds n frames to the first bus of the block 1.07's mixer just wrote. Through dr_fp. */
 static void dr_mix(int block, int n) {
     short *out = (short *)block;
-    const short *in;
     float g = (float)(int)B.level * UNIT;
     int i, v, t;
+    if (a.made) { a.made = 0; de_touch(&E, -1); }
     while (cmd.rd != cmd.wr) { dr_command(cmd.q[cmd.rd & 31]); cmd.rd++; }
     for (i = 0; i < n; i++) buf[i] = 0.0f;
-    if (a.sending) {
-        for (i = 0; i < n; i++) buf[i] = md_tx_sample(&tx) * 3454.0f;             /* 0.85 of full scale once out */
-        if (tx.done) a.sending = 0;
-    } else {
+    if (a.sending) modem_send(n);
+    else {
         t = dr_follow();
         de_render(&E, buf, n >> 2, g, t);
         dr_record();
@@ -200,12 +217,7 @@ static void dr_mix(int block, int n) {
         v = out[i + 32] + t;
         out[i + 32] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }
-    if (a.receiving && *(volatile unsigned *)(IN + 12) != a.inn) {     /* a new block of the input: channels 0 and 1 */
-        a.inn = *(volatile unsigned *)(IN + 12);
-        in = (const short *)(*(volatile unsigned *)(IN + 4) + ((unsigned)IN[0] << 10));
-        for (i = 0; i < 32; i++) md_rx_sample(&rx, (float)(in[i] + in[i + 32]) * (1.0f / 65536.0f));
-        if (rx.state == MDR_DONE || rx.state == MDR_BAD) a.receiving = 0;
-    }
+    if (a.receiving) modem_receive();
 }
 
 static int dr_busy(void) {
@@ -685,6 +697,7 @@ static void bounce_block(int x, int y) {
 static void bounce_start(int x, int y) {
     (void)x; (void)y;
     de_init(&E2, &B);
+    E2.dx = dx_kit; E2.mem = mem;
     E2.pat = E.pat;
     if (u.bsound) { de_sound(&E2, a.sel, 64, 0, 0); de_hit(&E2, &E2.lane[a.sel & 3]); bo.pre = 0; bo.left = 1; return; }
     de_start(&E2);
@@ -768,7 +781,42 @@ static void bounce(void) {
     u.err = 0;
 }
 
+/* The sections' loops of noise, once the page was opened: about 40 ms of each 100 ms tick until all are made, each call a
+   few microseconds with interrupts out. The memory is 1.07's heap's, kept: a sound that gets none plays as the bank has
+   it. */
+static struct { struct px p; void *room; struct ps_ready *r; int next, busy, done; } mk;
+static void mk_begin(int s, int side) { px_begin(&mk.p, dx_kit[s][side].ps, mk.room, mk.r, DX_SEED(s, side)); }
+static void mk_step(int x, int y) {
+    (void)x; (void)y;
+    if (!mk.busy) { mk_begin(mk.next >> 1, mk.next & 1); mk.busy = 1; }
+    else if (px_step(&mk.p)) mk.busy = 2;
+}
+static void make_loops(void) {
+    const struct ps_sound *s;
+    int n;
+    if (mk.done || !u.hooked || a.sending || a.receiving) return;
+    if (!mk.room && !(mk.room = R_MALLOC(8192 * 8))) { mk.done = 1; return; }
+    for (n = 0; n < 1000; n++) {
+        while (!mk.busy) {
+            if (mk.next == DR_SOUNDS * 2) { R_FREE(mk.room); mk.done = 1; return; }
+            s = dx_kit[mk.next >> 1][mk.next & 1].ps;
+            if (s && (mk.r = R_MALLOC(PX_SIZE(s)))) break;
+            mk.next++;
+        }
+        dr_fp(mk_step, 0, 0);
+        if (mk.busy == 2) {
+            struct dx_mem *m = &mem[mk.next >> 1][mk.next & 1];
+            m->loops = (const short *)(mk.r + 1);
+            *(const struct ps_ready *volatile *)&m->ready = mk.r;
+            a.made = 1;
+            mk.busy = 0;
+            mk.next++;
+        }
+    }
+}
+
 static void dr_tick(int ms) {
+    make_loops();
     ME(me_save(); return;)
     if (u.bn == 3) { bounce(); u.bn = 4; }
     if (!u.dirty) return;
@@ -778,7 +826,7 @@ static void dr_tick(int ms) {
     save();
 }
 
-static void init_fp(int x, int y) { (void)x; (void)y; de_init(&E, &B); E.pat = B.chain[0]; }
+static void init_fp(int x, int y) { (void)x; (void)y; de_init(&E, &B); E.dx = dx_kit; E.mem = mem; E.pat = B.chain[0]; }
 
 /* What drums.ld puts in the on-chip RAM: the code and constants from the end of the file, the rest cleared. The CPU
    doesn't cache that RAM: nothing to purge. */
