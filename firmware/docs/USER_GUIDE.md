@@ -1,7 +1,7 @@
 # 404Next user guide
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds seven things, each with its own controls;
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds nine things, each with its own controls;
 everything else works as with Roland's firmware:
 
 | Feature | How to open it | Control |
@@ -12,6 +12,8 @@ everything else works as with Roland's firmware:
 | [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
 | [Sample browser](#sample-browser) | **SHIFT + SUB PAD** on the main screen | Pads, bank buttons, CTRL 1, REC, CANCEL |
+| [Step entry](#step-entry) | **SHIFT + SUB PAD**, then **PATTERN SELECT** | Pads (steps), CTRL 1–3, REC, CANCEL |
+| [Drums](#drums) | **SHIFT + SUB PAD**, twice | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
 | [Sidechain](#sidechain) | **SHIFT + SUB PAD**, then **SUB PAD** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
 
 Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`, sidechain off) play bit-for-bit as stock.
@@ -355,8 +357,8 @@ an import.
 
 The sidechain lets one or more pads, the **keys**, turn the other pads down while they sound, and lets them come
 back as the keys fade: the pumping of a kick under pads or a loop. It works like the SP-404MkII's SIDE CHAIN,
-with the same four settings, but you choose pads instead of buses. It is part of the sample browser's file, so the
-card needs `/404NEXT/BROWSER.BIN` (see [Setting up the card](#setting-up-the-card)).
+with the same four settings, but you choose pads instead of buses. The card needs `/404NEXT/BROWSER.BIN` (see
+[Setting up the card](#setting-up-the-card)) and, next to it, `SIDECHN.PLG`.
 
 ### Opening it
 
@@ -418,7 +420,7 @@ Step entry lets you write a pattern one step at a time on the pads, as the SP-40
 a sample, then light the steps it plays on. The result is an ordinary pattern: it plays from its pad in pattern mode,
 is kept on the card, and you can still record over it in real time.
 
-It is part of the browser's file, so the card needs `/404NEXT/BROWSER.BIN` (see Setting up the card above).
+The card needs `/404NEXT/BROWSER.BIN` (see Setting up the card above) and, next to it, `STEPS.PLG`.
 
 ### Opening it
 
@@ -490,6 +492,120 @@ pattern still play.
 |---|---|
 | `FUL` | The pattern holds the most steps step entry can keep (4096), or the card is full |
 | `UnS` | The pattern's file could not be read: it opens empty |
+
+## Drums
+
+A drum machine that makes its own sounds, after Teenage Engineering's PO-32: 16 sounds, 16 patterns of 16 steps, 16
+effects to hold down, and two knobs. It exchanges sounds and patterns with a PO-32 by audio, and puts what it plays
+onto pads. It is a **prototype**: so far it has run in the emulator only, not on an SP-404.
+
+It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/DRUMS.PLG` on the card.
+
+### Opening it
+
+Press **SHIFT + SUB PAD** (the browser opens), and **SHIFT + SUB PAD** again: the display shows `P 1`, the pattern. The
+same buttons go back to the browser. **CANCEL** closes the page; the drums play on under everything else, and
+SHIFT + SUB PAD brings the page back.
+
+### The keys
+
+The 12 pads are keys 1 to 12, and **BANK A to D** are keys 13 to 16:
+
+| | | | |
+|---|---|---|---|
+| pad 1 | pad 2 | pad 3 | pad 4 |
+| pad 5 | pad 6 | pad 7 | pad 8 |
+| pad 9 | pad 10 | pad 11 | pad 12 |
+| BANK A | BANK B | BANK C | BANK D |
+
+The four sounds of a column share one voice: one at a time sounds.
+
+### Playing
+
+| Do | To |
+|---|---|
+| **SUB PAD** | play, stop |
+| A key, stopped | play its sound, and choose it (its LED is lit) |
+| A key held, playing | mute its column |
+| **EXT SOURCE** held + a key | choose a sound; while playing, hear its column alone |
+| **SHIFT** held + a key | play its sound at any time |
+| **CTRL 1**, **CTRL 2** | the chosen sound's pitch (`-15` to ` 15` semitones) and morph (`b 0` to `b99`), between its two versions |
+| **CTRL 3** | the drums' level |
+| **HOLD** held + a key | an effect, for as long as the key is held |
+| **PATTERN SELECT** held + a key | the pattern; more keys, one after another, make a chain of up to 64 (`C 2`…) |
+| **TIME/BPM** | tempo 80, 120, 140 |
+| **TIME/BPM** held + **CTRL 2** | tempo, 60 to 240 |
+| **TIME/BPM** held + **CTRL 1** | swing, `S 0` to `S11` |
+| **TIME/BPM** held + a key | level, in 16 steps |
+| **TAP TEMPO** | tempo, from your taps |
+| **FX 1–5**, **MFX** | the SP-404's own effects, as always |
+
+### Writing patterns
+
+Press **REC** (lit; the display shows the sound, `S 1`): the keys are now the 16 steps, and light where the chosen sound
+plays. REC again goes back to playing.
+
+| Do | To |
+|---|---|
+| A key | put the chosen sound on that step, or take it off |
+| A key held + **CTRL 1** or **CTRL 2** | give that step a pitch or morph of its own |
+| A key held + **TIME/BPM** | hits in the step: `N 1`, `2`, `3`, `4`, `6`, `8` |
+| **BANK E** held + a key | an accent on that step |
+| **SHIFT** held + a key, playing | record the sound as you play it, on the nearest step |
+| **HOLD** held + a key, playing | record the effect into the steps that go by |
+| **HOLD** held alone, playing | remove the effects from the steps that go by |
+| **REC** held + **CTRL 1** or **CTRL 2**, playing | record the knob into the sound's steps that go by |
+| **REC** held + **PATTERN SELECT** + a key | copy the pattern to another |
+| **DEL** + **PATTERN SELECT** | clear the pattern |
+| **DEL** + **HOLD** | clear the pattern's effects |
+| **DEL** + a key | clear the step, for every sound; with REC dark, clear that key's sound from the pattern |
+| **DEL** + **EXT SOURCE** + a key | put back the sound that key had at first |
+
+### The effects
+
+| Key | Shows | Effect | Key | Shows | Effect |
+|---|---|---|---|---|---|
+| 1 | `LO` | an octave down, half speed | 9 | `NOI` | more noise |
+| 2 | `DST` | distortion | 10 | `6-8` | 6/8 time |
+| 3 | `LNG` | longer | 11 | `TRI` | the step repeated, triplets |
+| 4 | `DLY` | delay | 12 | `RPT` | the step repeated, fast |
+| 5 | `LFO` | pitch up and down | 13 | `FN` | frequency modulation |
+| 6 | `EQ` | an EQ sweep | 14 | `FLA` | flam |
+| 7 | `PHR` | pitch and morph sweep | 15 | `SFT` | soft attack |
+| 8 | `UP` | pitch rising | 16 | `BAL` | bouncing ball |
+
+The display draws M as N.
+
+### Putting it on a pad
+
+- **RESAMPLE** (`bnC`): choose the bank and pad (free pads blink), then **REC**. The pattern, or the whole chain, lands on the
+  pad cut exactly to its bars, ready to loop. **CTRL 1** makes it go round 1, 2, 4 or 8 times. A pad that has a sample asks
+  once more (`rEP`); CANCEL goes back.
+- **EXT SOURCE** held + **RESAMPLE**: the chosen sound alone.
+- **As it plays:** close the page with the drums playing, and use the SP-404's own resampling. It records them with your
+  pads and effect.
+
+### With the SP-404's patterns
+
+**BANK E** held + **TIME/BPM** (`SYN`, TIME/BPM lit): the drums start, stop and keep time with the SP-404's own patterns.
+The same again: their own tempo (`INT`).
+
+### Exchanging with a PO-32
+
+The PO-32 sends and receives its contents as sound. Everything goes at once: 16 sounds with their knobs, 16 patterns,
+the chain, tempo and swing. It takes about 35 seconds.
+
+- **To send:** turn the SP-404's effects off, connect its output to the PO-32's input, start receiving on the PO-32, then
+  hold **REC** and press **EXT SOURCE**. The display shows `SND`, then how much is done, and `don`. Turn your speakers down.
+- **To receive:** connect the PO-32's output to the SP-404's line input, hold **BANK E** and press **EXT SOURCE** (`rdY`), then
+  send on the PO-32. The display counts what arrives (`r12`) and ends with `don`, or `Err`. **Receiving replaces all
+  your sounds and patterns**, and only once everything has arrived without a mistake.
+- **CANCEL** or SUB PAD stops either.
+
+### Saving
+
+Everything is saved on the card by itself, half a second after your last change, in `/404NEXT/DRUMS.BIN`. Copy that file
+to keep a set; delete it to go back to the first sounds and patterns.
 
 ## What else changes
 

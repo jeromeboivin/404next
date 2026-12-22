@@ -2,6 +2,14 @@
 
 ## Unreleased (3.01)
 
+- **Drums** (prototype, checked in the emulator only): SHIFT + SUB PAD twice. A drum synth and sequencer after the
+  PO-32's: 16 sounds, 16 patterns, chains, 16 effects, pitch and morph knobs, on the 12 pads and BANK A–D. Bounces to a
+  pad, follows the SP-404's patterns, and exchanges sounds and patterns with a PO-32 by audio, both ways. See the user
+  guide.
+- **Plugins:** the sidechain, step entry and the drums are files of their own next to `BROWSER.BIN` in `/404NEXT`:
+  `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`. One left out takes only its feature away. They run in 128 KB of Roland's free
+  memory instead of 16, so the update file and `BROWSER.BIN` must be of the same release: 3.00's don't mix with these.
+
 - **Live resample:** RESAMPLE with a pattern playing. The pattern plays on and is heard while you choose the
   destination (pads holding a sample stay silent there), through the recording and after it. The final REC records
   at once, wherever the pattern is (1.07 stopped the pattern, and waited for the next pad or note). All 12 voices play

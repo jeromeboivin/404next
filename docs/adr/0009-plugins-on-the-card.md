@@ -1,0 +1,34 @@
+# Card-loaded features are plugins, one file each, behind one host
+
+[ADR 0007](0007-one-extension-file-for-every-card-loaded-feature.md) put every card-loaded feature in one file sharing
+16 KB. The browser, the sidechain and step entry nearly filled it, each reached into the others' code, and the drums
+([milestone](../plans/drums-milestone.md)) need 64 KB. We decided that the file the update file loads
+(`/404NEXT/BROWSER.BIN`: the browser, and a small host) loads the other features itself, each from a file of its own in
+`/404NEXT`: `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`. The loader in the update file, full to the byte, keeps knowing one
+path and one address, which was ADR 0007's reason against a second file.
+
+- **A plugin is linked for its own place** in the extension's RAM, and starts with a header (`plugin.h`): magic with the
+  interface's version, base, size, checksum, and its entry points. The host leaves out a file that is missing, damaged,
+  or made for another version or place; the rest works on. `build.py` and `host.c` both list the places, and the build
+  stops if they differ.
+- **The host gives plugins** the pages (one is on at a time), links in the audio interrupt's mixer chain, and Roland's
+  import of a file onto a pad. All else a plugin takes from 1.07 is in `plugin.h`, once.
+- **The reserved RAM grows from 16 to 128 KB**, taken from the bottom of Roland's heap (1.4 MB) as before. That is the
+  main change to the update file, so its patch data must be made again for the next release. The interface version in
+  `ext.h` goes from 1 to 2: an update file of 3.00 refuses this `BROWSER.BIN` rather than letting plugins run over its
+  heap, and this update file refuses 3.00's.
+
+## Considered Options
+
+- **One larger file (ADR 0007 as it stands):** one file to copy. Rejected: a card without the drums would still give
+  them its RAM and load time, and a change to one feature is a new build of all of them.
+- **Position-independent plugins, placed as loaded:** no fixed places. Rejected: SH-2A code for that is larger and
+  slower, in the audio interrupt above all, and there are four plugins, not forty.
+- **Loading a page's plugin when it opens, over the last one's place:** less RAM. Rejected: the sidechain and the drums
+  work while other pages are on.
+
+## Consequences
+
+- Supersedes ADR 0007. The rename to `404NEXT.BIN` it planned is not done here; it can still be, with the loader's path.
+- An owner copies four files instead of one; those left out only take their feature away.
+- The four places fill the 128 KB; 28 KB of the drums' are unused. A fifth plugin takes from those, or from the heap.

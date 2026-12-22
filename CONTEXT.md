@@ -75,8 +75,26 @@ An SD card formatted by an SP-404 itself: the format marks the card's MBR and wr
 _Avoid_: initialized card, compatible card
 
 **Extension file**:
-The file `/404NEXT/404NEXT.BIN` on the card that holds the extensions loaded on first use (the sample browser, pattern render), released next to the update file. Until 3.00 it held only the browser and was called `BROWSER.BIN`.
-_Avoid_: browser file, plugin, module
+The file `/404NEXT/BROWSER.BIN` on the card that the update file loads on first use: the sample browser, and the host that loads the plugins.
+_Avoid_: module
+
+**Plugin**:
+A feature in a file of its own next to the extension file (`SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`), loaded by the host if it is there; without it only that feature is missing.
+_Avoid_: extension (for one of these), module
+
+**Host**:
+The part of the extension file that loads the plugins and gives them their page, the audio and Roland's import.
+
+**Drums**:
+The plugin with a drum synth and sequencer of its own, after the PO-32's. Its **keys** are the 12 pads and BANK A to D.
+_Avoid_: PO-32, Tonic (Teenage Engineering's product)
+
+**Bounce**:
+A pattern of the drums rendered straight to a pad, without being played.
+_Avoid_: resample (that is Roland's own, which records what plays)
+
+**Transfer**:
+The drums' sounds and patterns sent or received as sound, in the PO-32's format.
 
 **Patcher**:
 The tool a user runs on their own copy of Roland's update file to produce an update file containing the extensions.

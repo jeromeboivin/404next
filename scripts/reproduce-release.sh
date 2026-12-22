@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuilds the firmware fork from source and checks it is byte-identical to the release that the
-# fork's patcher produces, and that the sample browser's BROWSER.BIN matches the hash in the patch data.
+# fork's patcher produces, and that the card's files, BROWSER.BIN and the plugins, match the hashes in the patch data.
 # With Node, it also runs the web patcher's code on Roland's file and compares it with the build; with
 # Playwright too, it drives the page in a browser.
 #
@@ -27,6 +27,15 @@ c=$(sha256sum "$OUT/BROWSER.BIN" | cut -d' ' -f1)
 d=$(python3 -c 'import json,sys; s=open(sys.argv[1]).read(); print(json.loads(s[s.index("{"):s.rindex("}")+1])["browser"]["sha256"])' "$ROOT/firmware/docs/patch-data.js")
 echo "BROWSER.BIN: $c"
 if [ "$c" = "$d" ]; then echo "matches the patch data"; else echo "BROWSER.BIN DIFFERENT from the patch data ($d)" >&2; exit 1; fi
+python3 - "$ROOT/firmware/docs/patch-data.js" "$OUT" <<'PY'
+import glob, hashlib, json, os, sys
+s = open(sys.argv[1]).read()
+want = {f: h['sha256'] for f, h in json.loads(s[s.index('{'):s.rindex('}') + 1]).get('plugins', {}).items()}
+got = {os.path.basename(p): hashlib.sha256(open(p, 'rb').read()).hexdigest() for p in glob.glob(os.path.join(sys.argv[2], '*.PLG'))}
+if want != got:
+    sys.exit(f'the plugins DIFFER from the patch data: {sorted(got)} built, {sorted(want)} recorded')
+print('plugins:', ', '.join(sorted(got)), 'match the patch data')
+PY
 
 # The web patcher (firmware/docs): its code in Node, then the page in a browser if Playwright is installed.
 if command -v node > /dev/null; then

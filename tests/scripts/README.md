@@ -45,7 +45,7 @@ aiff = false       # its file is an AIFF instead of a WAV
 A1 = "tone"        # (the pads crate, `four0four-next-pads`; needs an `sp404` card)
 
 [build_files]      # the build's own files, put on the card before power-on: the file of that name
-"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"   # next to the update file (a script fails without it)
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"   # next to the update file (a script fails without it); plugins the same: "SIDECHN.PLG"
 
 [patterns.A1]      # a pattern put on pad A1 in pattern mode before power-on, as a computer writes it
 bars = 1           # (the pads crate's codec; needs an `sp404` card). Hits are a pad, `@`, then the bar,

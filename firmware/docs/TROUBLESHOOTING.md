@@ -37,6 +37,10 @@ the bank's own samples with the slices' speeds, mute groups and pans. See [INSTA
 page, on the card in the slot (see [INSTALL.md](INSTALL.md), "Add the sample browser"). The browser opens from the
 main screen in sample mode only: with SELECT lit, or on another page, the combination does nothing.
 
+**A page doesn't open from the browser** (SUB PAD for the sidechain, PATTERN SELECT for step entry, SHIFT + SUB PAD for
+the drums). Its file is missing from `/404NEXT` on the card, or is of another release: `SIDECHN.PLG`, `STEPS.PLG`,
+`DRUMS.PLG`. Copy them all from the same release as `BROWSER.BIN`, then switch the SP-404 off and on.
+
 **The browser shows `ENP`.** The library is empty: put folders of WAV or AIFF files inside `/LIBRARY` at the root of
 the card. Files directly in `/LIBRARY`, folders inside folders, hidden files and other file types are not listed.
 

@@ -1,5 +1,7 @@
 # One extension file for every card-loaded feature: /404NEXT/404NEXT.BIN
 
+Superseded by [ADR 0009](0009-plugins-on-the-card.md): one file each, loaded by a host.
+
 [ADR 0004](0004-load-the-sample-browser-from-the-card.md) put the sample browser's code in a card file,
 `/404NEXT/BROWSER.BIN`, and said later extensions could be loaded the same way. Pattern render is the first. The
 loader in the update file knows one path, one base address and one state, and the free area it lives in is full

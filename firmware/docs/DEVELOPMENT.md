@@ -97,6 +97,15 @@ before writing:
 The packer keeps Roland's compressed stream and rewrites only the tokens that touch changed bytes, so the
 file differs from Roland's as little as possible.
 
+## Plugins
+
+The features loaded from the card are plugins behind one host (`../../docs/adr/0009-plugins-on-the-card.md`). To add one: write
+`src/firmware/<name>/<name>.c` with `PLUGIN(...)` from `plugin.h`, give it a place in `PLUGINS` in `src/tools/build.py`
+and the same in `slots` in `browser/host.c`, and a `PG_` page. The build checks the two lists agree. Only the drums
+use floating point, through `dr_fp` in `drums/drums.c`: read the comment there first.
+
+`../scripts/play-firmware.sh` builds everything and opens it in the emulator's window.
+
 ## Tests
 
 ```
@@ -114,19 +123,19 @@ copy hooks).
 
 ## Releasing
 
-1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`. It also writes the sample
-   browser's `out/BROWSER.BIN`.
+1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`. It also writes the
+   card's files, `out/BROWSER.BIN` and the plugins `out/*.PLG`.
 2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware.
 3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
    `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
-   `out/BROWSER.BIN`'s hash); `../scripts/reproduce-release.sh` checks both files against the data. With Node
+   the card's files' hashes); `../scripts/reproduce-release.sh` checks all the files against the data. With Node
    installed it also runs `check_web_patch.js` against the build, and with Playwright `check_web_page.js`.
 4. Run the host tests above (`reproduce-release.sh` already compares `patch.py` and, with Node, the web patcher
    with the build).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and
    the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
-6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN` attached (it is
+6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN` and the `.PLG` files attached (they are
    only this project's code; never attach `sp404sx_up.bin`).
 
 Never commit `sp404sx_up.bin` files (stock or built): they are Roland's code. `.gitignore` excludes them.
