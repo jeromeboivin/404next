@@ -101,7 +101,8 @@ file differs from Roland's as little as possible.
 
 The features loaded from the card are plugins behind one host (`../../docs/adr/0009-plugins-on-the-card.md`). To add one: write
 `src/firmware/<name>/<name>.c` with `PLUGIN(...)` from `plugin.h`, give it a place in `PLUGINS` in `src/tools/build.py`
-and the same in `slots` in `browser/host.c`, and a `PG_` page. The build checks the two lists agree. Only the drums
+and the same in `slots` in `browser/host.c`, a `PG_` page, and its place and name in the menu (`m_order` and
+`m_name` in `browser/host.c`). The build checks the two lists of places agree. Only the drums
 use floating point, through `dr_fp` in `drums/drums.c`: read the comment there first.
 
 `../scripts/play-firmware.sh` builds everything and opens it in the emulator's window.

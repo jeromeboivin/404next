@@ -38,11 +38,19 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-until_display = "EnP"
+until_display = "Lib"
 within = "1s"
 
 [[step]]
-tap = "SUB PAD"
+turn = "CTRL 1"
+to = 700
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "REC"
 
 [[step]]
 expect_display = "S.oF"
@@ -84,6 +92,9 @@ within = "1s"
 
 [[step]]
 wait = "1s"
+
+[[step]]
+tap = "CANCEL"
 
 [[step]]
 tap = "CANCEL"
@@ -139,11 +150,19 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-until_display = "EnP"
+until_display = "Lib"
 within = "1s"
 
 [[step]]
-tap = "SUB PAD"
+turn = "CTRL 1"
+to = 700
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "REC"
 
 [[step]]
 expect_display = "S.on"
@@ -156,6 +175,9 @@ expect_steady = "2"
 
 [[step]]
 expect_dark = "1"
+
+[[step]]
+tap = "CANCEL"
 
 [[step]]
 tap = "CANCEL"

@@ -33,13 +33,22 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-wait = "500ms"
+until_display = "Lib"
+within = "1s"
 
 [[step]]
-tap = "PATTERN SELECT"
+turn = "CTRL 1"
+to = 700
 
 [[step]]
 until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
 within = "1s"
 
 [[step]]
@@ -120,7 +129,7 @@ tap = "2"
 tap = "CANCEL"
 
 [[step]]
-until_display = "StP"
+until_display = "A--"
 within = "2s"
 
 [[step]]

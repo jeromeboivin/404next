@@ -28,8 +28,8 @@ say) goes on the card too. The card is kept in `out/play.img`.
   still is. BANK E, the button left over, is the PO-32's accent button. Splitting the 16 steps over two pages of pads was
   the other way: it hides four steps and breaks the columns.
 - **Two knobs.** CTRL 1 is pitch and CTRL 2 morph, as the PO-32's A and B. CTRL 3 is the drums' level.
-- **Each PO-32 button has the SP-404 button of the nearest meaning**: write is REC, play is SUB PAD (it also opened the
-  page), sound is EXT SOURCE, pattern is PATTERN SELECT, BPM is TIME/BPM, FX is HOLD (effects are held).
+- **Each PO-32 button has the SP-404 button of the nearest meaning**: write is REC, play is SUB PAD (it also opens the
+  menu), sound is EXT SOURCE, pattern is PATTERN SELECT, BPM is TIME/BPM, FX is HOLD (effects are held).
 - **HOLD's effects are the synth's, FX 1–5 and MFX are the SP-404's**, and both work at once: the drums go through the
   bus pads go through.
 - **What the PO-32 hasn't:** TAP TEMPO, following the SP-404's own sequencer, bouncing to a pad (RESAMPLE), and a key

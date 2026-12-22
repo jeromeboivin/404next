@@ -1,4 +1,4 @@
-name = "the sidechain and step entry together: step entry keeps SUB PAD and opens over the sidechain page, and a pattern entered by steps is ducked"
+name = "the sidechain and step entry together: step entry keeps SUB PAD, pattern mode opens the menu on it after the sidechain, and a pattern entered by steps is ducked"
 
 [sounds.target]
 tone = 330.0
@@ -37,11 +37,19 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-until_display = "EnP"
+until_display = "Lib"
 within = "1s"
 
 [[step]]
-tap = "SUB PAD"
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "REC"
 
 [[step]]
 expect_display = "S.oF"
@@ -83,9 +91,16 @@ within = "1s"
 tap = "CANCEL"
 
 [[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
 wait = "1s"
 
-# From pattern mode, SHIFT + SUB PAD opens step entry, though the extension was left on the sidechain page.
+# From pattern mode, SHIFT + SUB PAD opens the menu on step entry, though the sidechain was used last.
 [[step]]
 tap = "PATTERN SELECT"
 
@@ -103,6 +118,13 @@ release = "FUNC"
 
 [[step]]
 until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
 within = "1s"
 
 [[step]]
@@ -154,7 +176,7 @@ expect_dark = ["1", "3"]
 tap = "CANCEL"
 
 [[step]]
-until_display = "StP"
+until_display = "A--"
 within = "2s"
 
 [[step]]
@@ -168,7 +190,15 @@ hits = ["A1@1.1.1", "A2@1.2.1"]
 tap = "CANCEL"
 
 [[step]]
-expect_display = "Ptn"
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"
 
 [[step]]
 tap = "3"
@@ -203,7 +233,7 @@ tap = "3"
 [[step]]
 wait = "500ms"
 
-# Outside step entry the extension is still on the sidechain page, and SUB PAD goes to the browser.
+# In sample mode the menu opens on step entry, used last; the sidechain is as it was.
 [[step]]
 tap = "PATTERN SELECT"
 
@@ -220,23 +250,40 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 500
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
 expect_display = "S.on"
 
 [[step]]
 expect_steady = "2"
 
 [[step]]
-tap = "SUB PAD"
+tap = "CANCEL"
 
 [[step]]
-until_display = "EnP"
+until_display = "SdC"
 within = "1s"
-
-[[step]]
-tap = "SUB PAD"
-
-[[step]]
-expect_display = "S.on"
 
 [[step]]
 tap = "CANCEL"

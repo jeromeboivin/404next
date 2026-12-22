@@ -2,7 +2,10 @@
 
 ## Unreleased (3.01)
 
-- **Drums** (prototype, checked in the emulator only): SHIFT + SUB PAD twice. A drum synth and sequencer after the
+- **A menu for the features on the card:** SHIFT + SUB PAD now opens a menu instead of the sample browser. CTRL 1 chooses
+  (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums), REC enters, CANCEL comes back to the menu,
+  and CANCEL there closes it. It opens in pattern mode too, on step entry, once it has been opened since power-on.
+- **Drums** (prototype, checked in the emulator only): `drU` in the menu. A drum synth and sequencer after the
   PO-32's: 16 sounds, 16 patterns, chains, 16 effects, pitch and morph knobs, on the 12 pads and BANK A–D. Bounces to a
   pad, follows the SP-404's patterns, and exchanges sounds and patterns with a PO-32 by audio, both ways. See the user
   guide.

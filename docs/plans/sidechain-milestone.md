@@ -89,7 +89,8 @@ ducking is in what a resample records, since it acts before the mix.
   1 dB or more, by how much (`-12`), so the page doubles as a gain-reduction meter. The MKII turns it on by choosing
   a target; we have no target setting, so REC does it, as REC confirms elsewhere in 404Next.
 - **Defaults.** Off, every pad a target, threshold 128 (−32 dB), ratio 100, release 128 (160 ms), gain 0.0.
-- **The page: SUB PAD inside the extension.** SHIFT + SUB PAD opens the extension on the page used last (the browser
+- **The page: SUB PAD inside the extension.** *Replaced since by the features menu
+  ([ADR 0009](../adr/0009-plugins-on-the-card.md)): SHIFT + SUB PAD, `SdC`, REC; SUB PAD is dark and does nothing here.* SHIFT + SUB PAD opens the extension on the page used last (the browser
   after power-on); SUB PAD then goes from the browser's folders to the sidechain page and back; CANCEL closes. SUB
   PAD is lit on the sidechain page. Bank buttons choose the bank shown (pressed again: F to J). Panel pads don't play
   on the page (they set roles); patterns and MIDI do, so the ducking can be heard while setting it. Why: the
@@ -120,7 +121,7 @@ ducking is in what a resample records, since it acts before the mix.
 - `firmware/src/tests/test_sidechain.c` (host): `duck.h` against floating point — the logarithm and its inverse,
   unity exactly, the threshold, the ratio (0, 64, 128, 255), the release's time constants, the return to unity
   exactly, the attack, the makeup gain and the display's dB.
-- `firmware/tests/scripts/sidechain-ducks-the-pads.toml` (the flash gate): the page from the panel (SUB PAD lit,
+- `firmware/tests/scripts/sidechain-ducks-the-pads.toml` (the flash gate): the page from the panel (the menu,
   REC, the knobs' values shown, roles on the LEDs); with no key sounding the target plays bit for bit; the key turns
   it from −6 dB to below −14 dB and it comes back within 1.5 s; a pad left alone isn't turned down.
 - `firmware/tests/scripts/sidechain-keeps-its-settings.toml`: the settings and roles survive a power cycle.

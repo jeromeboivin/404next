@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the firmware and opens it in the emulator's window (four0four-next-emu play), with the extension and its
-# plugins on the card: the sample browser, the sidechain, step entry and the drums. FUNC + SUB PAD opens them.
+# plugins on the card: the sample browser, the sidechain, step entry and the drums. FUNC + SUB PAD opens the menu:
+# CTRL 1 chooses, REC enters, CANCEL comes back.
 #
 # usage: scripts/play-firmware.sh [folder] [options of `play`]
 #   folder: what else goes on the card, as a computer would copy it (a LIBRARY folder of samples, say)

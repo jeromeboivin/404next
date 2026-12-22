@@ -7,14 +7,15 @@
    - init(host): once, from the tick, before anything else (card access allowed, lock 14 not held); not 0: the plugin
      stays out.
    - open(): its page comes on. From the tick or the UI task.
-   - event(page, e): every Play page event while its page is on; < 0 = closed, with 1.07's page put back.
+   - event(page, e): every Play page event while its page is on. Always 0: a page closes by putting away what it
+     changed and calling menu(), on CANCEL from its first screen and on SHIFT + SUB PAD from anywhere.
    - refresh(page): every 100 ms while its page is on, in the UI task: the display and the LEDs are its own.
    - tick(ms): every 100 ms from init on, its page on or not (card access allowed, lock 14 not held).
-   A page puts away what it changed before it closes or calls go(). */
+   The host's menu is the only way from one page to another. */
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
-#define PLG_VERSION 1u               /* bumped whenever this interface changes: a mismatched file is left out */
+#define PLG_VERSION 2u               /* bumped whenever this interface changes: a mismatched file is left out */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
 enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_N };
@@ -26,9 +27,7 @@ typedef void (*mixfn)(void *voices, int n);
 struct mixhook { mixfn stub; mixfn volatile next; };       /* the audio interrupt's mixer chain: mixchain.h */
 
 struct host {
-    int  (*has)(int page);                       /* is the page's plugin there? */
-    void (*go)(int page);                        /* to another page, once this one has put its things away */
-    void (*ask)(int page);                       /* the next opening shows this page */
+    void (*menu)(void);                          /* back to the menu, once the page has put its things away */
     void (*mix_link)(struct mixhook *h);         /* in and out of the mixer chain */
     void (*mix_unlink)(struct mixhook *h);
     int  (*import)(const char *path, int pad, int keep);   /* 1.07's import of a WAV or AIFF file onto a pad (0..119),

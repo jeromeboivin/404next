@@ -1,10 +1,8 @@
 /* 404Next: step entry, after the SP-404MKII's step recording. A plugin (../plugin.h). See
    docs/plans/step-entry-milestone.md for the gestures and why.
 
-   Opening. FUNC + SUB PAD in pattern mode, once the extension has been opened since power-on (st_init puts st_ptnev
-   in the pattern page's event slot; the update file has no room to do it earlier), or PATTERN SELECT in the browser.
-   The first asks the host for this page, goes to the Play page and hands the press to the loader there, which opens
-   the extension.
+   Opening. STP in the host's menu (../browser/host.c). CANCEL on the pattern pads goes back to it, as FUNC + SUB PAD
+   does from anywhere (saving the pattern on the way).
 
    The page. First the pattern pads of a pattern bank (recorded ones lit, empty ones blinking); a pad opens its
    pattern, which the tick reads from the card into a list of hits (steps.h) in a block from Roland's malloc. Then
@@ -27,9 +25,6 @@
 #define R_SEQGO   ((void (*)(void))0x0C0B9AC0)
 #define R_SEQSTOP ((void (*)(void))0x0C0B9AA4)
 #define PTN_BARS  ((volatile unsigned short *)0x0CDAE36C)             /* pattern n's bars at [4n]; 0 none */
-#define PAGES     ((void * volatile *)0x0CDAF84C)                     /* the page registry                */
-#define PTN_EVENT ((evfn volatile *)0x0C12EFFC)                       /* the pattern page's event slot    */
-#define SLOT_PTN  18
 
 #define ST_MAX     4096          /* hits: 32 KB */
 #define ST_IO      512           /* bytes read or written at a time */
@@ -38,7 +33,6 @@ static const unsigned char g_tick[4] = { 24, 12, 32, 16 };
 static const unsigned char g_steps[4] = { 8, 8, 12, 12 };
 static const char * const g_name[4] = { " 16", " 32", " 8.3", "16.3" };
 
-static const char t_stp[] = "STP";
 static const char t_uns[] = "UNS";
 static const char t_ful[] = "FUL";
 
@@ -47,7 +41,7 @@ static const struct host *H;
 static struct {
     int stage;                   /*  0 the pattern pads, 1 reading, 2 editing, 3 writing */
     volatile int busy, want;     /* want: 1 read, 2 write, 3 write then play */
-    evfn ptnev;                  /* the pattern page's own event */
+    int quit;                    /* FUNC + SUB PAD while editing: on to the menu once saved */
     reqfn req;                   /* the play request before opening */
     struct se s;
     int ptn, pbank;              /* the pattern edited (0..119); the pattern bank shown (0..9) */
@@ -157,7 +151,7 @@ static void st_leds_off(void) {
 static void st_begin(void) {
     int p = R_SEQGET(2, 0);
     st_leds_off();
-    st.stage = 0; st.busy = 0; st.want = 0; st.err = 0; st.nticks = 0;
+    st.stage = 0; st.busy = 0; st.want = 0; st.err = 0; st.nticks = 0; st.quit = 0;
     st.pbank = p >= 0 && p < 120 ? (int)se_div((unsigned)p, 12) : 0;
     st.req = *REQ_PTR;
     *REQ_PTR = st_request;
@@ -170,31 +164,18 @@ static void st_stop(void) {
     st.playing = 0; st.go = 0;
 }
 
-/* Back to pattern mode. UI task. */
-static int st_close(void) {
+/* Back to the menu. UI task. */
+static void st_close(void) {
     st_stop();
     st_leds_off();
     *REQ_PTR = st.req;
     if (st.s.h) R_FREE(st.s.h);
     st.s.h = 0; st.s.n = 0;
-    R_SETPAGE(0, SLOT_PTN);
-    return -1;
-}
-
-/* FUNC + SUB PAD in pattern mode: on to the Play page, where the loader takes the same press and opens us. */
-static int st_ptnev(void *page, struct event *e) {
-    if (e->type == 0 && e->id == BTN_SUBPAD && e->val && R_HELD(BTN_FUNC)) {
-        H->ask(PG_STEPS);
-        R_SETPAGE(0, 1);
-        return (*PLAY_EVENT)(PAGES[1], e);
-    }
-    return st.ptnev(page, e);
+    H->menu();
 }
 
 static int st_init(const struct host *h) {
     H = h;
-    st.ptnev = *PTN_EVENT;
-    *PTN_EVENT = st_ptnev;
     return 0;
 }
 
@@ -274,6 +255,11 @@ static int st_edit_event(struct event *e) {
         return 0;
     }
     if (!v) return 0;
+    if (id == BTN_SUBPAD && R_HELD(BTN_FUNC)) {
+        st_stop();
+        st.stage = 3; st.want = 2; st.quit = 1; R_DOTS_ON();
+        return 0;
+    }
     if (id == BTN_QTZ) st.qused = 0;
     else if (id == BTN_DEL && st.held >= 0) {
         se_clear(&st.s, -1, st_step(st.held), st_step(st.held) + g_tick[st.grid]);
@@ -302,7 +288,7 @@ static int st_event(void *page, struct event *e) {
     if (st.busy || st.want || st.stage == 1 || st.stage == 3) return 0;
     if (st.stage == 2) return st_edit_event(e);
     if (e->type != 0 || !e->val) return 0;
-    if (id == BTN_CANCEL) return st_close();
+    if (id == BTN_CANCEL || (id == BTN_SUBPAD && R_HELD(BTN_FUNC))) { st_close(); return 0; }
     if (id >= BTN_BANK && id < BTN_BANK + 5) { id -= BTN_BANK; st.pbank = st.pbank == id ? id + 5 : id; }
     else if (id >= 1 && id <= 12) {
         if (!st.s.h) { st_say(t_ful); return 0; }
@@ -350,7 +336,7 @@ static int st_refresh(void *page) {
     int i;
     (void)page;
     if (st.busy || st.want) return 0;
-    if (st.err) { st_say(st.err == 1 ? t_uns : t_ful); st.err = 0; }
+    if (st.err) { st_say(st.err == 1 ? t_uns : t_ful); st.err = 0; st.quit = 0; }   /* not saved: stay, showing why */
     if (st.go) {                                     /* the tick saved: play it */
         st.go = 0;
         R_SEQSET(2, st.ptn, 0);
@@ -363,7 +349,11 @@ static int st_refresh(void *page) {
         st.want = 3;
         return 0;
     }
-    if (st.stage == 3) { R_DOTS_OFF(); st.stage = 0; }
+    if (st.stage == 3) {
+        R_DOTS_OFF();
+        st.stage = 0;
+        if (st.quit) { st_close(); return 0; }
+    }
     if (st.stage == 2) st_leds();
     else if (st.stage == 0) {
         for (i = 0; i < 12; i++) st_led(LED_PAD + i, st_has(st.pbank * 12 + i) ? 1 : 2);
@@ -371,7 +361,11 @@ static int st_refresh(void *page) {
         st_led(LED_REC, 0); st_led(LED_QTZ, 0); st_led(LED_LENGTH, 0);
     }
     if (st.nticks) { st.nticks--; R_SHOWS(st.note, 1); }
-    else if (st.stage == 0) R_SHOWS(t_stp, 1);
+    else if (st.stage == 0) {                        /* the pattern bank: A--, as the browser asks for a destination */
+        num('A' + st.pbank, 0);
+        st.num[1] = st.num[2] = '-';
+        R_SHOWS(st.num, 1);
+    }
     else if (st.stage == 2 && st.lenview) R_SHOWS(num(' ', st.s.bars), 1);
     else if (st.stage == 2) st_show_pos(st_t0());
     return 0;

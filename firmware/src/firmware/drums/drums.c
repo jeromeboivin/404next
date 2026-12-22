@@ -476,6 +476,7 @@ static int dr_event(void *page, struct event *e) {
     }
     if (id >= BTN_FX1 && id < BTN_FX1 + 6) return R_PLAYEV(page, e);
     if (v) u.nticks = 0;
+    if (v && id == BTN_SUBPAD && R_HELD(BTN_FUNC) && u.bn < 3) { leave(); H->menu(); return 0; }
     if (u.bn) return v ? bounce_event(id) : 0;
     if (u.xfer) {
         if (v && (id == BTN_CANCEL || id == BTN_SUBPAD)) { xfer_stop(); say(t_end); }
@@ -491,7 +492,6 @@ static int dr_event(void *page, struct event *e) {
     }
     switch (id) {
     case BTN_SUBPAD:
-        if (R_HELD(BTN_FUNC)) { leave(); H->go(PG_BROWSER); return 0; }
         put(E.playing ? C_STOP : C_PLAY, 0, 0);
         break;
     case BTN_REC: u.recused = 0; break;
@@ -523,8 +523,8 @@ static int dr_event(void *page, struct event *e) {
         break;
     case BTN_CANCEL:
         leave();
-        R_SETPAGE(0, 1);
-        return -1;
+        H->menu();
+        break;
     }
     return 0;
 }

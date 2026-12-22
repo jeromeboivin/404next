@@ -66,7 +66,7 @@ The sample browser's code is a file of its own on the card, so the update file s
    `/LIBRARY/DRUMS/`.
 
 On the SP-404SX/A, press **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen: the display shows
-`F 1` and the pads show your folders. See the [user guide](USER_GUIDE.md#sample-browser). Without the file,
+`Lib` and REC blinks. Press **REC**: `F 1`, and the pads show your folders. See the [user guide](USER_GUIDE.md#sample-browser). Without the file,
 SHIFT + SUB PAD does nothing.
 
 ## Going back to stock or an older version

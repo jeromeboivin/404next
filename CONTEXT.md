@@ -83,7 +83,11 @@ A feature in a file of its own next to the extension file (`SIDECHN.PLG`, `STEPS
 _Avoid_: extension (for one of these), module
 
 **Host**:
-The part of the extension file that loads the plugins and gives them their page, the audio and Roland's import.
+The part of the extension file that loads the plugins and gives them their page, the audio and Roland's import. It has the features menu.
+
+**Features menu**:
+The host's own page, which FUNC + SUB PAD opens: CTRL 1 chooses the sample browser, step entry, the sidechain or the drums, REC enters, CANCEL closes. The only way into a feature on the card, and where each one's CANCEL ends up.
+_Avoid_: launcher, home page
 
 **Drums**:
 The plugin with a drum synth and sequencer of its own, after the PO-32's. Its **keys** are the 12 pads and BANK A to D.
@@ -130,7 +134,7 @@ One folder of the library; folders do not nest.
 _Avoid_: category, directory, kit
 
 **Sample browser**:
-The on-device feature for choosing a file in the library and loading it onto a pad, without a computer. FUNC + SUB PAD opens it; it follows the stock import's rules (sample mode only, protected banks refused, the dot blinks while writing, a replaced pad loses its extension settings).
+The on-device feature for choosing a file in the library and loading it onto a pad, without a computer. It is entered from the features menu; it follows the stock import's rules (protected banks refused, the dot blinks while writing, a replaced pad loses its extension settings).
 _Avoid_: file browser, importer
 
 **Load**:

@@ -4,14 +4,14 @@
    Each pad has a role: a target (the default: turned down), a key (what turns them down), or left alone. The
    settings are the MKII's: threshold, ratio, release and makeup gain (duck.h), and on or off.
 
-   The page. SHIFT + SUB PAD opens the extension on the page used last; SUB PAD goes from the browser's folders to
-   the sidechain page and back (host.c). On the page: the pads of the bank show their roles (a key lit, a pad left alone
-   blinking, a target dark) and a pad pressed takes the next role; the bank buttons choose the bank; CTRL 1 sets the
-   threshold, CTRL 2 the ratio, CTRL 3 the release and SHIFT + CTRL 3 the makeup gain, each shown for a second; REC
-   turns the sidechain on and off (REC lit: on); CANCEL closes. The display shows S.on or S.oF, or while the targets
-   are turned down by 1 dB or more, by how much (-12). Panel pads don't play on the page; patterns and MIDI do.
-   The settings are kept in /404NEXT/SIDECHN.BIN, written half a second after the last change, and read the first
-   time the extension opens after power-on: the sidechain works from then on, the extension closed or not.
+   The page, chosen in the host's menu (../browser/host.c). On the page: the pads of the bank show their roles (a
+   key lit, a pad left alone blinking, a target dark) and a pad pressed takes the next role; the bank buttons
+   choose the bank; CTRL 1 sets the threshold, CTRL 2 the ratio, CTRL 3 the release and SHIFT + CTRL 3 the makeup
+   gain, each shown for a second; REC turns the sidechain on and off (REC lit: on); CANCEL or SHIFT + SUB PAD
+   goes back to the menu. The display shows S.on or S.oF, or while the targets are turned down by 1 dB or more,
+   by how much (-12). Panel pads don't play on the page; patterns and MIDI do. The settings are kept in
+   /404NEXT/SIDECHN.BIN, written half a second after the last change, and read the first time the extension opens
+   after power-on: the sidechain works from then on, the extension closed or not.
 
    The sound. While the sidechain is on and a pad is a key, the mixer pointer runs sc_stub (mixchain.h). For each
    block of 32 frames it adds up the key voices' samples as 1.07's mixer will (sample x level x gain >> 17), takes
@@ -204,7 +204,6 @@ static void sc_leave(void) {
     int i;
     for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
     R_LED(LED_REC, 0);
-    R_LED(LED_SUBPAD, 0);
     *REQ_PTR = sc.req;
 }
 
@@ -222,12 +221,7 @@ static int sc_event(void *page, struct event *e) {
         return 0;
     }
     if (!v) return 0;
-    if (id == BTN_CANCEL) { sc_leave(); R_SETPAGE(0, 1); return -1; }
-    if (id == BTN_SUBPAD) {          /* back to the browser; with SHIFT, on to the drums */
-        sc_leave();
-        H->go(R_HELD(BTN_FUNC) && H->has(PG_DRUMS) ? PG_DRUMS : PG_BROWSER);
-        return 0;
-    }
+    if (id == BTN_CANCEL || (id == BTN_SUBPAD && R_HELD(BTN_FUNC))) { sc_leave(); H->menu(); return 0; }
     if (id == BTN_REC) { sc.f.on ^= 1; sc.show = 0; sc_changed(); return 0; }
     if (id >= BTN_BANK && id < BTN_BANK + 5) {
         id -= BTN_BANK;
@@ -247,7 +241,6 @@ static int sc_refresh(void *page) {
     int db;
     (void)page;
     if (sc.leds) sc_leds();
-    R_LED(LED_SUBPAD, 1);        /* every time: the Play page's own refresh lights it too */
     if (sc.show) { sc.show--; R_SHOWS(sc.txt, 1); return 0; }
     db = sc.keys ? duck_db(&sc.d) : 0;
     if (db > 99) db = 99;

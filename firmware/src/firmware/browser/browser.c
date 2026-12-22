@@ -6,8 +6,9 @@
    stock import's order. The bank buttons choose one of ten pages (a lit bank pressed again: its second page, the
    bank LED blinking); CTRL 1 chooses the page group of 120 (G 1 .. G99 on the display for a second). A pad
    scrolls its item's name once and blinks; a folder's pad pressed again opens the folder. CANCEL goes back to the
-   folders, and from the folders closes the browser. The display shows the page (F 1 .. F10 for folders, P 1 ..
-   P10 for files), or ENP for an empty list; a card without /LIBRARY gets an empty one.
+   folders, and from the folders goes back to the menu (host.c), as FUNC + SUB PAD does from anywhere. The
+   display shows the page (F 1 .. F10 for folders, P 1 .. P10 for files), or ENP for an empty list; a card
+   without /LIBRARY gets an empty one.
 
    B3, loading, as the stock import does it: a file's pad selects it and REC blinks; REC, then the destination
    bank and pad (the display shows it, A-- .. J12; as when sampling, the free pads blink, then the chosen one is
@@ -59,7 +60,8 @@ static struct {
     unsigned size;
     char **item;                 /* the list, sorted */
     int n, groups;
-    volatile int busy, want;     /* want: 1 = list the folders, 2 = list the files of folder `back` */
+    volatile int busy, want;     /* want: 1 = list the folders, 2 = list the files of folder `back`, 3 = leave */
+    int quit;                    /* the preview is closed: the refresh leaves */
     int level;                   /* 0 = folders, 1 = files */
     int group, page, sel;        /* sel: the pressed item, -1 none */
     int back;                    /* the folder last opened, -1 none */
@@ -440,7 +442,7 @@ static void b_open(void) {
     unsigned size = POOL_MAX;
     b.req = *REQ_PTR;
     *REQ_PTR = b_request;
-    b.step = 0; b.note = 0; b.nticks = 0;
+    b.step = 0; b.note = 0; b.nticks = 0; b.quit = 0;
     b.busy = 1;
     b.n = 0; b.level = 0; b.group = 0; b.page = 0; b.back = -1; b.show = 0; b.want = 0;
     unselect();
@@ -450,7 +452,7 @@ static void b_open(void) {
     b.busy = 0;
 }
 
-/* Leaves the browser for a plugin's page, or before the Play page comes back (b_close). */
+/* Leaves the browser for the menu; the preview must be closed (its ring is freed here). UI task. */
 static void b_leave(void) {
     int i;
     for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
@@ -460,11 +462,6 @@ static void b_leave(void) {
     b.pool = 0; b.n = 0;
     if (pv.ring) R_FREE(pv.ring);      /* the preview's file is closed: it plays only from a folder's files */
     pv.ring = 0;
-}
-
-static void b_close(void) {
-    b_leave();
-    R_SETPAGE(0, 1);
 }
 
 /* Buttons while choosing the destination (step 1) or confirming a replacement (step 2). */
@@ -493,7 +490,7 @@ static int destination(int id) {
 static int b_event(void *page, struct event *e) {
     int id = e->id, idx, g;
     (void)page;
-    if (b.busy || b.want || b.step == 3) return 0;      /* listing or loading: everything waits */
+    if (b.busy || b.want || b.quit || b.step == 3) return 0;   /* listing, leaving or loading: everything waits */
     if (e->type == 1) {
         if (b.step) return 0;
         if (id == KNOB_CTRL1) {
@@ -504,17 +501,9 @@ static int b_event(void *page, struct event *e) {
         return 0;
     }
     if (!e->val) return 0;
+    if (id == BTN_SUBPAD && R_HELD(BTN_FUNC)) { preview(-1); b.want = 3; return 0; }
     b.nticks = 0;
     if (b.step) return destination(id);
-    if (id == BTN_PTN) {
-        if (h_has(PG_STEPS)) { b_close(); h_go(PG_STEPS); }
-        return 0;
-    }
-    if (id == BTN_SUBPAD) {
-        idx = R_HELD(BTN_FUNC) ? PG_DRUMS : PG_SIDECHAIN;
-        if (!b.level && h_has(idx)) { b_leave(); h_go(idx); }
-        return 0;
-    }
     if (id == BTN_REC) {
         if (b.level && b.sel >= 0) {
             b.step = 1; b.dpad = -1; b.name = 0; b.leds = 1;
@@ -524,8 +513,9 @@ static int b_event(void *page, struct event *e) {
     }
     if (id == BTN_CANCEL) {
         if (b.level) { preview(-1); b.want = 1; return 0; }
-        b_close();
-        return -1;
+        b_leave();
+        h_menu();
+        return 0;
     }
     if (id >= BTN_BANK && id < BTN_BANK + 5) {
         id -= BTN_BANK;
@@ -550,6 +540,7 @@ static int b_refresh(void *page) {
     int i;
     (void)page;
     if (b.busy || b.want) return 0;
+    if (b.quit) { b_leave(); h_menu(); return 0; }
     if (b.step == 3 && !im.busy) loaded(im.result);
     if (b.leds) set_leds();
     if (b.nticks) {
@@ -584,6 +575,7 @@ static void b_tick(int ms) {
     if (w) preview(-1);
     pv_tick();
     if (!w) return;
+    if (w == 3) { b.quit = 1; b.want = 0; return; }        /* pv_tick has closed the preview's file */
     b.busy = 1;
     b.want = 0;
     unselect();

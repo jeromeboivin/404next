@@ -18,7 +18,7 @@ within = "4s"
 [[step]]
 wait = "300ms"
 
-# FUNC + SUB PAD: the browser (no library here: EnP); again: the drums, on pattern 1.
+# FUNC + SUB PAD: the menu; the drums, on pattern 1.
 [[step]]
 hold = "FUNC"
 
@@ -26,13 +26,22 @@ hold = "FUNC"
 tap = "SUB PAD"
 
 [[step]]
-until_display = "EnP"
-
-[[step]]
-tap = "SUB PAD"
-
-[[step]]
 release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 700
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "REC"
 
 [[step]]
 until_display = "P 1"
@@ -112,6 +121,13 @@ within = "5s"
 
 [[step]]
 until_display = "P 1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "drU"
+within = "1s"
 
 [[step]]
 tap = "CANCEL"

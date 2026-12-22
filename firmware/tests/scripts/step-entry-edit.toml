@@ -66,6 +66,13 @@ until_display = "StP"
 within = "1s"
 
 [[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "1s"
+
+[[step]]
 expect_lit = "2"
 
 [[step]]
@@ -132,7 +139,7 @@ expect_lit = ["11", "12"]
 tap = "CANCEL"
 
 [[step]]
-until_display = "StP"
+until_display = "A--"
 within = "2s"
 
 [[step]]
