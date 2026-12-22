@@ -10,7 +10,9 @@ to copy from the display, but note what you **hear**.
 ## What you need
 
 - The SP-404A on its AC adaptor, and an SD card it formatted, **backed up first**.
-- Bank A with a sample on each of its 12 pads, each at least 4 seconds long. Note whether they are mono or stereo.
+- 12 long samples on one bank, GATE off, so that they ring on when tapped one after another: on the owner's card, bank C,
+  twelve mono notes of 30 seconds. Say so if you use stereo ones: they cost more.
+- Pads B4 and B5 empty.
 - The test folder, `out/hardware-test-drums/` (not in git): `sp404sx_up.bin` (SHA-256 `30dec789…`) and `404NEXT/`, with
   `BROWSER.BIN` (`cd3346e9…`), the test build `DRUMS.PLG` (`2a850f2c…`) and the two other plugins. To make it again:
   ```
@@ -45,15 +47,20 @@ Turn the volume to a moderate level. Wait at least 3 seconds before each QUANTIZ
 | | Do | Then | Expected (estimated) |
 |---|---|---|---|
 | - [ ] 1 | Nothing: silence | QUANTIZE: `S 1` | mixer 24, longest 26; drums 0 |
-| - [ ] 2 | CANCEL. Play all 12 pads together, hold 3 seconds, let go. SHIFT + SUB PAD, back to the drums | QUANTIZE: `S 2` | mixer 34, longest 43 |
-| - [ ] 3 | LENGTH: a steady tone, `L40` rising by 2 every two seconds. **Press LENGTH at the first click or change in the tone**, and note the number. It stops by itself when a block is lost | QUANTIZE: `S 3` | unknown: this is the limit |
-| - [ ] 4 | Step 3 again, to check | QUANTIZE: `S 4` | the same, within 2 |
-| - [ ] 5 | PATTERN SELECT + pad 2, then SUB PAD: pattern 2 plays, 10 seconds | QUANTIZE: `S 5` | drums 30, longest 53; both, longest 79 |
-| - [ ] 6 | The same with pattern 6 | QUANTIZE: `S 6` | drums 28, longest 48 |
-| - [ ] 7 | Pattern 4; hold HOLD, then pad 5 too, 10 seconds | QUANTIZE: `S 7` | drums 22, longest 45 |
-| - [ ] 8 | Pattern 2 playing: CANCEL, the 12 pads together for 3 seconds, three times. Back to the drums. **Any click?** | QUANTIZE: `S 8` | drums 36, longest 59; both, longest 93 |
-| - [ ] 9 | Pattern 2 playing: CANCEL, resample onto an empty pad with 11 pads playing. Back to the drums. **Is the recording clean?** | QUANTIZE: `S 9` | drums 28, longest 46; both, longest 83 |
-| - [ ] 10 | SUB PAD: stop. RESAMPLE, an empty pad, REC: a bounce. Wait until `bnC` is gone | QUANTIZE: `S10` | bounce 18 to 50. The emulator counts one restart here |
+| - [ ] 2 | CANCEL (back to 1.07's page), BANK C. Tap the 12 pads one after another: all ring on. SHIFT + SUB PAD once: the drums | QUANTIZE: `S 2` | mixer 34, longest 43 |
+| - [ ] 3 | CANCEL. **Hold DEL, then press CANCEL**: all the pads stop at once. SHIFT + SUB PAD. **A click as they stopped?** | QUANTIZE: `S 3` | mixer's longest 90 |
+| - [ ] 4 | LENGTH: a steady tone, `L40` rising by 2 every two seconds. **Press LENGTH at the first click or change in the tone**, and note the number. It stops by itself when a block is lost | QUANTIZE: `S 4` | unknown: this is the limit |
+| - [ ] 5 | Step 4 again, to check | QUANTIZE: `S 5` | the same, within 2 |
+| - [ ] 6 | PATTERN SELECT + pad 2, then SUB PAD: pattern 2 plays, 10 seconds | QUANTIZE: `S 6` | drums 30, longest 53; both, longest 79 |
+| - [ ] 7 | PATTERN SELECT + pad 6, 10 seconds | QUANTIZE: `S 7` | drums 28, longest 48 |
+| - [ ] 8 | PATTERN SELECT + pad 4; hold HOLD, then pad 5 too, 10 seconds | QUANTIZE: `S 8` | drums 22, longest 45 |
+| - [ ] 9 | PATTERN SELECT + pad 2. CANCEL; tap the 12 pads; listen 5 seconds. **Any click?** SHIFT + SUB PAD | QUANTIZE: `S 9` | drums 36, longest 59; both, longest 93 |
+| - [ ] 10 | CANCEL. Hold DEL, then press CANCEL. **A click as they stopped?** SHIFT + SUB PAD | QUANTIZE: `S10` | both, longest 130: over a block |
+| - [ ] 11 | CANCEL. RESAMPLE, REC, BANK B, pad 4, REC (`rEC`), BANK C, 11 pads one after another, 5 seconds, REC. Play B4: **is it clean?** SHIFT + SUB PAD | QUANTIZE: `S11` | drums 28; the longest again at the stop |
+| - [ ] 12 | SUB PAD: stop. RESAMPLE, BANK B, pad 5, REC: a bounce. Wait until `bnC` is gone | QUANTIZE: `S12` | bounce 18 to 50. The emulator counts one restart here |
+
+**DEL before CANCEL, never the other way round:** CANCEL held, then DEL, opens 1.07's page to delete everything (`dAL`). If
+you see it, press CANCEL.
 
 In the search the panel may answer late, or not at all, near the end: the machine has no time left for it. Wait: it ends
 by itself, at 100 at the latest. Don't take the card out or switch off meanwhile. If nothing answers for a minute after the
@@ -64,13 +71,12 @@ tone stopped, switch off.
 ## 3. What to send back
 
 - `DRTEST.TXT`.
-- The number where you heard the tone break (steps 3 and 4), and clicks in steps 5 to 10.
-- Mono or stereo samples.
+- The number where you heard the tone break (steps 4 and 5), and clicks in the other steps.
 
 ## Reading it
 
-- **The limit L against "both longest".** Under L in step 8: the drums and 12 pads fit. Over it: they don't, and the
-  optimisations of drums-performance.md are needed.
+- **The limit L against "both longest".** Step 9 under L: the drums and 12 ringing pads fit. Over it: they don't, and the
+  optimisations of drums-performance.md are needed. Step 10 is expected over it; whether it is heard is the question.
 - **"lost"** counts whole blocks that never came. **"block to block"** is normally 100 and a little.
 - **Drums, measured against estimated:** the ratio corrects every other figure for the drums.
 - **The second line** gives the clock (FRQCR: x104 is 200 MHz, x003 133 MHz), the caches (CCR1) and the SDRAM's settings,

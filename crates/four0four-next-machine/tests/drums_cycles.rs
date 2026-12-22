@@ -752,10 +752,12 @@ fn drums(m: &mut Machine) {
     tap(m, b("CANCEL")).unwrap();
 }
 
+const PADS: [&str; 12] = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+];
+
 fn pads(m: &mut Machine) {
-    for p in [
-        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-    ] {
+    for p in PADS {
         m.bus.button(b(p), true);
     }
     wait(m, ms(300)).unwrap();
@@ -909,6 +911,19 @@ fn estimated_cycles() {
     let mut all: Vec<(String, &std::sync::Mutex<Machine>, Play, u8)> = vec![
         ("1.07 alone".into(), &base, Play::Nothing, 0),
         ("1.07 alone, 12 pads".into(), &base_pads, Play::Nothing, 0),
+        // 1.07 fades a pad out for some 20 ms as it stops, and that is its dearest work.
+        (
+            "1.07 alone, 12 pads let go".into(),
+            &base_pads,
+            Play::Nothing,
+            0,
+        ),
+        (
+            "pattern 2, 12 pads let go".into(),
+            &on_pads,
+            Play::Kit(2),
+            0,
+        ),
         (
             "pattern 2, resampled with 11 pads".into(),
             &on_resample,
@@ -926,7 +941,9 @@ fn estimated_cycles() {
         }
         all.push((format!("pattern 4, effect 5{with}"), m, Play::Kit(4), 5));
     }
-    const SHORT: [&str; 14] = [
+    const SHORT: [&str; 16] = [
+        "1.07 alone, 12 pads let go",
+        "pattern 2, 12 pads let go",
         "1.07 alone",
         "1.07 alone, 12 pads",
         "pattern 2, resampled with 11 pads",
@@ -963,7 +980,15 @@ fn estimated_cycles() {
                     };
                     let mut m = m.lock().unwrap().clone();
                     let state = play(&mut m, *what, *fx);
-                    let line = measure(&format!("{name}{state}"), &mut m, ms(500));
+                    let mut t = ms(500);
+                    if name.contains("let go") {
+                        for p in PADS {
+                            m.bus.button(b(p), false);
+                        }
+                        wait(&mut m, ms(10)).unwrap(); // the panel's own delay, and measure's 5 ms
+                        t = ms(35);
+                    }
+                    let line = measure(&format!("{name}{state}"), &mut m, t);
                     done.lock().unwrap().insert(i, line);
                 }
             });

@@ -9,6 +9,9 @@ Each figure below is marked **measured** (on an SP-404), **estimated** (from the
   (estimated). With 1.07's own work, the longest audio interrupt takes 59 to 79 % of a block.
 - **The drums with 12 pads at once: at the limit.** The longest interrupts reach 82 to 96 % of a block, and all work
   together 86 to 100 % of the processor (estimated). It may play cleanly, or click, or leave the card's reader late.
+- **Twelve pads stopped at the same instant with the drums: probably a click.** 1.07 fades a pad out for some 20 ms as
+  it stops, and that is its dearest work: 96 % of a block for 12 at once without the drums, 130 % with pattern 2
+  (estimated). Pads let go one by one cost less.
 - **The heaviest sounds we could make: no.** Four of them with the LFO effect take 60 % on average and 101 % in the
   longest block, before 1.07's own 25 %. With 12 pads, even the average is over what there is.
 - **What decides it is unknown:** how late the WSP lets a block arrive. Only the machine can say; a test for it
@@ -41,7 +44,7 @@ So a long mix delays the next transfer. The emulator hides this: it assumes one 
 that come meanwhile. On the chip, edges missed while the channel is off would be lost, and 1.07 alone is already off
 for about 7 frames a block. So the WSP must ask for its blocks another way, probably in a quick run with a block in
 hand. In that case the limit is a little under 100 % of a block. **Measured:** the owner resampled 11 voices without dropouts
-(2026-12-12), a load the model puts at around 40 %. Between 40 % and 100 % nothing is known.
+(2026-12-12), a load the model puts at around 40 % while they ring; how they stopped isn't recorded. Above 40 % nothing is known.
 
 **When a block is late** (unknown, from reading the code): at best one click, with an old or partial block. If the
 stream loses its place, noise or silence until `audio_watchdog` starts both streams again. The drums also delay every
@@ -74,9 +77,11 @@ Percent of a block, estimated, SDRAM at 36 cycles. "Interrupt" is the mixer with
 |---|---|---|---|---|---|
 | 1.07, silent | – | – | 23 | 26 | 28 |
 | 1.07, 12 pads | – | – | 32 | 42 | 51 |
+| 1.07, 12 pads stopping at once | – | – | – | 96 | – |
 | Patterns 1–8 | 18–30 | 35–53 | 43–55 | 59–79 | 50–63 |
 | Pattern 4, LFO | 22 | 45 | 47 | 70 | 56 |
 | Patterns 1–8, 12 pads | 24–37 | 44–61 | 59–73 | 82–96 | 86–100 |
+| Pattern 2, 12 pads stopping at once | 33 | 38 | – | 130 | – |
 | Pattern 4, LFO, 12 pads | 29 | 59 | 65 | 96 | 93 |
 | Pattern 2, resampled with 11 pads | 28 | 46 | 63 | 83 | 86 |
 | Heaviest, no effect | 49 | 56 | 74 | 82 | 82 |
@@ -136,7 +141,7 @@ before → after.
 | `dv_render` in assembly | unknown | unknown | GCC schedules it for an SH-4, not for this SH-2A. Harder to maintain, and no longer the C the tests on a computer run: after the others |
 | The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
 
-**Recommended order:** measure first. If step 8 is clean with room to spare, only the guard and the bounce's chunks are worth
+**Recommended order:** measure first. If steps 9 and 10 are clean with room to spare, only the guard and the bounce's chunks are worth
 doing. If not, the on-chip RAM, then the ring.
 
 ## Running the estimate again
