@@ -2834,18 +2834,27 @@ from 220 Hz up in steps of 55 Hz. Each test is skipped without `official/`.
 
 ## Speed
 
-With 1.07 and a release build, on a 2015 desktop CPU (Xeon E3-1245 v5, 3.5 GHz), best of three runs:
+With 1.07 and a release build, on a quiet 2015 desktop CPU (Xeon E3-1245 v5, 3.5 GHz), 2 s of machine time, best
+of three runs (2026-12-22). "Before" is the same measurement without that day's changes, the last two rows of the
+next table:
 
-| Run | Machine time | Host time | Share of real time |
-|---|---|---|---|
-| Boot to the Play page | 3.2 s | 1.6 s | 200% |
-| Idle on the Play page | 2 s | 1.65 s | 121% |
-| One pad playing | 2 s | 1.65 s | 121% |
+| On the Play page | Before | Share of real time |
+|---|---|---|
+| Idle, effects off | 116% | 207% |
+| One stereo pad, effects off | 108% | 187% |
+| Twelve stereo pads, effects off | 83% | 136% |
+| Idle, FILTER+DRIVE | 112% | 151% |
+| One stereo pad, FILTER+DRIVE | 104% | 143% |
+| Twelve stereo pads, FILTER+DRIVE | 79% | 121% |
+| Twelve stereo pads, DELAY | 78% | 127% |
+
+`cargo run --release -p four0four-next-machine --example speed` measures them again. It also prints a fingerprint
+of what ran and of the sound: a change that only makes the emulator faster leaves both as they were.
 
 Once the audio streams run, 1.07's mixer processes 12 voices for every block, playing or not. Most of the host
-time goes there: about 38 million interpreted steps per second of machine time. At E9's commit the same runs
-took 4.5 s (45% of real time). These changes made the difference, and none of them changes what runs: the trace
-hashes of the three runs are the same as before.
+time goes there: about 38 million interpreted steps per second of machine time, 50 million with twelve pads. At
+E9's commit idling ran at 45% of real time. These changes made the difference, and none of them changes what runs:
+the trace hashes are the same as before. (The first rows were timed on another day than the last two.)
 
 | Change | Host time for 1 s idle |
 |---|---|
@@ -2857,6 +2866,15 @@ hashes of the three runs are the same as before.
 | A fast path for SDRAM and on-chip RAM accesses | 1.06 s |
 | The instruction step inlined into the machine's step | 0.91 s |
 | Fixed-size history rings (64 steps, 512 accesses) | 0.83 s |
+| Accesses hashed and kept as they happen (`record.rs`), not gathered and gone through after each step | 0.72 s |
+| Interrupts, devices and stops looked at only when they can have changed (`Machine::burst`) | 0.48 s |
+
+**Bursts.** `Machine::run` executes instructions in a tight loop until one reaches a device's register, changes
+the CPU's interrupt mask, sleeps or raises an exception, or until the next device event is due. Nothing else can
+let an interrupt in or stop the machine. Runs with a breakpoint, a watchpoint or a trace go one step at a time.
+`tests/boot.rs` checks that 1.07 starts up the same way in bursts, with a watchpoint and in single steps.
+
+With effects on, the WSP's two programs run on a second thread, and the CPU waits for it when it falls behind.
 
 The two emulator crates are built as one codegen unit each in release builds (`Cargo.toml`). Fat LTO over
 the whole binary was no faster and took 4 minutes to link.

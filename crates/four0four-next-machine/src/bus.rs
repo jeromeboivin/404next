@@ -28,9 +28,11 @@ use crate::dmac::{self, Dmac};
 use crate::flash::{self, Flash};
 use crate::iic3::{self, Iic3};
 use crate::intc::{self, Intc, Request};
+use crate::machine::LOOP_FIRST_WORDS;
 use crate::mtu2::{self, Mtu2};
 use crate::panel::{self, Button};
 use crate::ports::{self, Ports};
+use crate::record::Recorder;
 use crate::registers::{Register, Registers};
 use crate::regs::{self, Regs};
 use crate::scif::{self, Scif};
@@ -235,7 +237,7 @@ pub struct SystemBus {
     /// The SDRAM. Write it through the bus once the CPU runs: the bus keeps decoded
     /// instructions, and only its writes clear them.
     pub sdram: Vec<u8>,
-    code: CodeCache,
+    pub(crate) code: CodeCache,
     pub on_chip: Vec<u8>,
     pub flash: Flash,
     /// Peripheral latches by byte address: the latched modules, and unknown registers under
@@ -247,8 +249,12 @@ pub struct SystemBus {
     pub fault: Option<Fault>,
     /// Address of the instruction being executed, for the log.
     pub pc: u32,
-    /// Data accesses of the current instruction (instruction fetches excluded).
-    pub accesses: Vec<Access>,
+    /// The run's fingerprint and the recent accesses, which the CPU's data accesses go into.
+    pub(crate) record: Recorder,
+    /// Data accesses since the machine last cleared them (instruction fetches excluded), if
+    /// `keep_accesses` is on: a trace or a watchpoint needs them all.
+    pub(crate) accesses: Vec<Access>,
+    pub(crate) keep_accesses: bool,
 
     pub intc: Intc,
     pub cmt: Cmt,
@@ -269,7 +275,8 @@ pub struct SystemBus {
     pub next_event: u64,
     /// The INTC's request, recomputed when `irq_dirty`.
     irq: Option<Request>,
-    irq_dirty: bool,
+    /// A device's state changed, or `fault` was set.
+    pub(crate) irq_dirty: bool,
     requesting: Vec<u32>,
 }
 
@@ -292,7 +299,9 @@ impl SystemBus {
             log: AccessLog::new(),
             fault: None,
             pc: 0,
-            accesses: Vec::with_capacity(32),
+            record: Recorder::default(),
+            accesses: Vec::new(),
+            keep_accesses: false,
             intc: Intc::new(),
             cmt: Cmt::new(),
             mtu2: Mtu2::new(),
@@ -339,8 +348,19 @@ impl SystemBus {
         }
     }
 
-    #[inline]
+    /// Reads as the DMAC or a debugger does: the access is not part of the run's record.
     pub fn read(&mut self, a: u32, size: u8) -> u32 {
+        self.load(a, size, false)
+    }
+
+    /// Writes as the DMAC or a debugger does: the access is not part of the run's record.
+    pub fn write(&mut self, a: u32, size: u8, value: u32) {
+        self.store(a, size, value, false)
+    }
+
+    /// A read, `recorded` if an instruction makes it.
+    #[inline(always)]
+    fn load(&mut self, a: u32, size: u8, recorded: bool) -> u32 {
         // Memory first: most accesses are to SDRAM or on-chip RAM.
         let value = if let Some(o) = sdram_offset(a) {
             get(&self.sdram, o, size)
@@ -349,15 +369,34 @@ impl SystemBus {
         } else {
             self.read_other(a, size)
         };
-        self.accesses.push(Access {
-            addr: a,
-            size,
-            value,
-            write: false,
-        });
+        self.accessed(a, size, value, false, recorded);
         value
     }
 
+    #[inline(always)]
+    fn accessed(&mut self, addr: u32, size: u8, value: u32, write: bool, recorded: bool) {
+        let access = Access {
+            addr,
+            size,
+            value,
+            write,
+        };
+        if recorded {
+            self.record.access(access);
+        }
+        if self.keep_accesses {
+            self.keep(access);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn keep(&mut self, access: Access) {
+        self.accesses.push(access);
+    }
+
+    #[cold]
+    #[inline(never)]
     fn read_other(&mut self, a: u32, size: u8) -> u32 {
         match decode(a) {
             Target::Sdram(o) => get(&self.sdram, o, size),
@@ -370,7 +409,7 @@ impl SystemBus {
             Target::CacheArray => {
                 self.unknown(a, size, None, Unknown::Device("cache address array"))
             }
-            Target::Io => match self.device(a, size, None) {
+            Target::Io => match self.device(a, size, None, false) {
                 Some(v) => v,
                 None => match self.io_kind(a) {
                     Io::Latch => self.latch_read(a, size),
@@ -384,26 +423,24 @@ impl SystemBus {
         }
     }
 
-    #[inline]
-    pub fn write(&mut self, a: u32, size: u8, value: u32) {
+    /// A write, `recorded` if an instruction makes it.
+    #[inline(always)]
+    fn store(&mut self, a: u32, size: u8, value: u32, recorded: bool) {
         let value = value & mask(size);
-        self.accesses.push(Access {
-            addr: a,
-            size,
-            value,
-            write: true,
-        });
+        self.accessed(a, size, value, true, recorded);
         if let Some(o) = sdram_offset(a) {
             put(&mut self.sdram, o, size, value);
             self.code.written(o, size);
         } else if let Some(o) = on_chip_offset(a) {
             put(&mut self.on_chip, o, size, value);
         } else {
-            self.write_other(a, size, value);
+            self.write_other(a, size, value, recorded);
         }
     }
 
-    fn write_other(&mut self, a: u32, size: u8, value: u32) {
+    #[cold]
+    #[inline(never)]
+    fn write_other(&mut self, a: u32, size: u8, value: u32, recorded: bool) {
         match decode(a) {
             Target::Sdram(o) => {
                 put(&mut self.sdram, o, size, value);
@@ -421,7 +458,7 @@ impl SystemBus {
             // Writes purge or invalidate lines; caches are not modelled, so there is nothing to do.
             Target::CacheArray => {}
             Target::Io => {
-                if self.device(a, size, Some(value)).is_none() {
+                if self.device(a, size, Some(value), recorded).is_none() {
                     match self.io_kind(a) {
                         Io::Latch => self.latch_write(a, size, value),
                         Io::StandIn(what) => {
@@ -453,8 +490,9 @@ impl SystemBus {
     }
 
     /// An access to a modelled device's register: the value read (0 for a write), or `None` if
-    /// no device model has a register at `a`.
-    fn device(&mut self, a: u32, size: u8, write: Option<u32>) -> Option<u32> {
+    /// no device model has a register at `a`. A write may start DMA transfers, `recorded` as the
+    /// write is.
+    fn device(&mut self, a: u32, size: u8, write: Option<u32>, recorded: bool) -> Option<u32> {
         fn go<R: Regs>(r: &mut R, a: u32, size: u8, write: Option<u32>, now: u64) -> Option<u32> {
             match write {
                 None => regs::read(r, a, size, now),
@@ -485,7 +523,7 @@ impl SystemBus {
         };
         if v.is_some() {
             if write.is_some() {
-                self.run_dma();
+                self.run_dma(recorded);
             }
             self.changed();
         }
@@ -493,13 +531,13 @@ impl SystemBus {
     }
 
     /// Moves data for every DMA channel that may transfer now.
-    fn run_dma(&mut self) {
+    fn run_dma(&mut self, recorded: bool) {
         while let Some(i) = self.dmac.ready() {
             let (src, dst, unit) = self.dmac.transfer_unit(i);
             let (size, n) = if unit == 16 { (4, 4) } else { (unit as u8, 1) };
             for k in 0..n {
-                let v = self.read(src + 4 * k, size);
-                self.write(dst + 4 * k, size, v);
+                let v = self.load(src + 4 * k, size, recorded);
+                self.store(dst + 4 * k, size, v, recorded);
             }
         }
     }
@@ -528,7 +566,7 @@ impl SystemBus {
                     self.dmac.dreq(i);
                 }
             }
-            self.run_dma();
+            self.run_dma(false);
         }
         self.changed();
     }
@@ -563,7 +601,7 @@ impl SystemBus {
     /// A DREQ edge on DMA channel `i` (0–3).
     pub fn dreq(&mut self, i: usize) {
         self.dmac.dreq(i);
-        self.run_dma();
+        self.run_dma(false);
         self.changed();
     }
 
@@ -639,6 +677,7 @@ impl SystemBus {
         let pc = self.pc;
         self.log(a, size, write, what, false);
         if self.unknown == UnknownAccess::Stop && self.fault.is_none() {
+            self.irq_dirty = true;
             let value = write.unwrap_or(0);
             self.fault = Some(Fault {
                 access: Access {
@@ -704,11 +743,17 @@ impl SystemBus {
     /// The decoded instruction at `a` (even) in SDRAM, from the cache or decoded into it:
     /// what [`Bus::fetch_insn`] gives, with no side effect. `None` outside SDRAM (and in its
     /// last 4 bytes), where a fetch may have one.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn code_entry(&mut self, a: u32) -> Option<Entry> {
-        if let Some(e) = self.code.get(a) {
-            return Some(e);
+        match self.code.get(a) {
+            Some(e) => Some(*e),
+            None => self.decode_entry(a),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn decode_entry(&mut self, a: u32) -> Option<Entry> {
         let o = sdram_offset(a)?;
         if o + 4 > SDRAM_SIZE {
             return None;
@@ -718,30 +763,41 @@ impl SystemBus {
             Insn::Ext32 => (decode32(word, get(&self.sdram, o + 2, 2) as u16), 4),
             insn => (insn, 2),
         };
-        let e = Entry { insn, word, len };
+        let may_loop = LOOP_FIRST_WORDS.contains(&word);
+        let e = Entry {
+            insn,
+            len,
+            may_loop,
+        };
         self.code.put(a, e);
         Some(e)
     }
 }
 
 impl Bus for SystemBus {
+    #[inline]
     fn read8(&mut self, a: u32) -> u8 {
-        self.read(a, 1) as u8
+        self.load(a, 1, true) as u8
     }
+    #[inline]
     fn read16(&mut self, a: u32) -> u16 {
-        self.read(a, 2) as u16
+        self.load(a, 2, true) as u16
     }
+    #[inline]
     fn read32(&mut self, a: u32) -> u32 {
-        self.read(a, 4)
+        self.load(a, 4, true)
     }
+    #[inline]
     fn write8(&mut self, a: u32, v: u8) {
-        self.write(a, 1, v as u32)
+        self.store(a, 1, v as u32, true)
     }
+    #[inline]
     fn write16(&mut self, a: u32, v: u16) {
-        self.write(a, 2, v as u32)
+        self.store(a, 2, v as u32, true)
     }
+    #[inline]
     fn write32(&mut self, a: u32, v: u32) {
-        self.write(a, 4, v)
+        self.store(a, 4, v, true)
     }
 
     fn fetch_insn(&mut self, a: u32) -> Option<(Insn, u32)> {
@@ -751,6 +807,7 @@ impl Bus for SystemBus {
         }
     }
 
+    #[inline]
     fn fetch_slot(&mut self, a: u32) -> Option<Insn> {
         if let Some(e) = self.code.get(a) {
             // A 32-bit instruction's first word decodes as Ext32 on its own.

@@ -53,6 +53,7 @@ cargo run --release -p four0four-next-emu -- debug official/sp404sx_sys_v107/sp4
 cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin                               # the flash gate, with tests/scripts (about 17 s)
 cargo run --release -p four0four-next-emu -- gate <build>/sp404sx_up.bin --scripts tests/scripts --scripts firmware/tests/scripts   # a fork build from build.py, with its own sessions
 cargo run --release -p four0four-next-emu -- script <build>/sp404sx_up.bin tests/scripts/sampling.toml # one scripted session
+cargo run --release -p four0four-next-machine --example speed                                 # how fast the emulator runs here, and a fingerprint of what it ran (about a minute)
 sh scripts/flash-gate.sh                                                                      # the gate on 1.07 and on the fork's build
 ```
 

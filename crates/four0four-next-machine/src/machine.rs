@@ -10,6 +10,7 @@ use sh2a::{Cpu, Decoder, Insn, Step, decode32};
 
 use crate::bus::{Access, Fault, SDRAM_BASE, SystemBus, UnknownAccess};
 use crate::clock::{CYCLES_PER_INSTRUCTION, NEVER};
+use crate::code::Entry;
 use crate::flash::{self, Flash};
 use crate::intc;
 use crate::registers::Registers;
@@ -37,7 +38,8 @@ enum BusyLoop {
 }
 
 /// The first words of [`BUSY_LOOPS`], to rule most instructions out at once.
-const LOOP_FIRST_WORDS: [u16; 3] = [BUSY_LOOPS[0].0[0], BUSY_LOOPS[1].0[0], BUSY_LOOPS[2].0[0]];
+pub(crate) const LOOP_FIRST_WORDS: [u16; 3] =
+    [BUSY_LOOPS[0].0[0], BUSY_LOOPS[1].0[0], BUSY_LOOPS[2].0[0]];
 
 const BUSY_LOOPS: [(&[u16], BusyLoop); 3] = [
     (&[0x6433, 0x73FF, 0x4415, 0x89FB], BusyLoop::Countdown),
@@ -181,26 +183,9 @@ pub fn app_in_flash(flash: &[u8]) -> Option<&[u8]> {
     app.get(..tag_offset.checked_add(TAG_LEN)?)
 }
 
-const HASH_SEED: u64 = 0xCBF2_9CE4_8422_2325;
-
-/// Folds one word into the trace hash (a multiply-rotate mix: fast, and stable across platforms
-/// and Rust versions, unlike `std`'s hashers).
-fn mix(h: u64, v: u32) -> u64 {
-    (h ^ v as u64)
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        .rotate_left(23)
-}
-
 pub struct Machine {
     pub cpu: Cpu,
     pub bus: SystemBus,
-    /// A hash of every executed instruction's address and every data access, in order.
-    hash: u64,
-    /// Steps taken (see [`Record::seq`]).
-    seq: u64,
-    history: Ring<Record, HISTORY>,
-    /// Data accesses of recent steps, tagged with their `seq`.
-    history_accesses: Ring<(u64, Access), { HISTORY * 8 }>,
     trace: Option<Box<dyn Write + Send>>,
     /// Interrupts accepted, by vector.
     pub interrupts: BTreeMap<u32, u64>,
@@ -218,10 +203,6 @@ impl Clone for Machine {
         Machine {
             cpu: self.cpu.clone(),
             bus: self.bus.clone(),
-            hash: self.hash,
-            seq: self.seq,
-            history: self.history.clone(),
-            history_accesses: self.history_accesses.clone(),
             trace: None,
             interrupts: self.interrupts.clone(),
             watch: self.watch.clone(),
@@ -235,10 +216,6 @@ impl Machine {
         Machine {
             cpu,
             bus,
-            hash: HASH_SEED,
-            seq: 0,
-            history: Ring::new(),
-            history_accesses: Ring::new(),
             trace: None,
             interrupts: BTreeMap::new(),
             watch: Vec::new(),
@@ -305,19 +282,22 @@ impl Machine {
         self.trace = out;
     }
 
+    /// A hash of every executed instruction's address and every data access, in order.
     pub fn trace_hash(&self) -> u64 {
-        self.hash
+        self.bus.record.hash
     }
 
     /// Recent instructions, oldest first.
     pub fn history(&self) -> impl Iterator<Item = &Record> {
-        self.history.iter()
+        self.bus.record.steps.iter()
     }
 
     /// The data accesses of a step in the history.
     pub fn accesses_of(&self, r: &Record) -> impl Iterator<Item = &Access> {
         let seq = r.seq;
-        self.history_accesses
+        self.bus
+            .record
+            .accesses
             .iter()
             .filter(move |(i, _)| *i == seq)
             .map(|(_, a)| a)
@@ -330,8 +310,14 @@ impl Machine {
     ///   if their next event is due;
     /// - or the passes of a busy-wait loop up to the next device event, at once
     ///   ([`Machine::fast_forward`]).
-    #[inline]
     pub fn step(&mut self) -> Option<Stop> {
+        self.bus.keep_accesses = self.trace.is_some();
+        self.advance()
+    }
+
+    /// [`Machine::step`]; the caller says whether the bus keeps the step's accesses.
+    #[inline(never)]
+    fn advance(&mut self) -> Option<Stop> {
         self.bus.intc.bank_number = self.cpu.bn as u8;
         if let Some(req) = self.bus.interrupt()
             && self.cpu.accepts(req.level)
@@ -347,8 +333,9 @@ impl Machine {
             }
             self.bus.now = self.bus.next_event;
             self.bus.update();
-            self.hash = mix(mix(self.hash, 0xFFFF_FFFF), self.bus.now as u32);
-            self.seq += 1;
+            self.bus.record.mix(0xFFFF_FFFF);
+            self.bus.record.mix(self.bus.now as u32);
+            self.bus.record.seq += 1;
             return None;
         }
 
@@ -359,29 +346,109 @@ impl Machine {
         } else {
             None
         };
-        let may_loop = entry.is_none_or(|e| LOOP_FIRST_WORDS.contains(&e.word));
+        let may_loop = entry.is_none_or(|e| e.may_loop);
         if may_loop && self.skip_busy_loop() {
             return None;
         }
         let n = self.cpu.instructions;
         self.bus.pc = pc;
-        self.bus.accesses.clear();
+        if self.bus.keep_accesses {
+            self.bus.accesses.clear();
+        }
+        self.bus.record.instruction(n, pc);
         let result = match entry {
             Some(e) => self.cpu.step_decoded(&mut self.bus, e.insn, e.len as u32),
             None => self.cpu.step(&mut self.bus),
         };
         self.bus.now += (self.cpu.instructions - n) * CYCLES_PER_INSTRUCTION;
-        self.record(n, pc, None);
+        if self.trace.is_some() {
+            self.write_trace(n, pc, None);
+        }
+        self.bus.record.seq += 1;
+        self.settle(pc, result)
+    }
+
+    /// What follows an instruction at `pc`: the devices' next event, if it is due, and a stop.
+    #[inline]
+    fn settle(&mut self, pc: u32, result: Step) -> Option<Stop> {
         if self.bus.now >= self.bus.next_event {
             self.bus.update();
         }
-
         if self.bus.fault.is_some() {
             return self.bus.fault.take().map(Stop::Unknown);
         }
         match result {
             Step::Exception { vector, .. } if fatal(vector) => Some(Stop::Exception { vector, pc }),
             _ => None,
+        }
+    }
+
+    /// Takes steps as [`Machine::advance`] does, up to `end` instructions and `steps` steps, but
+    /// leaves out what can't matter from one instruction to the next: an interrupt's request, the
+    /// devices and a stop change only when an instruction reaches a device, changes the CPU's
+    /// mask, sleeps or raises an exception, or when the next event is due. Any of these ends the
+    /// burst, and so does code outside the cache of decoded instructions.
+    ///
+    /// Returns whether it took any step, and why the machine can't go on, if it can't. The bus
+    /// must not keep accesses, nor the machine write a trace.
+    #[inline(always)]
+    fn burst(&mut self, end: u64, steps: u64) -> (bool, Option<Stop>) {
+        if self.cpu.sleeping {
+            return (false, None);
+        }
+        let imask = self.cpu.imask();
+        if let Some(req) = self.bus.interrupt()
+            && self.cpu.accepts(req.level)
+        {
+            return (false, None);
+        }
+        const { assert!(CYCLES_PER_INSTRUCTION == 1) };
+        let to_event = self.bus.next_event.saturating_sub(self.bus.now);
+        let end = end.min(self.cpu.instructions.saturating_add(to_event));
+        let mut last = None;
+        loop {
+            let (n, pc) = (self.cpu.instructions, self.cpu.pc);
+            let Some(&Entry {
+                insn,
+                len,
+                may_loop,
+            }) = self.bus.code.get(pc)
+            else {
+                break;
+            };
+            if may_loop {
+                if pc & 1 != 0 {
+                    break;
+                }
+                if self.skip_busy_loop() {
+                    // It stops short of the next event.
+                    last = Some((pc, Step::Executed));
+                    if self.cpu.instructions >= end || self.bus.record.seq >= steps {
+                        break;
+                    }
+                    continue;
+                }
+            }
+            self.bus.intc.bank_number = self.cpu.bn as u8;
+            self.bus.pc = pc;
+            self.bus.record.instruction(n, pc);
+            let result = self.cpu.step_decoded(&mut self.bus, insn, len as u32);
+            self.bus.now += self.cpu.instructions - n;
+            self.bus.record.seq += 1;
+            last = Some((pc, result));
+            if self.cpu.instructions >= end
+                || self.bus.irq_dirty
+                || result != Step::Executed
+                || self.cpu.imask() != imask
+                || self.cpu.sleeping
+                || self.bus.record.seq >= steps
+            {
+                break;
+            }
+        }
+        match last {
+            Some((pc, result)) => (true, self.settle(pc, result)),
+            None => (false, None),
         }
     }
 
@@ -396,40 +463,24 @@ impl Machine {
     }
 
     /// Interrupt exception processing for `req`.
+    #[cold]
+    #[inline(never)]
     fn accept(&mut self, req: intc::Request) {
         let pc = self.cpu.pc;
         let n = self.cpu.instructions;
         self.bus.pc = pc;
         self.bus.accesses.clear();
+        let hash = self.bus.record.hash;
         let banking = self.bus.intc.banking(req.level);
         let taken = self
             .cpu
             .interrupt(&mut self.bus, req.vector, req.level, banking);
-        self.hash = mix(self.hash, 0x8000_0000 | taken);
         *self.interrupts.entry(taken).or_default() += 1;
-        self.record(n, pc, Some(taken));
-    }
-
-    /// Hashes a step and adds it to the history and the trace.
-    #[inline]
-    fn record(&mut self, n: u64, pc: u32, interrupt: Option<u32>) {
-        let seq = self.seq;
-        self.seq += 1;
-        let mut hash = mix(self.hash, pc);
-        for a in &self.bus.accesses {
-            hash = mix(mix(hash, a.addr), a.value ^ (a.write as u32) << 31);
-            self.history_accesses.push((seq, *a));
-        }
-        self.hash = hash;
-        self.history.push(Record {
-            seq,
-            n,
-            pc,
-            interrupt,
-        });
+        self.bus.record.interrupt(hash, n, pc, taken);
         if self.trace.is_some() {
-            self.write_trace(n, pc, interrupt);
+            self.write_trace(n, pc, Some(taken));
         }
+        self.bus.record.seq += 1;
     }
 
     #[cold]
@@ -454,10 +505,19 @@ impl Machine {
     /// steps, so a CPU that sleeps through timer events with interrupts masked still stops).
     pub fn run(&mut self, max: u64, breakpoints: &[u32]) -> Stop {
         let end = self.cpu.instructions.saturating_add(max);
-        let steps = self.seq.saturating_add(max);
+        let steps = self.bus.record.seq.saturating_add(max);
         let (any_break, any_watch) = (!breakpoints.is_empty(), !self.watch.is_empty());
-        while self.cpu.instructions < end && self.seq < steps {
-            if let Some(stop) = self.step() {
+        self.bus.keep_accesses = any_watch || self.trace.is_some();
+        let bursts = !any_break && !self.bus.keep_accesses;
+        while self.cpu.instructions < end && self.bus.record.seq < steps {
+            if bursts {
+                match self.burst(end, steps) {
+                    (_, Some(stop)) => return stop,
+                    (true, None) => continue,
+                    (false, None) => {}
+                }
+            }
+            if let Some(stop) = self.advance() {
                 return stop;
             }
             if any_break && breakpoints.contains(&self.cpu.pc) {
@@ -483,6 +543,7 @@ impl Machine {
     /// 1.07 spends almost all of its time in such loops: the 1 ms task spins on the tick flag,
     /// counting passes for its load figure, and the start task's background loop calls
     /// `delay_loop` (0x0C0F03E4), about 40,000 passes a call, without end.
+    #[inline(never)]
     fn skip_busy_loop(&mut self) -> bool {
         if !self.fast_forward {
             return false;
@@ -533,8 +594,9 @@ impl Machine {
         let first = self.cpu.instructions;
         self.cpu.instructions += pass * k;
         self.bus.now += cycles * k;
-        self.hash = mix(mix(self.hash, pc | 1), k as u32);
-        self.seq += 1;
+        self.bus.record.mix(pc | 1);
+        self.bus.record.mix(k as u32);
+        self.bus.record.seq += 1;
         if let Some(out) = &mut self.trace
             && writeln!(out, "{first:>10} {pc:08X} busy loop: {k} passes at once").is_err()
         {
@@ -578,40 +640,6 @@ impl Machine {
             line.push_str(&a.to_string());
         }
         line.trim_end().to_string()
-    }
-}
-
-/// A ring of `N` items (a power of two) that overwrites its oldest.
-#[derive(Clone)]
-struct Ring<T, const N: usize> {
-    items: Box<[T; N]>,
-    /// Items ever pushed.
-    next: usize,
-}
-
-impl<T: Copy + Default, const N: usize> Ring<T, N> {
-    const MASK: usize = {
-        assert!(N.is_power_of_two());
-        N - 1
-    };
-
-    fn new() -> Ring<T, N> {
-        Ring {
-            items: Box::new([T::default(); N]),
-            next: 0,
-        }
-    }
-
-    #[inline]
-    fn push(&mut self, v: T) {
-        self.items[self.next & Self::MASK] = v;
-        self.next += 1;
-    }
-
-    /// Oldest first.
-    fn iter(&self) -> impl Iterator<Item = &T> {
-        let len = self.next.min(N);
-        (self.next - len..self.next).map(move |i| &self.items[i & Self::MASK])
     }
 }
 
