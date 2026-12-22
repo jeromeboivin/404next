@@ -5,7 +5,8 @@ the drums really take, and how late a block can be before the sound breaks. It r
 404Next 3.00 as it is installed: nothing to flash.
 
 **Result (2026-12-22):** the owner ran it on the SP-404A, to its end. The figures are in
-[drums-performance.md](drums-performance.md#measured-on-the-sp-404a).
+[drums-performance.md](drums-performance.md#measured-on-the-sp-404a). The drums have moved to on-chip RAM since, which is
+to be measured the same way: the expected figures below are from before.
 
 ## What to do
 
@@ -55,6 +56,7 @@ Per cent of a block; a mean is the busiest 0.74 seconds'.
 | pattern 2, 12 pads stop (three times) | both, longest 130 |
 | bounce | 18 to 50 |
 | heaviest; heaviest, LFO | drums 49 and 61, longest 56 and 101 |
+| on-chip RAM | 0 words changed (since the drums' code moved there; any other number: 1.07 uses it after all) |
 
 - **The limit against "both longest".** Under it: that case fits. Over it: it doesn't, and the optimisations of
   drums-performance.md are needed.

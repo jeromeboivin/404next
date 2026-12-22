@@ -12,7 +12,9 @@
 
    Floating point. 1.07 hardly uses the FPU and its tasks don't expect others to: whatever runs C with floats does it
    through dr_fp, which masks interrupts, keeps the FPU's registers, and runs on a stack of its own. Everything outside
-   the functions given to dr_fp is integers only. */
+   the functions given to dr_fp is integers only.
+
+   Memory. The interrupt's code, the engine E and that stack are in the CPU's own RAM: drums.ld, fast_load. */
 #include "../plugin.h"
 #include "modem.h"
 #include "kit.h"
@@ -777,7 +779,19 @@ static void dr_tick(int ms) {
 }
 
 static void init_fp(int x, int y) { (void)x; (void)y; de_init(&E, &B); E.pat = B.chain[0]; }
+
+/* What drums.ld puts in the on-chip RAM: the code and constants from the end of the file, the rest cleared. The CPU
+   doesn't cache that RAM: nothing to purge. */
+extern unsigned fast_image[], fast_start[], fast_end[], fast_bss[], fast_bss_end[];
+static void fast_load(void) {
+    volatile unsigned *d = fast_start;
+    const unsigned *s = fast_image;
+    while (d < fast_end) *d++ = *s++;
+    for (d = fast_bss; d < fast_bss_end; ) *d++ = 0;
+}
+
 static int dr_init(const struct host *h) {
+    fast_load();                                 /* first: the FPU's stack is there too */
     H = h;
     load();
     dr_fp(init_fp, 0, 0);

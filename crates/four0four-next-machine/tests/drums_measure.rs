@@ -153,7 +153,8 @@ fn the_whole_test_ends() {
     until(&mut m, "END", 240);
     let t = results(&mut m);
     eprintln!("{t}");
-    assert_eq!(t.lines().count(), 3 + 23, "{t}");
+    assert_eq!(t.lines().count(), 3 + 23 + 1, "{t}");
+    assert!(t.contains("on-chip RAM: 0 words changed"), "{t}");
     assert!(!t.contains("cut short"), "{t}");
     let line = |name: &str| t.lines().find(|l| l.starts_with(name)).unwrap();
     for (name, least) in [

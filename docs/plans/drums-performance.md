@@ -16,6 +16,8 @@ All of it measured on the SP-404A. **The limit is about 92 % of a block**: at 93
   stopped at the same instant lost 13 blocks **without the drums**, up to 24 with them.
 - **The heaviest sounds we could make:** clean without an effect (82 %), broken with the LFO (129 %, a quarter of the
   blocks lost).
+- **Since then, a fifth to a half less** in the drums' longest blocks (estimated, not measured yet): their code now runs in
+  the [processor's own RAM](#done-the-interrupts-code-and-data-in-on-chip-ram).
 - **A late block costs one whole block**, 0.7 ms, and the sound goes on: 1.07 never had to start its streams again. What
   that sounds like nobody noted.
 
@@ -107,6 +109,8 @@ Percent of a block. A mean is the busiest 0.74 seconds'; "both" is the mixer wit
 
 ## Results of the model
 
+Before the move to on-chip RAM (below), as were the measurements above.
+
 Percent of a block, estimated, SDRAM at 36 cycles. "Interrupt" is the mixer with the drums: it is what must be on time.
 
 | | Drums, mean | Drums, longest | Interrupt, mean | Interrupt, longest | All work |
@@ -148,15 +152,41 @@ out. The drums miss about 220 lines a block, some 8,000 cycles or 5 % of the blo
 the drums take in a block (18 to 50 %, more on a hit). With pads playing this could click. From the shares above it
 should run at two to four times real time. Estimated by reasoning, not run through the model.
 
+## Done: the interrupt's code and data in on-chip RAM
+
+The SH7263 has 64 KB of RAM of its own, which takes one cycle where a line of the SDRAM takes 40. Since 2026-12-22
+the drums' code for the interrupt (20 KB) and what it changes (5 KB: the engine, the buffer, the stack) are there, at
+0xFFF88000 (`drums.ld`, `fast_load`). The sound is the same to the last bit, and so is the number of instructions.
+
+Percent of a block, estimated, SDRAM at 36 cycles, before → after:
+
+| | Drums, mean | Drums, longest | Interrupt, longest | All work |
+|---|---|---|---|---|
+| Pattern 2 | 30 → 24 | 53 → 31 | 79 → 54 | 63 → 52 |
+| Pattern 6 | 28 → 22 | 48 → 26 | 73 → 51 | 61 → 50 |
+| Pattern 2, 12 pads | 36 → 27 | 59 → 34 | 93 → 74 | 99 → 85 |
+| Pattern 6, 12 pads | 37 → 28 | 61 → 35 | 96 → 77 | 101 → 86 |
+| Pattern 4, LFO, 12 pads | 29 → 19 | 59 → 33 | 96 → 71 | 93 → 76 |
+| Pattern 2, 12 pads stopping at once | 33 → 26 | 38 → 27 | 130 → 118 | – |
+| Heaviest | 49 → 42 | 56 → 45 | 82 → 69 | 82 → 70 |
+| Heaviest, LFO | 61 → 51 | 101 → 76 | 127 → 99 | 95 → 78 |
+
+More than the simulation had said, because all the interrupt's code went there, `de_prepare` too: a hit no longer empties
+the cache. The mixer gains some 2 points as well, as the drums no longer push it out. **Not measured on an SP-404 yet.** 12
+pads stopping at once stays over the limit: that is 1.07's own work.
+
+**Is that RAM free?** 1.07's highest address there is a buffer of 2,048 bytes at 0xFFF8213C, so it ends at 0xFFF8293B. No
+literal points higher (the few words that look like it are data), and a copy of the emulator that logs every access saw
+none, by the processor or the DMA, in all 47 sessions, before the move and after it. The emulator can't run USB. So the machine's test fills
+what is left of the RAM, and says at its end how many words changed.
+
 ## Ways to make it cheaper
 
-None is done. The first three were tried on a copy outside the repository, or simulated; figures are the drums' share of a block,
-before → after.
+None of these is done. The first two were tried on a copy outside the repository, before the move to on-chip RAM; figures
+are the drums' share of a block, before → after.
 
 | Change | Pattern 4, LFO, 12 pads: mean, longest | Heaviest, LFO: mean, longest | Notes |
 |---|---|---|---|
-| The engine's data, buffer and stack in on-chip RAM (4.6 KB) | 29 → 27, 59 → 56 | 61 → 59, 101 → 98 | Whether that RAM is free is not checked: 1.07 uses at least 0xFFF80000–0xFFF8213F of 64 KB |
-| The same, and `dv_render` (5.3 KB more) | **29 → 23, 59 → 49** | **61 → 55, 101 → 89** | The best found |
 | `dm_exp2` once instead of copied everywhere | 29 → 29, 59 → 57 | 61 → 60, 101 → 98 | 2 KB less code; trivial |
 | Lanes worked out in different blocks | 29 → 32, 59 → 60 | 61 → 67, 101 → 95 | **Not worth it**: the cache is emptied four times |
 | A few blocks made ahead, in a ring | unknown | unknown | Would bring the longest towards the mean, for 1 to 3 ms of delay |
@@ -164,9 +194,8 @@ before → after.
 | `dv_render` in assembly | unknown | unknown | GCC schedules it for an SH-4, not for this SH-2A. Harder to maintain, and no longer the C the tests on a computer run: after the others |
 | The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
 
-**Recommended order**, now that it is measured: the voices' loop and the engine's data in on-chip RAM first, once it is
-known to be free: the best found for the longest block. Then a few blocks made ahead, which takes the hits out of the
-longest block. The bounce in smaller chunks whatever else is done. None of it helps 1.07's own fades.
+**What next**, if the machine still loses blocks: a few blocks made ahead, which takes the hits out of the longest block. The
+bounce in smaller chunks whatever else is done. None of it helps 1.07's own fades.
 
 ## Running the estimate again
 

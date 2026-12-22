@@ -27,6 +27,8 @@ use common::build;
 const BLOCK: f64 = 200e6 * 32.0 / 44_100.0;
 /// The drums' slot of the extension's memory (browser/host.c).
 const SLOT: std::ops::Range<u32> = 0x0CE3_DC54..0x0CE5_4C54;
+/// What drums.ld puts in the on-chip RAM.
+const FAST: std::ops::Range<u32> = 0xFFF8_8000..0xFFF9_0000;
 const DMA1_END: u32 = 0x0C08_985C;
 
 /// Cycles (Iφ) a line takes to come from the SDRAM, best, likely and worst: 9, 12 and 16 bus clocks of 3.
@@ -373,7 +375,8 @@ impl Core {
         }
     }
     fn inside(&self, a: u32) -> bool {
-        self.on_chip.iter().any(|r| (r.0..r.1).contains(&a))
+        (0xFFF8_0000..0xFFF9_0000).contains(&a)
+            || self.on_chip.iter().any(|r| (r.0..r.1).contains(&a))
     }
     fn to(&mut self, t: u64) {
         if t > self.now {
@@ -570,7 +573,7 @@ impl Follow {
         let taken = m.cpu.pc != pc + len && i.modifies_pc() || i.is_delayed_branch() && ran == 2;
         let plain = matches!(i, Insn::Bf { .. } | Insn::Bt { .. });
         let slot = (ran == 2).then(|| self.decoded(m, pc + 2).clone());
-        let drums = SLOT.contains(&(pc & 0x1FFF_FFFF));
+        let drums = SLOT.contains(&(pc & 0x1FFF_FFFF)) || FAST.contains(&pc);
         let output = self.nest.contains(&true);
         let mem = touches(i, pc, &regs, gbr);
         let slot_mem = slot.as_ref().and_then(|s| touches(s.0, pc + 2, &regs, gbr));

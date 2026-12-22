@@ -24,7 +24,7 @@ correct each row.
 | 0x1C000000 / 0x3C000000 | CS7 | nothing found | no credible reference | Low (static only) |
 | 0xF0000000 | cache | instruction cache address array (purge with A = 1: 0xF0000008) | literals | High |
 | 0xF0800000 | cache | operand cache address array (purge: 0xF0800008) | literals | High |
-| **0xFFF80000–0xFFF8FFFF** | on-chip | **64 KB high-speed RAM** (4 pages of 16 KB). The app uses at least 0xFFF80000–0xFFF8213F | literals, accesses | High |
+| **0xFFF80000–0xFFF8FFFF** | on-chip | **64 KB high-speed RAM** (4 pages of 16 KB). 1.07 uses 0xFFF80000–0xFFF8293B: its last buffer, at 0xFFF8213C, has 2,048 bytes. 404Next's drums use 0xFFF88000–0xFFF8FFFF (`drums.ld`) | literals; every access logged in all the scripted sessions | High |
 | **0xFFFC0000–0xFFFFFFFF** | on-chip | **peripheral registers**: see [soc.md](soc.md) for the modules in use | static scan named from the SH7263 register list | High |
 
 ## Peripheral pages in use

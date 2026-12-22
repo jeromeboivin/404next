@@ -300,7 +300,8 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
 
 # The drums (drums/) play in floating point, on the SH-2A's own FPU (single precision only): compiled for the SH-4 and
 # held to the instructions the two share. Their hook saves and sets the FPU's state (drums/drums.c).
-CF_FPU = [*(f for f in CF if f not in ('-m4-nofpu', '-Os')), '-m4', '-O2', '-ffast-math', '-fno-tree-loop-distribute-patterns']
+CF_FPU = [*(f for f in CF if f not in ('-m4-nofpu', '-Os')), '-m4', '-O2', '-ffast-math', '-fno-tree-loop-distribute-patterns',
+          '-ffunction-sections', '-fdata-sections']      # drums/drums.ld places them one by one
 ALLOW_FPU = ALLOW | {'fmov', 'fmov.s', 'fadd', 'fsub', 'fmul', 'fdiv', 'fmac', 'fcmp/gt', 'fcmp/eq', 'float', 'ftrc', 'fneg',
                      'fabs', 'fsqrt', 'fldi0', 'fldi1', 'flds', 'fsts', 'ldc', 'stc', 'div0s', 'div0u', 'div1', 'xtrct', 'braf', 'bsrf'}
 
@@ -354,12 +355,19 @@ def build_ext(name, out):
     return fill_header(f, 4, 8)
 
 def build_plugin(name, out, base, room):
-    """A plugin (plugin.h), from <name>/<name>.c and plugin.ld: linked for base. Returns the file, and the memory it
-    takes in all."""
+    """A plugin (plugin.h), from <name>/<name>.c and plugin.ld (the drums: drums.ld): linked for base. Returns the
+    file, and the memory it takes in all."""
     fpu = name == 'drums'
-    f, syms = link_card_file(name, out, CF_FPU if fpu else CF, ['-T', '../plugin.ld', f'--defsym=PLG_BASE={base:#x}'], base,
+    ld = 'drums.ld' if fpu else '../plugin.ld'
+    f, syms = link_card_file(name, out, CF_FPU if fpu else CF, ['-T', ld, f'--defsym=PLG_BASE={base:#x}'], base,
                              ALLOW_FPU if fpu else ALLOW)
     end = syms['plg_end']
+    if fpu:                                              # its code for the on-chip RAM goes at the file's end
+        assert syms['fast_image'] == base + len(f), f'{name}: the on-chip part'
+        run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.fast', f'{name}/{name}.elf', f'{name}/fast.bin'])
+        f += open(os.path.join(SRC, name, 'fast.bin'), 'rb').read()
+        assert syms['fast_image'] + syms['fast_end'] - syms['fast_start'] == base + len(f), f'{name}: the on-chip part'
+        assert syms['fast_start'] <= syms['dv_render'] < syms['fast_start'] + 0x4000 <= syms['E'], f'{name}: the pages'
     assert len(f) <= end - base <= room, f'{name}: {end - base} B of memory, more than {room}'
     assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x34504C, f'{name}: magic'
     f[4:8], f[16:20] = struct.pack('>I', base), struct.pack('>I', end)
