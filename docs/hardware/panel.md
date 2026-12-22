@@ -94,7 +94,8 @@ one.
 
 PAD_INFO.BIN holds 120 records of 32 bytes, one per pad. Its layout (byte 0x10 volume, 0x11 lo-fi, 0x12
 loop, 0x13 gate, 0x14 reverse, 0x16 channels) comes from public descriptions of the file. It matches the
-getters 1.07 uses for these buttons.
+getters 1.07 uses for these buttons. The words at 0x18 and 0x1C hold the pad's tempo as BPM × 10 (800 for 80.0; 1200, 120.0,
+on an empty pad); the Delay effect's TIME follows the tempo ([wsp.md](wsp.md), probe session 31).
 
 ## Power-on combinations
 

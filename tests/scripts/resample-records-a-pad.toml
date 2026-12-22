@@ -1,0 +1,71 @@
+name = "resampling records a pad as it plays, onto an empty pad"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Import the tone to sample pad A1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "12"
+
+[[step]]
+tap = "REC"
+
+# The pad: on 1.07 it also starts the recording.
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_sample = "A12"
+holds = "tone"
+as_played = true

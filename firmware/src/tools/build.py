@@ -224,6 +224,32 @@ VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x
 # the page is shown, and test mode is off (TEST_GATE). Everything else that points into the block is a literal of
 # test page code that is already known dead (the areas above).
 VT, VT_END = 0x0C12F6B0, 0x0C1303BC
+# 404Next 3.01, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
+# pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
+# through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.
+LIVE_RESAMPLE = (
+    # Voices: the record start's reservation parks 0 voices (mov #0,r4 / mov #0,r6): all 12 play while recording.
+    # Shared with line-in sampling, which gets 12 voices too.
+    (0x0C084EFE, 0xE400), (0x0C084F16, 0xE600),
+    # The arm no longer stops the sequencer (nop for its jsr/n); line-in sampling still stops it on its own page.
+    (0x0C09003A, 0x0009),
+    # The note handler no longer drops every event while the recorder waits (mode 1): bra to its normal path, where
+    # the page shown decides (line-in's page keeps its pads silent).
+    (0x0C08934C, 0xA000),
+    # The resample page's final REC asks the sample task to start at once, request(2) as line-in's does, instead of
+    # waiting for the next event: mov.l <request>,r3 (its own literal 0x0C0CAB40); nop; jsr @r3; mov #2,r4.
+    (0x0C0CA9E4, 0xD356), (0x0C0CA9E6, 0x0009), (0x0C0CA9E8, 0x430B), (0x0C0CA9EA, 0xE402),
+    # The resample page's "may this event sound?" method (vtable +60): 3 (all but pads) while choosing the destination
+    # (states 1 and 2), 0 (all) otherwise. mov.l @(8,r4),r3; add #-1,r3; mov #2,r2; cmp/hi r3,r2; movt r0;
+    # neg r0,r0; rts; and #3,r0.
+    (0x0C0CB170, 0x5342), (0x0C0CB172, 0x73FF), (0x0C0CB174, 0xE202), (0x0C0CB176, 0x3236),
+    (0x0C0CB178, 0x0029), (0x0C0CB17A, 0x600B), (0x0C0CB17C, 0x000B), (0x0C0CB17E, 0xC903),
+)
+LIVE_OLD_SHA = '35117c48d01ad5d3'                    # first 16 hex digits of SHA-256 over the stock halfwords, in order
+LIVE_REQ_LIT, LIVE_REQ_FN = 0x0C0CAB40, 0x0C0929D4   # the resample page's literal of request(n)
+LIVE_METHOD = (0x0C0CB170, 0x0C0CB180)               # the rewritten method: reached only through its vtable slot
+LIVE_REC = (0x0C0CA9E4, 0x0C0CA9EC)                  # the rewritten call
+
 CHOP_FULL = os.environ.get('CHOP_STAGE', 'B').upper() != 'A'   # A: the menu only (no hooks, pad_fp stays in the helper)
 # Roland's head buffer close 0x0C08A880 resets the PAD_INFO entry of the buffer's pad through its own literal, loaded
 # at its two calls (jsr/n @r3; jsr @r3)
@@ -300,25 +326,35 @@ def compile_all():
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
 
 def build_browser():
-    """The sample browser, loaded from the card (browser/): linked for EXTRAM, header filled in. Returns the file."""
-    d = os.path.join(SRC, 'browser')
+    """The sample browser, loaded from the card (browser/). Returns the file."""
+    return build_ext('browser', 'BROWSER.BIN')
+
+def build_probe():
+    """The WSP probe (probe/), a debug extension file used in place of the browser's: never released
+    (docs/plans/wsp-probe-milestone.md). Returns the file."""
+    return build_ext('probe', 'PROBE.BIN')
+
+def build_ext(name, out):
+    """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
+    in, written to <name>/<out>. Returns the file."""
+    d = os.path.join(SRC, name)
     r = lambda cmd: subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True).stdout
-    r(['sh4-linux-gnu-gcc', *CF, '-c', 'browser.c', '-o', 'browser.o'])
-    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'browser.ld',
-       '-Map', 'browser.map', '-o', 'browser.elf', 'browser.o'])
-    assert not r(['sh4-linux-gnu-nm', '-u', 'browser.elf']).strip(), 'browser: undefined symbols'
-    syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', 'browser.elf']).splitlines()}
-    assert syms['ext_header'] == EXTRAM, 'browser: the header must come first'
-    r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', 'browser.elf', 'BROWSER.BIN'])
-    f = bytearray(open(os.path.join(d, 'BROWSER.BIN'), 'rb').read())
+    r(['sh4-linux-gnu-gcc', *CF, '-c', name + '.c', '-o', name + '.o'])
+    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', name + '.ld',
+       '-Map', name + '.map', '-o', name + '.elf', name + '.o'])
+    assert not r(['sh4-linux-gnu-nm', '-u', name + '.elf']).strip(), f'{name}: undefined symbols'
+    syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', name + '.elf']).splitlines()}
+    assert syms['ext_header'] == EXTRAM, f'{name}: the header must come first'
+    r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', name + '.elf', out])
+    f = bytearray(open(os.path.join(d, out), 'rb').read())
     f += bytes(-len(f) % 4)
-    assert len(f) <= EXTRAM_LEN, f'browser: {len(f)} B, more than {EXTRAM_LEN}'
-    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, 'browser: magic'
+    assert len(f) <= EXTRAM_LEN, f'{name}: {len(f)} B, more than {EXTRAM_LEN}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, f'{name}: magic'
     f[4:8] = struct.pack('>I', len(f))
     f[8:12] = bytes(4)
     f[8:12] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
     # every instruction on the SH-2A allow-list (literal pools and the header skipped)
-    dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', 'browser.elf'])
+    dis = r(['sh4-linux-gnu-objdump', '-d', '-j', '.ext', name + '.elf'])
     pools = set(range(EXTRAM, EXTRAM + 28))
     for line in dis.splitlines():
         p = line.split('\t')
@@ -335,7 +371,7 @@ def build_browser():
         m = p[2].split()[0]
         if a in pools or a >= data_lo or m.startswith('.'): continue
         if m in DENY or m not in ALLOW: bad.append((hex(a), m))
-    assert not bad, f'browser: instructions not on the SH-2A list: {bad}'
+    assert not bad, f'{name}: instructions not on the SH-2A list: {bad}'
     return bytes(f)
 
 def check_instructions(dis, syms, cave_len):
@@ -653,6 +689,15 @@ def build(official):
     assert f'#define EXT_BASE    {EXTRAM:#010X}u'.replace('0X', '0x') in hdr and f'#define EXT_MAX     {EXTRAM_LEN:#x}u' in hdr, 'ext.h'
     put32(new, HEAP_LO, CHOPRAM, EXTRAM + EXTRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
+    old = b''.join(img[a - BASE:a - BASE + 2] for a, _ in LIVE_RESAMPLE)
+    assert hashlib.sha256(old).hexdigest()[:16] == LIVE_OLD_SHA, 'live resample sites'
+    assert u32(img, LIVE_REQ_LIT) == LIVE_REQ_FN and (LIVE_REC[0] & ~3) + 4 + 0x56 * 4 == LIVE_REQ_LIT, 'request literal'
+    assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == LIVE_METHOD[0]] == \
+        [0x0C12F2AC], 'the resample page method is reached only through its vtable slot'
+    for lo, hi in (LIVE_METHOD, LIVE_REC):
+        assert not branches_into(img, lo, hi) and not const_loads_into(img, lo, hi, []), f'into {lo:#x}'
+    for a, op in LIVE_RESAMPLE:
+        new[a - BASE:a - BASE + 2] = struct.pack('>H', op)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
     new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
     for a, old_op, new_op in VERSION_TEXT:
@@ -749,6 +794,7 @@ def build(official):
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
                set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
+               {a - BASE + k for a, _ in LIVE_RESAMPLE for k in range(2)} |
                ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
@@ -761,6 +807,8 @@ def build(official):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('official'); ap.add_argument('-o', default='out/sp404sx_up.bin')
+    ap.add_argument('--probe', action='store_true',
+                    help="also build the WSP probe, a debug extension file, as probe/BROWSER.BIN next to the update file")
     a = ap.parse_args()
     out, info = build(open(a.official, 'rb').read())
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
@@ -770,6 +818,13 @@ if __name__ == '__main__':
     bp = os.path.join(os.path.dirname(a.o), 'BROWSER.BIN')
     open(bp, 'wb').write(browser)
     print(f'wrote {bp} ({len(browser)} of {EXTRAM_LEN} B); copy it to the card as /404NEXT/BROWSER.BIN')
+    if a.probe:
+        probe = build_probe()
+        pp = os.path.join(os.path.dirname(a.o), 'probe', 'BROWSER.BIN')
+        os.makedirs(os.path.dirname(pp), exist_ok=True)
+        open(pp, 'wb').write(probe)
+        print(f'wrote {pp} ({len(probe)} of {EXTRAM_LEN} B), the WSP probe: a debug build, never released. For a test '
+              'session only, copy it to the card as /404NEXT/BROWSER.BIN in place of the browser\'s')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; fork RAM {info['ram'][0]:#x}..{info['ram'][1]:#x}; "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")
     print(f"program bytes changed: {info['diff']}; Roland tokens rewritten: {info['rewritten']}")

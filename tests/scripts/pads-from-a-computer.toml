@@ -1,0 +1,75 @@
+name = "samples put on pads from a computer play: before power-on, and with the card pulled and put back"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[sounds.high]
+tone = 880.0
+seconds = 0.5
+stereo = true
+
+# Straight onto pad A1, as the pads crate (or the SP404SXWaveConverter) writes it: no import on the
+# SP-404.
+[pads]
+A1 = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+# 1.07 lights the bank and reads the keys a little after the dashes appear.
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+release = "1"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "tone"
+
+# The card out, a sample put on A2 from a computer, the card back: 1.07 reads it after a power
+# cycle.
+[[step]]
+remove_card = true
+
+[[step]]
+put_on_pad = "A2"
+holds = "high"
+
+[[step]]
+insert_card = "removed"
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "2"
+
+[[step]]
+release = "2"
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_plays = "high"

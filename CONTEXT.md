@@ -74,6 +74,10 @@ _Avoid_: reset, reboot (the firmware has its own meanings for those)
 An SD card formatted by an SP-404 itself: the format marks the card's MBR and writes Roland's folders and pad data files. The stock firmware installs an update file from any card with the mark, but works with samples only on a card that also holds the folders and files; on any other card every card action says `EJC`. The emulator's blank cards carry the mark only; a fully SP-404-formatted card comes from letting the emulated firmware format one.
 _Avoid_: initialized card, compatible card
 
+**Extension file**:
+The file `/404NEXT/404NEXT.BIN` on the card that holds the extensions loaded on first use (the sample browser, pattern render), released next to the update file. Until 3.00 it held only the browser and was called `BROWSER.BIN`.
+_Avoid_: browser file, plugin, module
+
 **Patcher**:
 The tool a user runs on their own copy of Roland's update file to produce an update file containing the extensions.
 _Avoid_: installer, builder
@@ -130,3 +134,25 @@ _Avoid_: audition, prelisten
 **Stock import**:
 Roland's built-in FUNC + pad 3 action that moves every file in the IMPORT folder onto consecutive pads, deleting them from the folder.
 _Avoid_: import (unqualified)
+
+### Patterns
+
+**Pattern**:
+A recorded sequence of pad hits on one of the 120 pattern pads (A1 to J12), with its own tempo and a length of 1 to 99 measures, played by Roland's pattern sequencer.
+_Avoid_: sequence, song, loop
+
+**Pass**:
+One play of a pattern from its start to its length; a looping pattern plays pass after pass.
+_Avoid_: cycle, repeat, bar (a pass can be many measures)
+
+**Resampling**:
+Roland's stock RESAMPLE feature: recording what the unit plays, effects included, in real time onto an empty pad. Stock 1.07 stops the pattern and plays at most 4 mono or 2 stereo voices while it records.
+_Avoid_: bounce, render (that is pattern render)
+
+**Live resample**:
+404Next's resampling: the stock gesture, with the pattern playing on and heard throughout, recording from the final REC wherever the pattern is, with all 12 voices, the effects and the pads played meanwhile.
+_Avoid_: pattern resample, bounce, render
+
+**Pattern render**:
+Writing 1, 2, 4 or 8 passes of a pattern onto an empty pad, dry (no effects), exactly as its pads sound when it plays, at the pattern's tempo or one chosen for the render. What rings past the last pass wraps onto the start, so the pad loops seamlessly.
+_Avoid_: bounce, export, pattern resample, resampling, live resample (those record in real time)

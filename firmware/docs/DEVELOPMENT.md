@@ -34,6 +34,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Head buffer close's reset literal, delete's erase literals, MARK command literal, the PAD_INFO save's call to its table check | Chop mode: Roland kept off the hidden pads; our work run in Roland's sample task |
 | FAT open's open-file lookup literal (`0x0C0D6D68`) | Chop mode: a slice may open its source's file while it is already open |
 | Copy worker's file name literal (`0x0C087D68`) | Chop mode: COPY of a slice copies its source's file |
+| Record start's reservation counts, the arm's sequencer stop, the note handler's standby drop, the resample page's final REC call and its "may this event sound?" method (`LIVE_RESAMPLE`) | Live resample (3.01): 12 voices, the pattern plays on and is heard, recording at the final REC; 16 halfwords in place, no code |
 
 `src/tools/build.py` documents every patch site; `docs/DEV_NOTES.md` has the reverse-engineering log.
 

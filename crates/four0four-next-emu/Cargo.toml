@@ -13,6 +13,7 @@ midir = "0.11"
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 four0four-next-image = { path = "../four0four-next-image" }
 four0four-next-machine = { path = "../four0four-next-machine" }
+four0four-next-pads = { path = "../four0four-next-pads" }
 
 [lints]
 workspace = true

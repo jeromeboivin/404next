@@ -6,6 +6,7 @@ mod midi_port;
 mod panel_art;
 mod panel_view;
 mod play;
+mod wsp_run;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -17,6 +18,7 @@ use four0four_next_machine::script::Script;
 use four0four_next_machine::wav;
 use four0four_next_machine::{Machine, Options, Stop, Symbols, UnknownAccess, report};
 use four0four_next_machine::{midi, wsp};
+use four0four_next_pads::{Folder, PadId, Pads};
 
 /// The symbols shipped for 1.07, used unless `--symbols` replaces them.
 const SYMBOLS: &str = include_str!("../../../symbols/1.07.sym");
@@ -39,6 +41,8 @@ const USAGE: &str = "usage:
       --card-size <MB>   size of a card made from a folder or blank (default 4096; up to 2048 is
                          a standard-capacity card with FAT16, above that SDHC with FAT32)
       --card-out <file>  write the card as a raw image when the run stops
+      --pad <A1=file>    put a WAV or AIFF file on a pad of the card before power-on, as a
+                         computer would (repeatable; the card must be one the SP-404 formatted)
       --midi <file.mid>  play a Standard MIDI File into MIDI IN
       --midi-at <ms>     machine time at which the file starts (default 3500: the Play page is up)
       --line-in <file.wav>
@@ -46,6 +50,8 @@ const USAGE: &str = "usage:
       --line-in-at <ms>  machine time at which it starts (default 3500)
       --audio-out <file.wav>
                          write what the SP-404 plays as a 16-bit stereo WAV file
+      --no-effects       bypass every effect; by default 1.07's mixer and the effect that is on
+                         run on the WSP core model
   four0four-next-emu gate <update-file> [--stock <file>] [--scripts <dir>]
       The flash gate: boots the build with a card without an update file (to the update check,
       then the Play page), then with Roland's file on the card (the update must flash it), then
@@ -58,21 +64,56 @@ const USAGE: &str = "usage:
       Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
       pass or FAIL for each, with the reason. Exit status 0 only if all pass.
   four0four-next-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
-                [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
-                [--line-in-at <ms>] [--audio-out <file.wav>]
+                [--pad <A1=file>]... [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
+                [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
       The SP-404A to play with: its panel as drawn from the real unit, running at once, with sound.
       Click or drag the controls, right-click a button to keep it held; keys as in debug. POWER
       on the back panel switches off and on, keeping the flash and the card; the SD slot pulls
-      the card out or puts it back; MIDI IN connects a host port. Without --card, the build formats
-      a new card first (about 3 s); --card-out writes the card when the window closes, and
-      --card <image> takes it back next time.
+      the card out or puts it back; MIDI IN connects a host port. With the card out, drop WAV or
+      AIFF files on a pad to put them there (several fill the pads from that one on); put the
+      card back and switch off and on to play them. Without --card, the build formats a new card
+      first (about 3 s); --card-out writes the card when the window closes, and --card <image>
+      takes it back next time.
   four0four-next-emu debug <update-file> [--latch] [--symbols <file>] [--card <dir|image|blank>]
-                 [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
-                 [--line-in-at <ms>] [--audio-out <file.wav>]
+                 [--pad <A1=file>]... [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
+                 [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
       Direct boot in the debugger window (registers, disassembly, breakpoints, memory, trace,
       unknown-access log, panel, MIDI IN from a host port, audio out to the host). F5 runs or
       pauses, F10 steps. The MIDI file and the line input start again at each reset;
       --audio-out records from the start until the window closes.
+  four0four-next-emu wsp-run <update-file> [options]
+      Boots to the Play page, switches FX 1 on and sets the knobs, then runs core 1's effect
+      program on the WSP model (not the unit's chip: the fields the probe hasn't measured are
+      guesses, and counted). Prints the guesses met and each recorded word's peak.
+      --fx <n|off>       the effect button to press (default 1)
+      --knobs <a,b,c>    CTRL 1, 2, 3 positions, 0-1023 (default 512,512,512)
+      --signal <s>       impulse, silence, sine:<Hz>, sweep:<from>:<to> (log, over the run), or
+                         wav:<file> (left channel, 44.1 kHz) (default impulse)
+      --level <x>        the signal's peak, 0 to 1 (default 0.5)
+      --samples <n>      samples to run (default 44100)
+      --warmup <n>       samples of silence run first, while the effect fades in (default 44100)
+      --in <a,b,...>     data words the signal is written to before each sample (default 0x205,0x207)
+      --tap <a,b,...>    data words recorded after each sample, one channel each (default
+                         0x214,0x216,0x224,0x226)
+      --out <file.wav>   write the recorded words as a 16-bit WAV file, one channel per word
+      --changed          also list every data word that ever differs from a run with silence,
+                         with the first sample it does and the peak difference
+      --trace <from>-<to> print the registers after each of these steps in the first sample
+      --raw <file>       write the recorded words as 32-bit little-endian integers, one per word
+                         and sample, interleaved
+      --delay-distance <n> set the delay memory's read taps <n> samples behind the writes, as the
+                         firmware does when TIME changes (FX 3; the echo comes n + 4 samples later).
+                         The firmware uses TIME's note at the tempo, in samples, capped at 88200, minus
+                         2; booted on a fresh card it has no tempo, so it uses the cap
+  four0four-next-emu pads <card> list [bank]
+  four0four-next-emu pads <card> import <pad> <file> [<pad> <file>]...
+  four0four-next-emu pads <card> export <pad> <file.wav>
+  four0four-next-emu pads <card> delete <pad>...
+  four0four-next-emu pads <card> clear [bank]
+      The pads of a card the SP-404 formatted: a mounted card or a copy of one (a folder), or a
+      card image (changed in place). import puts WAV or AIFF files on pads as the SP-404 holds
+      them (up to 44.1 kHz, mono or stereo; 16-bit, or 8-bit kept); export writes a pad's sample
+      as a plain WAV; clear empties a bank, or every pad. Back up a real card first.
   four0four-next-emu image info <update-file>
   four0four-next-emu image unpack <update-file> <image-out>
   four0four-next-emu image repack <original-update-file> <new-image> <update-file-out>
@@ -88,6 +129,8 @@ fn main() -> ExitCode {
         ["debug", file, opts @ ..] => debug(file, opts),
         ["gate", file, opts @ ..] => gate(file, opts),
         ["script", file, scripts @ ..] if !scripts.is_empty() => script(file, scripts),
+        ["wsp-run", file, opts @ ..] => wsp_run::wsp_run(file, opts),
+        ["pads", card, cmd @ ..] => pads_cmd(card, cmd),
         ["image", "info", file] => info(file),
         ["image", "unpack", file, out] => unpack(file, out),
         ["image", "repack", original, image, out] => repack_cmd(original, image, out),
@@ -165,11 +208,13 @@ struct RunArgs {
     card: Option<String>,
     card_size: u64,
     card_out: Option<String>,
+    pads: Vec<(String, String)>,
     midi: Option<String>,
     midi_at: u64,
     line_in: Option<String>,
     line_in_at: u64,
     audio_out: Option<String>,
+    no_effects: bool,
 }
 
 fn run_args(opts: &[&str]) -> Result<RunArgs> {
@@ -184,11 +229,13 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
         card: None,
         card_size: card::DEFAULT_SIZE,
         card_out: None,
+        pads: vec![],
         midi: None,
         midi_at: 3500,
         line_in: None,
         line_in_at: 3500,
         audio_out: None,
+        no_effects: false,
     };
     let mut it = opts.iter();
     while let Some(o) = it.next() {
@@ -216,11 +263,19 @@ fn run_args(opts: &[&str]) -> Result<RunArgs> {
                 a.card_size = mb << 20;
             }
             "--card-out" => a.card_out = Some(value()?),
+            "--pad" => {
+                let v = value()?;
+                let (pad, file) = v
+                    .split_once('=')
+                    .ok_or("--pad takes <pad>=<file>, as A1=kick.wav")?;
+                a.pads.push((pad.to_string(), file.to_string()));
+            }
             "--midi" => a.midi = Some(value()?),
             "--midi-at" => a.midi_at = value()?.parse().map_err(|_| "bad --midi-at")?,
             "--line-in" => a.line_in = Some(value()?),
             "--line-in-at" => a.line_in_at = value()?.parse().map_err(|_| "bad --line-in-at")?,
             "--audio-out" => a.audio_out = Some(value()?),
+            "--no-effects" => a.no_effects = true,
             other => return Err(format!("unknown option {other}\n\n{USAGE}").into()),
         }
     }
@@ -247,6 +302,101 @@ fn make_card(spec: &str, size: u64) -> Result<Card> {
         return Ok(Card::read_image(&mut f).map_err(|e| format!("{spec}: {e}"))?);
     };
     card.map_err(|e| format!("{spec}: {e}").into())
+}
+
+/// Puts `--pad` files on the card's pads.
+fn put_pads(card: &mut Card, pads: &[(String, String)]) -> Result<()> {
+    if pads.is_empty() {
+        return Ok(());
+    }
+    let mut p = Pads::open(card).map_err(|e| format!("--pad: {e}"))?;
+    for (pad, file) in pads {
+        let id: PadId = pad.parse()?;
+        p.import_file_bytes(id, &read(file)?)
+            .map_err(|e| format!("{file}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// `pads <card> …`: the pads of a folder (a mounted card or a copy) or of a card image.
+fn pads_cmd(card: &str, cmd: &[&str]) -> Result<()> {
+    if Path::new(card).is_dir() {
+        pads_on(Folder::new(card), cmd)
+    } else {
+        let mut image = make_card(card, card::DEFAULT_SIZE)?;
+        pads_on(&mut image, cmd)?;
+        if !matches!(cmd.first(), Some(&"list") | Some(&"export")) {
+            let f = std::fs::File::create(card).map_err(|e| format!("{card}: {e}"))?;
+            image
+                .write_image_file(f)
+                .map_err(|e| format!("{card}: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
+fn pads_on<S: four0four_next_pads::Storage>(storage: S, cmd: &[&str]) -> Result<()> {
+    let mut pads = Pads::open(storage)?;
+    match cmd {
+        ["list", bank @ ..] if bank.len() <= 1 => {
+            let bank = bank.first().and_then(|b| b.chars().next());
+            for p in pads.pads() {
+                if bank.is_some_and(|b| !b.eq_ignore_ascii_case(&p.id.bank)) || p.file.is_none() {
+                    continue;
+                }
+                let bytes = u64::from(p.end.saturating_sub(p.start));
+                let frames = bytes / (2 * u64::from(p.channels.max(1)));
+                println!(
+                    "{:<4} {:<14} {} {:>8} frames ({:.2} s at 16-bit)  level {}{}{}{}",
+                    p.id.to_string(),
+                    p.file.unwrap_or_default(),
+                    if p.channels == 2 { "stereo" } else { "mono  " },
+                    frames,
+                    frames as f64 / 44_100.0,
+                    p.settings.level,
+                    if p.settings.gate != 0 { ", gate" } else { "" },
+                    if p.settings.loop_mode != 0 {
+                        ", loop"
+                    } else {
+                        ""
+                    },
+                    if p.settings.reverse != 0 {
+                        ", reverse"
+                    } else {
+                        ""
+                    },
+                );
+            }
+        }
+        ["import", rest @ ..] if !rest.is_empty() && rest.len() % 2 == 0 => {
+            for pair in rest.chunks(2) {
+                let id: PadId = pair[0].parse()?;
+                pads.import_file_bytes(id, &read(pair[1])?)
+                    .map_err(|e| format!("{}: {e}", pair[1]))?;
+                println!("{id}: {}", pair[1]);
+            }
+        }
+        ["export", pad, out] => {
+            let a = pads.sample(pad.parse()?)?;
+            let bytes = match a.bits {
+                8 => wav::write_bits(a.rate, a.channels, 8, &a.samples()),
+                _ => wav::write(a.rate, a.channels, &a.samples()),
+            };
+            write(out, &bytes)?;
+            println!("{out}: {} frames", a.frames());
+        }
+        ["delete", list @ ..] if !list.is_empty() => {
+            for pad in list {
+                pads.delete(pad.parse()?)?;
+            }
+        }
+        ["clear", bank @ ..] if bank.len() <= 1 => {
+            let n = pads.clear(bank.first().and_then(|b| b.chars().next()))?;
+            println!("{n} pads emptied");
+        }
+        _ => return Err(format!("pads: unknown command\n\n{USAGE}").into()),
+    }
+    Ok(())
 }
 
 /// The events of `--midi`, if given.
@@ -317,8 +467,13 @@ fn run(path: &str, opts: &[&str]) -> Result<()> {
         },
     };
     let mut m = Machine::direct_boot(&read(path)?, &options).map_err(|e| format!("{path}: {e}"))?;
+    m.bus.wsp.set_effects(!args.no_effects);
     if let Some(spec) = &args.card {
-        m.bus.sdhi.insert(make_card(spec, args.card_size)?);
+        let mut card = make_card(spec, args.card_size)?;
+        put_pads(&mut card, &args.pads)?;
+        m.bus.sdhi.insert(card);
+    } else if !args.pads.is_empty() {
+        return Err("--pad needs --card".into());
     }
     if let Some(events) = midi_file(&args)? {
         midi::schedule(&mut m.bus, &events, ms(args.midi_at));
@@ -477,7 +632,7 @@ fn script(path: &str, files: &[&str]) -> Result<()> {
 fn play(path: &str, opts: &[&str]) -> Result<()> {
     let args = run_args(opts)?;
     let file = read(path)?;
-    let card = match args.card.as_deref() {
+    let mut card = match args.card.as_deref() {
         Some(spec) => make_card(spec, args.card_size)?,
         // A card the build formats itself, as the gate's sessions use: 1.07 keeps its pad
         // settings on the card, and a card it did not format has none.
@@ -488,10 +643,12 @@ fn play(path: &str, opts: &[&str]) -> Result<()> {
                 .map_err(|e| format!("{path}: formatting a card: {e}"))?
         }
     };
+    put_pads(&mut card, &args.pads)?;
     let inputs = debugger::Inputs {
         card: Some(card),
         midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
         line_in: line_in(&args)?.map(|f| (f, args.line_in_at)),
+        effects: !args.no_effects,
     };
     let capture = args.audio_out.clone().map(|path| debugger::Capture {
         path,
@@ -522,13 +679,19 @@ fn debug(path: &str, opts: &[&str]) -> Result<()> {
         .file_name()
         .map_or(path.into(), |n| n.to_string_lossy().into_owned());
     let card = match &args.card {
-        Some(spec) => Some(make_card(spec, args.card_size)?),
+        Some(spec) => {
+            let mut card = make_card(spec, args.card_size)?;
+            put_pads(&mut card, &args.pads)?;
+            Some(card)
+        }
+        None if !args.pads.is_empty() => return Err("--pad needs --card".into()),
         None => None,
     };
     let inputs = debugger::Inputs {
         card,
         midi_file: midi_file(&args)?.map(|e| (e, args.midi_at)),
         line_in: line_in(&args)?.map(|f| (f, args.line_in_at)),
+        effects: !args.no_effects,
     };
     let capture = args.audio_out.clone().map(|path| debugger::Capture {
         path,

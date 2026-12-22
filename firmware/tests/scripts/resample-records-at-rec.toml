@@ -1,0 +1,81 @@
+name = "with nothing playing, the final REC of a resample records at once, as sampling does, and the pads played"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[files]
+"/ROLAND/IMPORT/TONE.WAV" = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Import the tone to sample pad A1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "3"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_empty = "/ROLAND/IMPORT"
+within = "10s"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "12"
+
+# REC records at once: 1.07 waits for the first pad.
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+expect_lit = "REC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+# REC stops: the page shows the new sample's tempo, and REC goes out.
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_sample = "A12"
+holds = "tone"
+as_played = true

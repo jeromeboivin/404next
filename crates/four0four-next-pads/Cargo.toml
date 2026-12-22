@@ -1,0 +1,12 @@
+[package]
+name = "four0four-next-pads"
+description = "Pads on an SP-404SX/A card: PAD_INFO.BIN, the pad samples, import and clear, on any storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

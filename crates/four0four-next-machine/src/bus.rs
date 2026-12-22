@@ -260,6 +260,9 @@ pub struct SystemBus {
     pub scif: Scif,
     pub sdhi: Sdhi,
     pub wsp: Wsp,
+    /// When set, every write to CS4 (the WSP), in order: (machine time, address, size, value, PC).
+    /// For research; off unless a caller sets it.
+    pub cs4_writes: Option<Vec<(u64, u32, u8, u32, u32)>>,
     /// Machine time in CPU cycles ([`crate::clock`]).
     pub now: u64,
     /// When a device next changes state on its own.
@@ -300,6 +303,7 @@ impl SystemBus {
             scif: Scif::new(),
             sdhi: Sdhi::new(),
             wsp: Wsp::new(),
+            cs4_writes: None,
             now: 0,
             next_event: NEVER,
             irq: None,
@@ -430,10 +434,16 @@ impl SystemBus {
                 }
             }
             Target::Wsp(o) => {
+                if let Some(t) = &mut self.cs4_writes {
+                    t.push((self.now, a, size, value, self.pc));
+                }
                 self.wsp.write(o, size, value, self.now);
                 self.changed();
             }
             Target::StandIn(what) => {
+                if let Some(t) = &mut self.cs4_writes {
+                    t.push((self.now, a, size, value, self.pc));
+                }
                 self.stand_in(a, size, Some(value), what);
             }
             Target::Unknown(what) => {
@@ -790,7 +800,7 @@ mod tests {
     fn first_unknown_access_faults_and_everything_is_logged() {
         let mut bus = SystemBus::new(UnknownAccess::Stop);
         bus.pc = 0x0C0E_0000;
-        bus.read(0x3000_000A, 2); // WSP: a stand-in
+        bus.read(0x3000_0034, 2); // WSP: a stand-in
         assert!(bus.fault.is_none());
         bus.pc = 0x0C0E_0002;
         bus.write(0xFFFE_7000, 1, 0x30); // SSU SSCRH_0
@@ -804,7 +814,7 @@ mod tests {
         );
         assert!(matches!(f.what, Unknown::Register(r) if r.module == "SSU"));
         assert_eq!(bus.log.len(), 2);
-        assert!(bus.log[&0x3000_000A].stand_in);
+        assert!(bus.log[&0x3000_0034].stand_in);
         assert_eq!(bus.log[&0xFFFE_7000].reads, 1);
     }
 

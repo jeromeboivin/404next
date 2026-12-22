@@ -13,6 +13,10 @@ src/firmware/browser/*.o
 src/firmware/browser/*.elf
 src/firmware/browser/*.map
 src/firmware/browser/BROWSER.BIN
+src/firmware/probe/*.o
+src/firmware/probe/*.elf
+src/firmware/probe/*.map
+src/firmware/probe/PROBE.BIN
 __pycache__/
 *.pyc
 .DS_Store

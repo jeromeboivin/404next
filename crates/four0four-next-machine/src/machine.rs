@@ -287,10 +287,12 @@ impl Machine {
     }
 
     /// Turns the machine off and on again: the flash and the card in the slot keep their
-    /// contents, everything else starts over.
+    /// contents, everything else starts over (with effects on or off as they were).
     pub fn power_cycle(self, options: &Options) -> Result<Machine, BootError> {
+        let effects = self.bus.wsp.effects();
         let card = self.bus.sdhi.card.map(|c| c.contents);
         let mut m = Machine::boot(self.bus.flash, options)?;
+        m.bus.wsp.set_effects(effects);
         if let Some(c) = card {
             m.bus.sdhi.insert(c);
         }

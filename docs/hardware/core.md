@@ -12,9 +12,10 @@ writes them, and tell the bus when they next change on their own. The machine se
 and checks for an interrupt before each instruction. While the CPU sleeps, time jumps to the next device
 event.
 
-**Evidence**: Pφ is exact. It comes from two settings that give round numbers only at 33.33 MHz: CMT0's 1 ms
-tick and SCIF0's MIDI baud rate (soc.md, "Clocks"). Iφ is bounded at 33.33–200 MHz, because the bootloader
-sets it and the application never reads it. 200 MHz is the manual's reference setting.
+**Evidence**: Pφ is exact. It comes from two settings that give round numbers only at 33.33 MHz: CMT0's 1 ms tick
+and SCIF0's MIDI baud rate (soc.md, "Clocks"). Iφ is bounded at 33.33–200 MHz, because the bootloader sets it and
+the application never reads it. 200 MHz is the manual's reference setting. The board's crystal: the service notes'
+block diagram gives X1 at 16.665 MHz, so Pφ is twice the crystal and 200 MHz would be 12 times it.
 
 **Not modelled**: cycle counts. The real CPU's timing depends on the cache and the bus. The emulator promises
 a fixed, repeatable order of instructions and device events, not cycle accuracy: the trace hash covers
