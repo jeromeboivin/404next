@@ -1,0 +1,240 @@
+name = "the sidechain and step entry together: step entry keeps SUB PAD and opens over the sidechain page, and a pattern entered by steps is ducked"
+
+[sounds.target]
+tone = 330.0
+seconds = 4.0
+amplitude = 16000
+
+[sounds.key]
+noise = true
+seconds = 0.3
+amplitude = 16000
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[pads]
+A1 = "target"
+A2 = "key"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# The sidechain page: pad 2 a key, the sidechain on, the settings of sidechain-ducks-the-pads.toml.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+expect_display = "S.oF"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+turn = "CTRL 1"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+turn = "CTRL 2"
+to = 260
+
+[[step]]
+until_display = " 62"
+within = "1s"
+
+[[step]]
+turn = "CTRL 3"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "1s"
+
+# From pattern mode, SHIFT + SUB PAD opens step entry, though the extension was left on the sidechain page.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "3"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+# The target on step 1, held to step 8 by a tie. SUB PAD + pad 2 chooses the key, and stays in step entry.
+[[step]]
+hold = "1"
+
+[[step]]
+wait = "100ms"
+
+[[step]]
+tap = "8"
+
+[[step]]
+release = "1"
+
+[[step]]
+hold = "SUB PAD"
+
+[[step]]
+tap = "2"
+
+[[step]]
+expect_display = "A 2"
+
+[[step]]
+release = "SUB PAD"
+
+[[step]]
+until_display = " 1.1"
+within = "2s"
+
+[[step]]
+tap = "5"
+
+[[step]]
+expect_steady = "5"
+
+[[step]]
+expect_dark = ["1", "3"]
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_pattern = "A3"
+bars = 1
+hits = ["A1@1.1.1", "A2@1.2.1"]
+
+# Back in pattern mode the pattern plays: the target at its level on beat 1, and well down just after the key on
+# beat 2 has ended (a beat is 500 ms, the key 300 ms; the pattern starts about 200 ms after the press).
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "100ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "100ms"
+
+[[step]]
+expect_peak = ["-7 dB", "-5.5 dB"]
+
+[[step]]
+wait = "660ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "50ms"
+
+[[step]]
+expect_peak = ["-40 dB", "-14 dB"]
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "500ms"
+
+# Outside step entry the extension is still on the sidechain page, and SUB PAD goes to the browser.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+expect_steady = "2"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+tap = "CANCEL"

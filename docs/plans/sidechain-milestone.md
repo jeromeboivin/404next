@@ -130,29 +130,7 @@ ducking is in what a resample records, since it acts before the mix.
   target and the key, resampled onto a pad, holds the target turned down after each key.
 - The browser's scripted sessions, with the preview going through the same chain.
 
-## Hardware checklist (for the owner, when there's time)
+## Hardware checklist
 
-Load the build and `BROWSER.BIN` as for the browser. A kick-like key on A2 (short, loud) and a held pad or loop on
-A1 are enough.
-
-1. **The page.** SHIFT + SUB PAD opens the browser (`F 1` or `ENP`); SUB PAD shows `S.oF` and lights SUB PAD. Bank
-   LEDs show bank A; REC dark. Pad presses change their LEDs (dark → lit → blinking → dark) and play nothing.
-2. **The knobs.** CTRL 1, CTRL 2, CTRL 3 and SHIFT + CTRL 3 show values for a second, from 0 to 255 (gain 0.0 to
-   6.0), the whole travel used. Note whether the ranges feel like the MKII's: threshold where ducking starts on a
-   kick at pad level 127, ratio where it gets extreme, release in time with the tempo.
-3. **The ducking.** A2 a key, REC lit, CANCEL. Play A1 held and hit A2: A1 dips and comes back. No clicks at the dip
-   or the return, no dropouts, nothing else changes. With REC dark (or no key), A1 sounds as before.
-4. **The meter.** On the page, with a pattern playing target and key: the display shows `-NN` on each kick.
-5. **With an effect.** FX 1 (FILTER+DRIVE), FX 3 (DELAY), MFX 12 (COMP) on: the ducking is heard, the delay's repeats
-   are not ducked. Note how it sounds against the MKII's (which ducks after the effect).
-6. **Buses.** With an effect on: are the key and the targets heard as without the sidechain? (1.07 chooses the buses;
-   this checks nothing in the sidechain changes them.) With a pad set to bypass the effect, if 1.07 offers it.
-7. **Resampling.** Resample a pattern of the target and the key: the new pad holds the dips.
-8. **Saving.** Change settings, wait a second, power off and on, open the extension, SUB PAD: the settings and LEDs
-   are as left. Check `/404NEXT/SIDECHN.BIN` on the card (132 bytes).
-9. **Before the first open.** After power-on, before SHIFT + SUB PAD: no ducking. After opening and closing it:
-   ducking, the browser's preview still works.
-10. **Load.** Twelve voices playing, several keys, a pattern at a fast tempo: no dropouts, the panel as responsive as
-    without the sidechain.
-11. **The browser.** Previewing a file with the sidechain on and a key sounding: the preview plays. Note whether it
-    is ducked (the emulator doesn't check this).
+[hardware-test-step-entry-and-sidechain.md](hardware-test-step-entry-and-sidechain.md), parts 6 to 8. Not yet run on
+the SP-404A.

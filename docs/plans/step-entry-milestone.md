@@ -78,7 +78,7 @@ Found in the emulator and the local disassembly (addresses only; nothing of 1.07
    `-grids-swing`, `-length-clears`, `-bank-f-delete`). The logic is in `steps.h`, with host tests
    (`src/tests/test_steps.c`).
 6. **Sessions, guide, hardware checklist** — done: the user guide's Step entry section,
-   [hardware-test-step-entry.md](hardware-test-step-entry.md). Not yet run on the SP-404A.
+   [hardware-test-step-entry-and-sidechain.md](hardware-test-step-entry-and-sidechain.md). Not yet run on the SP-404A.
 
 ## Limits found
 
@@ -90,8 +90,8 @@ Found in the emulator and the local disassembly (addresses only; nothing of 1.07
   up; a hook installed at power-on would need room there, and would also break the rule that nothing of the
   extension runs before Roland's card updater.
 - **Room.** `BROWSER.BIN` is 12.9 of 16 KB with step entry (the browser alone: 7.5; step entry borrows the browser's
-  buffers, which are idle while it is open). The sidechain (branch `sidechain`) adds about 2.8 KB to the same file:
-  together about 15.7 KB, with little left for anything else. ADR 0007's options (more reserved RAM, or loading a
+  buffers, which are idle while it is open). The sidechain is in the same file:
+  together 15,736 of 16,384 bytes, with little left for anything else. ADR 0007's options (more reserved RAM, or loading a
   feature at a time) will be needed for the next feature.
 - **Velocity and swing** are not kept as settings: every step is at 127, and swing lives in the steps' times only.
 - **The playhead** is drawn every 100 ms (the extension's refresh), so at fast tempos a sixteenth can be skipped on

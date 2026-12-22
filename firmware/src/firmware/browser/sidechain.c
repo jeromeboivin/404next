@@ -283,24 +283,28 @@ static int sc_refresh(void *page) {
 
 /* ------------------------------------------------------------------ the extension's entry points */
 
+/* The sidechain page is the one open. Step entry (step.c) can open over either page, from pattern mode or the
+   browser: it goes first, takes SUB PAD for itself, and leaves the page used last as it was. */
+static int x_sc(void) { return x_page && !st.on; }
+
 static void x_open(void) {
     if (!sc.loaded) sc_load();
-    if (x_page) sc_open();
+    if (x_page && !st.pend) sc_open();
     else b_open();
 }
 
 static int x_event(void *page, struct event *e) {
-    if (e->type == 0 && e->id == BTN_SUBPAD) {
+    if (e->type == 0 && e->id == BTN_SUBPAD && !st.on) {
         if (!e->val) return 0;
         if (x_page) { sc_leave(); x_page = 0; b_open(); }
         else if (!b.busy && !b.want && !b.step && !b.level) { b_leave(); x_page = 1; sc_open(); }
         return 0;
     }
-    return x_page ? sc_event(page, e) : b_event(page, e);
+    return x_sc() ? sc_event(page, e) : b_event(page, e);
 }
 
 static int x_refresh(void *page) {
-    return x_page ? sc_refresh(page) : b_refresh(page);
+    return x_sc() ? sc_refresh(page) : b_refresh(page);
 }
 
 static void x_tick(int ms) {
