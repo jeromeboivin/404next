@@ -262,7 +262,9 @@ fn the_drums_leave_the_processor_free() {
     tap(&mut m, b("4")).unwrap();
     m.bus.button(b("PATTERN SELECT"), false);
     tap(&mut m, b("SUB PAD")).unwrap();
+    // HOLD first: pressed together, 5 comes as the key that mutes a lane, and no effect plays.
     m.bus.button(b("HOLD"), true);
+    wait(&mut m, ms(100)).unwrap();
     m.bus.button(b("5"), true);
     wait(&mut m, ms(500)).unwrap();
     // The drums' slot of the extension's memory (browser/host.c).

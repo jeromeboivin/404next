@@ -72,10 +72,10 @@ code is our own. The factory sounds in those recordings are Teenage Engineering'
 | Following the SP-404's sequencer | `tests/drums.rs` | drums 1.5 to 10 ms ahead of the pads |
 | Bounce, live resample, an SP-404 effect on the drums | `tests/drums.rs` | as described |
 | The page, settings after a power cycle, plugins missing | `firmware/tests/scripts/drums-*.toml`, `plugins-left-out.toml` | pass, with every older session |
-| Processor time | `tests/drums.rs` | 20 million instructions a second for a pattern with the LFO effect; the processor runs at 200 MHz |
+| Processor time | `tests/drums.rs` | 31.6 million instructions a second for a pattern with the LFO effect; the processor runs at 200 MHz |
 
-The last figure is instructions, not cycles: the emulator doesn't model the cache or the FPU's waits, so it says there
-is room, not how much.
+The last figure is instructions, not cycles: the emulator doesn't model the cache or the FPU's waits. An estimate in
+cycles, with what it leaves open, is in [drums-performance.md](drums-performance.md).
 
 ## Open, for the hardware
 

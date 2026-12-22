@@ -1,0 +1,166 @@
+# Can the SP-404 play the drums in real time?
+
+An investigation of the processor time of [the drums](drums-milestone.md), 2026-12-22. No SP-404 has run them yet.
+Each figure below is marked **measured** (on an SP-404), **estimated** (from the model described here) or **unknown**.
+
+## Verdict
+
+- **The drums alone: very probably yes.** The first bank's patterns take 18 to 30 % of the processor on average
+  (estimated). With 1.07's own work, the longest audio interrupt takes 59 to 79 % of a block.
+- **The drums with 12 pads at once: at the limit.** The longest interrupts reach 82 to 96 % of a block, and all work
+  together 86 to 100 % of the processor (estimated). It may play cleanly, or click, or leave the card's reader late.
+- **The heaviest sounds we could make: no.** Four of them with the LFO effect take 60 % on average and 101 % in the
+  longest block, before 1.07's own 25 %. With 12 pads, even the average is over what there is.
+- **What decides it is unknown:** how late the WSP lets a block arrive. Only the machine can say; a short test for it
+  is proposed below.
+
+`drums-milestone.md` said 20 million instructions a second with the LFO effect. That test pressed HOLD and 5 at the
+same moment, which muted a lane and played no effect. With the effect on it is **31.6 million**.
+
+## The budget
+
+| What | Value | How we know |
+|---|---|---|
+| Processor | SH7263: an **SH-2A** with FPU, not an SH-4 | [soc.md](../hardware/soc.md) |
+| CPU clock | **200 MHz** | Measured; see below |
+| Bus clock | 66.67 MHz | Follows from the clock table |
+| A block | 32 frames: 725.6 µs, 145,125 cycles | 44.1 kHz |
+| Caches | 8 KB code, 8 KB data, 4 ways, lines of 16 bytes | Hardware manual, section 8 |
+
+**The clock.** The crystal is 16.665 MHz and the peripheral clock 33.33 MHz. In the manual's table of settings only
+two fit: 133 or 200 MHz. The WSP probe's busy loop settles it. It took 26.6 ns a pass on the chip (352 − 35 samples for
+270,000 more passes, sessions 2 and 3). The loop is `bra; dt; bt`: at least 4 cycles, 30 ns at 133 MHz. So it is 200.
+
+## What happens in a block
+
+1. DMA channel 1 finishes sending a block to the WSP and interrupts (`dma1_end`).
+2. 1.07 calls its mixer, and our hook then adds the drums, with all interrupts masked.
+3. **Only then** does 1.07 start the DMA again, for the block made the time before.
+
+So a long mix delays the next transfer. The emulator hides this: it assumes one request a frame and keeps the requests
+that come meanwhile. On the chip, edges missed while the channel is off would be lost, and 1.07 alone is already off
+for about 7 frames a block. So the WSP must ask for its blocks another way, probably in a quick run with a block in
+hand. In that case the limit is a little under 100 % of a block. **Measured:** the owner resampled 11 voices without dropouts
+(2026-12-12), a load the model puts at around 40 %. Between 40 % and 100 % nothing is known.
+
+**When a block is late** (unknown, from reading the code): at best one click, with an old or partial block. If the
+stream loses its place, noise or silence until `audio_watchdog` starts both streams again. The drums also delay every
+other interrupt: MIDI, the 1 ms tick, the input's blocks.
+
+## Method
+
+`crates/four0four-next-machine/tests/drums_cycles.rs` follows every instruction the emulator executes, 1.07's and ours,
+through a model of:
+
+- **the pipeline**: two instructions a cycle where the manual allows it, one of each kind, waits for results;
+- **the FPU**: 3 cycles for add, multiply, multiply-add and conversions, one started each cycle; 12 for a division, 11
+  for a square root; 2 for a comparison;
+- **both caches**, with 1.07 and the drums competing for them;
+- **the SDRAM**: 36 cycles a line (12 bus clocks), with 27 and 48 as the best and worst cases. The bootloader sets the
+  real figure, and we have not read it.
+
+**A check against the chip.** At 4 cycles a pass the probe's loop would take 20 ns; it took 26.6. So 1.07 at rest used
+**24.8 %** of the processor (measured). The model gives 24.6 % for its interrupts and 27.7 % for all its work. This backs
+the model on 1.07's integer code. Nothing has checked it on floating-point code.
+
+**Not modelled:** the fetch unit's waits, DMA on the bus, SDRAM refresh, a real card's delays. All but the last make
+the truth worse than the estimate. My allowance for the drums' own figures is ±20 % of their value; it is a judgement.
+
+## Results
+
+Percent of a block, estimated, SDRAM at 36 cycles. "Interrupt" is the mixer with the drums: it is what must be on time.
+
+| | Drums, mean | Drums, longest | Interrupt, mean | Interrupt, longest | All work |
+|---|---|---|---|---|---|
+| 1.07, silent | – | – | 23 | 26 | 28 |
+| 1.07, 12 pads | – | – | 32 | 42 | 51 |
+| Patterns 1–8 | 18–30 | 35–53 | 43–55 | 59–79 | 50–63 |
+| Pattern 4, LFO | 22 | 45 | 47 | 70 | 56 |
+| Patterns 1–8, 12 pads | 24–37 | 44–61 | 59–73 | 82–96 | 86–100 |
+| Pattern 4, LFO, 12 pads | 29 | 59 | 65 | 96 | 93 |
+| Pattern 2, resampled with 11 pads | 28 | 46 | 63 | 83 | 86 |
+| Heaviest, no effect | 49 | 56 | 74 | 82 | 82 |
+| Heaviest, each of the 16 effects | 49–64 | 76–101 | 74–90 | 101–127 | 82–98 |
+| Heaviest, 12 pads, no effect | 52 | 62 | 88 | 102 | 115 |
+| Heaviest, 12 pads, each effect | 52–68 | 80–105 | 88–104 | 119–145 | 115–132 |
+| Transfer out | 2 | 4 | 26 | 30 | 31 |
+| Transfer in | 6 | 8 | 30 | 34 | 36 |
+
+- **The SDRAM's time moves the longest blocks most.** Pattern 2 with 12 pads: 85 % at 27 cycles, 93 at 36, 105 at 48.
+- **The heaviest sound** is a saw with fast pitch modulation, noise, distortion and EQ, eight hits a step at 240 BPM. It
+  is ours, made to be bad; a sound received from a PO-32 may come near it.
+- **SP-404 effects** (FX 1–5, MFX) run on the WSP and cost the processor nothing for each sample.
+
+**Where the drums' time goes** (pattern 2, 30 %):
+
+- `dv_render`, the voices: 26 %. About 6 to 7 % for each voice sounding, and 11 to 12 % for a heaviest one.
+- `de_render`, `dr_mix` and the rest: about 4 %, whatever plays.
+- `de_prepare`, working out a sound at each hit: nothing on average, but **about 5 % for each lane in the block of a
+  hit**. Four hits together make the longest blocks. The LFO, EQ, phrase and up effects do it for all lanes every fourth
+  block.
+- Saving the FPU's registers: 0.2 %.
+
+**The cache.** `dv_render` is 5.3 KB and `de_prepare` 7.3 KB, for 8 KB of cache: they push each other and the mixer
+out. The drums miss about 220 lines a block, some 8,000 cycles or 5 % of the block, and 340 with 12 pads.
+
+**The bounce** renders 32 frames at a time with interrupts masked, so it can hold back 1.07's audio interrupt by as much as
+the drums take in a block (18 to 50 %, more on a hit). With pads playing this could click. From the shares above it
+should run at two to four times real time. Estimated by reasoning, not run through the model.
+
+## A measurement on the machine
+
+A test build, not made yet. It needs a small addition to `drums.c`:
+
+- **The clock**: CMT0's counter (0xFFFEC004, 0.24 µs a count, 1 ms round), read on entering `dr_hook`, after the mixer,
+  and after the drums. A block is 3,024 counts.
+- **The display**: the mixer's and the drums' share of a block, mean and longest.
+- **Restarts**: the word at 0x0C137934, which `audio_watchdog` adds 1 to each time it restarts the streams.
+- **The limit**: a wait added in the hook, longer by 5 % of a block at each press, until the sound breaks. This gives the
+  WSP's real deadline, the one unknown that matters most.
+
+| Step | Expected | If not |
+|---|---|---|
+| 1. Silent | mixer 23 % | the model is wrong for 1.07 too: scale everything |
+| 2. 12 long pads | mixer 32 %, longest 42 % | the same |
+| 3. Lengthen the wait until it clicks | the limit L | – |
+| 4. Patterns 2 and 6 alone | drums 28–30 %, longest 48–53 % | the ratio corrects every figure for the drums |
+| 5. Pattern 4 with HOLD, then 5 | drums 22 %, longest 45 % | |
+| 6. Pattern 2, then 12 pads | interrupt's longest 93 % | clean if it is under L |
+| 7. The same while resampling | longest 83 % (11 pads) | |
+| 8. Bounce while a long pad plays | no click | smaller chunks |
+
+At each step: clicks heard, and restarts counted.
+
+## Ways to make it cheaper
+
+None is done. The first three were tried on a copy outside the repository, or simulated; figures are the drums' share of a block,
+before → after.
+
+| Change | Pattern 4, LFO, 12 pads: mean, longest | Heaviest, LFO: mean, longest | Notes |
+|---|---|---|---|
+| The engine's data, buffer and stack in on-chip RAM (4.6 KB) | 29 → 27, 59 → 56 | 61 → 59, 101 → 98 | Whether that RAM is free is not checked: 1.07 uses at least 0xFFF80000–0xFFF8213F of 64 KB |
+| The same, and `dv_render` (5.3 KB more) | **29 → 23, 59 → 49** | **61 → 55, 101 → 89** | The best found |
+| `dm_exp2` once instead of copied everywhere | 29 → 29, 59 → 57 | 61 → 60, 101 → 98 | 2 KB less code; trivial |
+| Lanes worked out in different blocks | 29 → 32, 59 → 60 | 61 → 67, 101 → 95 | **Not worth it**: the cache is emptied four times |
+| A few blocks made ahead, in a ring | unknown | unknown | Would bring the longest towards the mean, for 1 to 3 ms of delay |
+| A guard: with the clock above, simpler sound when a block is running late | unknown | unknown | Protects 1.07's audio whatever plays |
+| The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
+
+**Recommended order:** measure first. If step 6 is clean with room to spare, only the guard and the bounce's chunks are worth
+doing. If not, the on-chip RAM, then the ring.
+
+## Running the estimate again
+
+```sh
+cargo test --release -p four0four-next-machine --test drums_cycles -- --ignored --nocapture
+```
+
+It takes about a minute, and needs `DRUMS_NM`, a file holding `nm`'s output for the build's `drums.elf`; the test's
+header has the details. `CYCLES=effect` runs every effect (four minutes); `ON_CHIP` simulates moving things to on-chip RAM.
+
+## Sources
+
+- Renesas, *SH-2A, SH2A-FPU Software Manual*, REJ09B0051 Rev. 3.00: section 8 and table 8.1.
+- Renesas, *SH7263 Group Hardware Manual*, R01UH0459EJ0400 Rev. 4.00: sections 4 (clocks), 8 (caches), 9 (SDRAM), 10
+  (DMA), 31 (on-chip RAM).
+- [wsp.md](../hardware/wsp.md), probe sessions 2 and 3. It says 19 ns a loop; 1.17 samples per 1,000 loops is 26.6 ns.
