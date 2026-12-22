@@ -267,13 +267,14 @@ fn the_drums_leave_the_processor_free() {
     wait(&mut m, ms(100)).unwrap();
     m.bus.button(b("5"), true);
     wait(&mut m, ms(500)).unwrap();
-    // The drums' slot of the extension's memory (browser/host.c).
+    // The drums' slot of the extension's memory (browser/host.c), and their part of the on-chip RAM (drums.ld).
     let slot = 0x0CE3_DC54..0x0CE5_4C54u32;
+    let fast = 0xFFF8_8000..=0xFFF8_FFFFu32;
     let (from, mut inside, mut most) = (m.bus.now, 0u64, 0u64);
     let (mut run, mut outside) = (0u64, 0u64);
     while m.bus.now < from + ms(2000) {
         assert!(m.step().is_none());
-        if slot.contains(&(m.cpu.pc & 0x1FFF_FFFF)) {
+        if slot.contains(&(m.cpu.pc & 0x1FFF_FFFF)) || fast.contains(&m.cpu.pc) {
             inside += 1;
             run += 1;
             outside = 0;
@@ -289,7 +290,10 @@ fn the_drums_leave_the_processor_free() {
         "{:.1} million instructions a second; at most {most} in a block of 145,000 cycles",
         inside as f64 / 2e6
     );
-    assert!(inside / 2 < 60_000_000, "{inside} instructions in 2 s");
+    assert!(
+        (10_000_000..60_000_000).contains(&(inside / 2)),
+        "{inside} instructions in 2 s"
+    );
 }
 
 /// Holds a button while the others are tapped.
