@@ -1,6 +1,6 @@
-name = "MARK held at power-on shows the release, 3.00"
+name = "MARK held at power-on shows the release, 3.10"
 held = ["MARK"]
 
 [[step]]
-until_display = "3.00"
+until_display = "3.10"
 within = "4s"

@@ -70,7 +70,7 @@ fn mark_at_power_on_shows_the_version() {
 }
 
 #[test]
-fn mark_at_power_on_shows_3_00_on_the_release() {
+fn mark_at_power_on_shows_3_10_on_the_release() {
     let Some(stock) = stock() else { return };
     let dir = std::env::temp_dir().join(format!("sp404-panel-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -93,7 +93,7 @@ fn mark_at_power_on_shows_3_00_on_the_release() {
     std::fs::remove_dir_all(&dir).ok();
     let mut m = power_on(&build, Some(sp404_card(&stock)), &[b("MARK")]).unwrap();
     let seen = watch(&mut m, ms(4000)).unwrap();
-    assert!(shows(&seen, "3.00"), "{:?}", texts(&seen));
+    assert!(shows(&seen, "3.10"), "{:?}", texts(&seen));
 }
 
 #[test]
