@@ -107,7 +107,7 @@ is 1.07's own fade.
 
 | Where | Now | Room |
 |---|---|---|
-| The plugin, in the extension's memory | 92 KB (all but 100 bytes) | 92 KB |
+| The plugin, in the extension's memory | 92 KB (all but 148 bytes) | 92 KB |
 | On-chip RAM: code | 30 KB | 32 KB |
 | On-chip RAM: data | 16 KB | 16 KB |
 | The interrupt's stack, at the worst seen | 1.1 KB | 3 KB |
@@ -128,6 +128,8 @@ is 1.07's own fade.
 | The bank's tables, and the tool that fits them | `extra_kit.h`, `firmware/src/tools/make_extra.py` |
 | Against pythonic | `firmware/src/tests/test_drums_extra.py` |
 
+`build.py` changed in two lines: its check of the instructions took a `;` inside a table for a separator.
+
 ## Two bugs found on the way
 
 - **The ride, hit once and left alone, grew into a burst of noise** after 1.6 seconds: past the last of its levels the noise went on as
@@ -135,8 +137,6 @@ is 1.07's own fade.
   Now the noise goes on as over the last three stretches, and never up. `test_drums.c` lets every sound ring to its end.
 - **Letting go of the distortion** made any sound ringing at the time jump, a kick by 20 times: its drive took some
   milliseconds to go, its shaper none. Classic sounds had it too, since the first version. The drive now goes at once.
-
-`build.py` changed in two lines: its check of the instructions took a `;` inside a table for a separator.
 
 ## Decided, and left
 
