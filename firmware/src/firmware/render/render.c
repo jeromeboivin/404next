@@ -46,7 +46,8 @@
 #define SYNC       (*(volatile unsigned short *)(SEQ_BLOCK + 52))
 #define SYNC_OFF   2
 #define R_CLOCK    ((void (*)(void))0x0C0B244C)            /* 1.07's 1 ms interrupt: moves the clock on by 24 */
-#define CLOCK      ((volatile int *)0x0C1389D8)            /* word 4 the time, in 24ths of a ms */
+#define CLOCK      ((volatile int *)0x0C1389D8)            /* the position, what of it is dealt with; word 4 the time, in 24ths of a ms */
+#define TRANSPORT  (*(volatile int *)0x0CDAA508)           /* 0 stopped */
 #define TSTR       (*(volatile unsigned char *)0xFFFE4280) /* MTU2's channels running: that interrupt's is bit 2 */
 #define PTN_BARS   ((volatile unsigned short *)0x0CDAE36C) /* pattern n's bars at [4n]; 0 none */
 
@@ -275,6 +276,7 @@ static int quiet(void) {
    noted: what starts from here on is the next pass. A tick is dealt with at the first block after its time, and its notes
    are heard from the next: so the next pass's first note starts up to two blocks before the end. */
 static int pass_time(void) {
+    int i;
     do {
         if (rd.live && !rd.wrap && rd.pos + 2 * FRAMES > rd.len) {
             rd.note0 = NOTES;
@@ -283,6 +285,13 @@ static int pass_time(void) {
         }
         clock_on();
         if (!settle()) return 0;
+        /* Going back to the pattern's start takes the player a few of the interrupt's calls, 1 ms each as it plays: made
+           now, or each pass's first notes would be two blocks later than the first pass's. */
+        for (i = 0; i < 4 && rd.live && CLOCK[0] - CLOCK[1] > 0; i++) {
+            CLOCK[4] -= 24;
+            R_CLOCK();
+            if (!settle()) return 0;
+        }
     } while (rd.owed && rd.owed--);
     return 1;
 }
@@ -459,6 +468,13 @@ static int step(void) {
     return 0;
 }
 
+static void silence(void) {
+    int v, pad;
+    for (v = 0; v < VOICES; v++) {
+        pad = *(volatile unsigned char *)rd.voices[v];
+        if (pad < 120) R_STOPPAD(pad);
+    }
+}
 static void attach(void) {
     if (!rd.off) return;
     rd.off = 0;
@@ -469,9 +485,9 @@ static void rd_tick(int ms) {
     unsigned t0;
     int i;
     (void)ms;
-    if (rd.run == RN_QUIET) {    /* what sounded before fades out first */
-        for (i = 0; i < 40 && !quiet(); i++) R_DELAY(50);
-        if (!quiet()) rd.err = t_err;
+    if (rd.run == RN_QUIET) {    /* a pattern that played stops at its next clock, and what sounded fades out */
+        for (i = 0; i < 40 && (TRANSPORT || !quiet()); i++) { R_DELAY(50); silence(); }
+        if (TRANSPORT || !quiet()) rd.err = t_err;
         if (!rd.err && !rd.cancel) begin();
         rd.run = rd.err || rd.cancel ? RN_STOP : RN_STEP;
     } else if (rd.run == RN_STEP) {
@@ -480,10 +496,12 @@ static void rd_tick(int ms) {
             if (!step()) { rd.run = RN_STOP; break; }
         if (rd.cancel) rd.run = RN_STOP;
         R_DELAY(20);             /* the panel's and the display's turn */
-    } else if (rd.run == RN_FADE) {          /* the sequencer is stopped: the voices, unheard */
+    } else if (rd.run == RN_FADE) {          /* the sequencer and the voices end, unheard */
         rd.live = 0;
-        if (rd.off) {
-            for (i = 0; i < 20000 && !quiet() && idle(); i++) { R_MASK(); block(); R_UNMASK(); }
+        if (rd.off) {            /* it stops at its next clock, and a note due by then starts still */
+            for (i = 0; i < 400 && (TRANSPORT || i < 4) && pass_time(); i++) { R_MASK(); block(); R_UNMASK(); }
+            silence();
+            for (i = 0; i < 4000 && settle() && !quiet(); i++) { R_MASK(); block(); R_UNMASK(); }
             attach();
         }
         file_close();
@@ -497,13 +515,6 @@ static void rd_tick(int ms) {
 
 static int no_notes(void) { return 0; }
 
-static void silence(void) {
-    int v, pad;
-    for (v = 0; v < VOICES; v++) {
-        pad = *(volatile unsigned char *)rd.voices[v];
-        if (pad < 120) R_STOPPAD(pad);
-    }
-}
 static void start(void) {
     int i;
     rd.err = 0; rd.cancel = rd.quit = 0;
@@ -521,7 +532,6 @@ static void start(void) {
     rd.tempo0 = R_TEMPO();
     rd.sync0 = SYNC;
     R_SEQSTOP();
-    silence();
     for (i = 0; i < 120; i++) if (HOLDST[i] == 3) HOLDST[i] = 0;
     R_SETSYNC(SYNC_OFF);         /* the clock is 1.07's own meanwhile; the setting stays as it is */
     SYNC = (unsigned short)rd.sync0;
@@ -671,7 +681,6 @@ static int rd_refresh(void *page) {
     (void)page;
     if (rd.run == RN_STOP) {     /* it is over, one way or the other */
         R_SEQSTOP();
-        silence();
         rd.run = RN_FADE;
     } else if (rd.run == RN_END) {
         finish();

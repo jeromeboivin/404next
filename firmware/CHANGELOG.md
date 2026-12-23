@@ -22,7 +22,7 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   `/ROLAND/SP-404SX/SMPL/SIDECHN.BIN`; one in `/404NEXT`, from a test version, is moved.
 - Fixed: after a Backup Load the sidechain turned nothing down until power-off, though its page said it was on.
 - **A menu for the features on the card:** SHIFT + SUB PAD now opens a menu instead of the sample browser. CTRL 1 chooses
-  (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums), REC enters, CANCEL comes back to the menu,
+  (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums, `rnd` the pattern render), REC enters, CANCEL comes back to the menu,
   and CANCEL there closes it. It opens in pattern mode too, on step entry, once it has been opened since power-on.
 - **Step entry enters slices:** SUB PAD + a pad that is a slice chooses it, and its steps play the bank's slices as they are at
   playback, silent with chop mode off. The pad shows and edits its plain notes too. Every note you don't edit is written back
@@ -31,8 +31,11 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   PO-32's: 16 sounds, 16 patterns, chains, 16 effects, pitch and morph knobs, on the 12 pads and BANK A–D. Bounces to a
   pad, follows the SP-404's patterns, and exchanges sounds and patterns with a PO-32 by audio, both ways. See the user
   guide.
-- **Plugins:** the sidechain, step entry and the drums are files of their own next to `BROWSER.BIN` in `/404NEXT`:
-  `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`. One left out takes only its feature away. They run in 128 KB of Roland's free
+- **Pattern render:** `rnd` in the menu. A pattern onto an empty pad, 1, 2, 4 or 8 times round, at its tempo or another, mono or stereo:
+  silent, faster than it plays, dry (no effects, sidechain or drums), at the level heard. The pad loops without a gap: what
+  rings at the end is added to the start. See the user guide.
+- **Plugins:** the sidechain, step entry, the drums and the render are files of their own next to `BROWSER.BIN` in `/404NEXT`:
+  `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`, `RENDER.PLG`. One left out takes only its feature away. They run in 140 KB of Roland's free
   memory instead of 16, so the update file and `BROWSER.BIN` must be of the same release: 3.00's don't mix with these.
 
 - **Live resample:** RESAMPLE with a pattern playing. The pattern plays on and is heard while you choose the

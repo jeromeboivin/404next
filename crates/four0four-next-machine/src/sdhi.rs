@@ -518,6 +518,37 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_card_answers_later() {
+        let mut card = Card::blank(DEFAULT_SIZE);
+        card.write_sector(3, &[0x5A; 512]);
+        let mut h = ready(card);
+        h.latency = 1000;
+        w(&mut h, 0x26, 512);
+        cmd(&mut h, 17, 3);
+        assert_eq!((r(&mut h, 0x1E) & BRE, h.next_event()), (0, 1000));
+        h.update(999);
+        assert_eq!(r(&mut h, 0x1E) & BRE, 0);
+        h.update(1000);
+        assert_eq!((r(&mut h, 0x1E) & BRE, h.next_event()), (BRE, u64::MAX));
+        // The end of a read is with its last halfword.
+        w(&mut h, 0x1C, 0);
+        for _ in 0..256 {
+            assert_eq!(r(&mut h, 0x30), 0x5A5A);
+        }
+        assert_ne!(r(&mut h, 0x1C) & ACCESS_END, 0);
+        // A write's comes once the card has stored it.
+        w(&mut h, 0x1C, 0);
+        cmd(&mut h, 24, 4);
+        for _ in 0..256 {
+            w(&mut h, 0x30, 0xA5A5);
+        }
+        assert_eq!(r(&mut h, 0x1C) & ACCESS_END, 0);
+        h.update(1000);
+        assert_ne!(r(&mut h, 0x1C) & ACCESS_END, 0);
+        assert_eq!(h.remove().unwrap().read_sector(4), [0xA5; 512]);
+    }
+
+    #[test]
     fn card_detect_and_status_bits() {
         let mut h = Sdhi::new();
         w(&mut h, 0x20, 0x0300);

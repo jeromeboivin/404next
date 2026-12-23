@@ -17,12 +17,13 @@ This manual covers only what is new. Keep Roland's manuals at hand for sampling,
 | 4 | [Chop mode](04-chop-mode.md): slice a sample across the pads | Released |
 | 5 | [Pan](05-pan.md): place each pad left or right | Released |
 | 6 | [Live resample](06-live-resample.md): resample while a pattern plays | Coming in 3.10 |
-| 7 | [The features menu](07-features-menu.md): open the four functions below | Coming in 3.10 |
+| 7 | [The features menu](07-features-menu.md): open the five functions below | Coming in 3.10 |
 | 8 | [Sample browser](08-sample-browser.md): load files from the card without a computer | Released |
 | 9 | [Step entry](09-step-entry.md): write a pattern step by step | Coming in 3.10 |
 | 10 | [Sidechain](10-sidechain.md): let one pad duck the others | Coming in 3.10 |
 | 11 | [Drums](11-drums.md): a drum synthesizer and sequencer | Coming in 3.10, prototype |
-| | [Other changes and limits](12-other-changes.md) | |
+| 12 | [Pattern render](12-pattern-render.md): put a pattern onto a pad, ready to loop | Coming in 3.10 |
+| | [Other changes and limits](13-other-changes.md) | |
 
 **Released** means the function is in version 3.00. **Coming in 3.10** means it is not yet in a released version.
 

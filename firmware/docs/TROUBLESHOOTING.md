@@ -35,12 +35,15 @@ the bank's own samples with the slices' speeds, mute groups and pans. See [INSTA
 ## Using it
 
 **SHIFT + SUB PAD does nothing.** The card needs the browser's file at `/404NEXT/BROWSER.BIN`, from the release
-page, on the card in the slot (see [INSTALL.md](INSTALL.md), "Add the sample browser"). It opens the features menu from the
+page, on the card in the slot (see [INSTALL.md](INSTALL.md), "Add the files on the card"). It opens the features menu from the
 main screen: with SELECT lit (pattern mode) only once it has been opened in sample mode since power-on, and on
 another page not at all.
 
-**The menu doesn't show a feature** (`StP`, `SdC` or `drU`, with CTRL 1). Its file is missing from `/404NEXT` on the card, or is of another release: `SIDECHN.PLG`, `STEPS.PLG`,
-`DRUMS.PLG`. Copy them all from the same release as `BROWSER.BIN`, then switch the SP-404 off and on.
+**The menu doesn't show a feature** (`StP`, `SdC`, `drU` or `rnd`, with CTRL 1). Its file is missing from `/404NEXT` on the card, or is of another release: `SIDECHN.PLG`, `STEPS.PLG`,
+`DRUMS.PLG`, `RENDER.PLG`. Copy them all from the same release as `BROWSER.BIN`, then switch the SP-404 off and on.
+
+**A render shows `noP`.** There is no pattern on the card. **It has no effect, sidechain or drums in it:** a pattern render is dry; use
+[live resample](USER_GUIDE.md#live-resample) for those.
 
 **The browser shows `ENP`.** The library is empty: put folders of WAV or AIFF files inside `/LIBRARY` at the root of
 the card. Files directly in `/LIBRARY`, folders inside folders, hidden files and other file types are not listed.

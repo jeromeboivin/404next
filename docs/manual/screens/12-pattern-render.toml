@@ -1,0 +1,60 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/12-pattern-render.toml
+name = "manual: the pattern render"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { until_display = "Lib", within = "1s" },
+  { turn = "CTRL 1", to = 900 },
+  { until_display = "rnd", within = "2s" },
+  { screenshot = "render-menu", mark = ["CTRL 1", "REC"] },
+  { tap = "REC" },
+  { until_display = "A--", within = "1s" },
+  { expect_blinking = ["1", "3"] },
+  { screenshot = "render-patterns", mark = ["1"] },
+  { tap = "1" },
+  { until_display = "P 1", within = "1s" },
+  { turn = "CTRL 1", to = 320 },
+  { until_display = "P 2", within = "1s" },
+  { screenshot = "render-passes", mark = ["CTRL 1", "REC"] },
+  { turn = "CTRL 2", to = 600 },
+  { until_display = "130", within = "1s" },
+  { screenshot = "render-tempo", mark = ["CTRL 2"], crop = "display" },
+  { turn = "CTRL 1", to = 1000 },
+  { until_display = "P 8", within = "1s" },
+  { tap = "REC" },
+  { until_display = "A--", within = "1s" },
+  { tap = "5" },
+  { until_display = "A 5", within = "1s" },
+  { expect_blinking = ["REC"] },
+  { screenshot = "render-destination", mark = ["5", "REC"] },
+  { tap = "REC" },
+  { wait = "1s" },
+  { screenshot = "render-running" },
+  { until_display = "don", within = "60s" },
+  { until_display = "A--", within = "3s" },
+]
+
+[sounds.hit]
+noise = true
+seconds = 0.4
+
+[pads]
+A1 = "hit"
+A2 = "hit"
+
+[patterns.A1]
+bars = 4
+hits = ["A1@1.1.1", "A2@1.3.1", "A1@2.1.1", "A2@2.3.1", "A1@3.1.1", "A2@4.3.1"]
+
+[patterns.A3]
+bars = 1
+hits = ["A1@1.1.1"]
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/RENDER.PLG" = "RENDER.PLG"

@@ -18,7 +18,7 @@
 #define PLUGIN_H
 
 #define PLG_VERSION 4u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
-                                        after a Backup Load */
+                                        after a Backup Load. 4: a fifth slot */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
 enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_N };

@@ -4,8 +4,8 @@
 > [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds ten things, each with its own controls;
-everything else works as with Roland's firmware. The last four are in one [menu](#the-features-menu):
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds eleven things, each with its own controls;
+everything else works as with Roland's firmware. The last five are in one [menu](#the-features-menu):
 
 | Feature | How to open it | Control |
 |---|---|---|
@@ -18,6 +18,7 @@ everything else works as with Roland's firmware. The last four are in one [menu]
 | [Sample browser](#sample-browser) | **SHIFT + SUB PAD**, CTRL 1 to `Lib`, **REC** | Pads, bank buttons, CTRL 1, REC, CANCEL |
 | [Step entry](#step-entry) | **SHIFT + SUB PAD**, CTRL 1 to `StP`, **REC** | Pads (steps), CTRL 1–3, REC, CANCEL |
 | [Drums](#drums) | **SHIFT + SUB PAD**, CTRL 1 to `drU`, **REC** | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
+| [Pattern render](#pattern-render) | **SHIFT + SUB PAD**, CTRL 1 to `rnd`, **REC** | Pads, bank buttons, CTRL 1 (passes), CTRL 2 (tempo), STEREO, REC, CANCEL |
 | [Sidechain](#sidechain) | **SHIFT + SUB PAD**, CTRL 1 to `SdC`, **REC** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
 
 Also: chromatic notes and chop slices [in patterns](#chromatic-notes-and-slices-in-patterns), and the settings files [in
@@ -407,7 +408,7 @@ written first, so it is in the backup. Drums that play stop at the end of a Back
 
 ## The features menu
 
-The sample browser, step entry, the sidechain and the drums are reached from one menu:
+The sample browser, step entry, the sidechain, the drums and the pattern render are reached from one menu:
 
 1. Press **SHIFT + SUB PAD**. The display shows a feature and REC blinks.
 2. Turn **CTRL 1** to choose the feature:
@@ -418,6 +419,7 @@ The sample browser, step entry, the sidechain and the drums are reached from one
    | `StP` | [Step entry](#step-entry) |
    | `SdC` | [Sidechain](#sidechain) |
    | `drU` | [Drums](#drums) |
+   | `rnd` | [Pattern render](#pattern-render) |
 
 3. Press **REC** to enter it. From then on REC, CTRL 1 and the pads do what that feature says.
 4. Press **CANCEL** to leave it: you are back in the menu, on the same feature. Inside a feature with several screens,
@@ -425,13 +427,13 @@ The sample browser, step entry, the sidechain and the drums are reached from one
 5. Press **CANCEL** in the menu to close it: the SP-404 is back to normal, in the mode you came from.
 
 - **SHIFT + SUB PAD** inside a feature goes straight back to the menu, from any of its screens (step entry saves the
-  pattern first). It waits while a file loads or a pad is written.
+  pattern first, a render stops). It waits while a file loads or a pad is written.
 - The menu opens on the feature you used last (the browser after power-on). In pattern mode (SELECT lit) it opens on
   step entry.
 - **In pattern mode** the menu opens only once it has been opened in sample mode since power-on. Before that,
   SHIFT + SUB PAD does nothing there.
 - The menu lists the features whose files are on the card, in the `404NEXT` folder: `BROWSER.BIN` (the menu itself and
-  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`. Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
+  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`, `RENDER.PLG`. Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
 - In the menu the pads play their samples as usual.
 - Leaving a feature doesn't stop its sound: the sidechain and the drums work on in the menu and after it closes.
   A pattern that step entry plays stops.
@@ -769,6 +771,34 @@ the chain, tempo and swing. It takes about 35 seconds.
 
 Everything is saved on the card by itself, half a second after your last change, in `/404NEXT/DRUMS.BIN`. Copy that file
 to keep a set; delete it to go back to the first sounds and patterns. [Backups](#backups) hold it.
+
+## Pattern render
+
+> Only run in the emulator so far.
+
+Puts a pattern onto an empty pad, as a sample that loops: in silence, in less time than the pattern lasts, and dry. To
+capture effects, the sidechain or the drums, use [live resample](#live-resample).
+
+It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/RENDER.PLG` on the card.
+
+1. **SHIFT + SUB PAD**, CTRL 1 to `rnd`, **REC**. The pads that hold a pattern blink; the bank buttons show other banks (pressed
+   again: F to J, the LED blinking).
+2. Press the pattern's pad.
+3. **CTRL 1**: how many times it goes round, `P 1`, `P 2`, `P 4` or `P 8`. **CTRL 2**: the tempo, 40 to 200, for this render only; if
+   you don't turn it, the pattern's own. **STEREO** lit: a stereo sample; dark: mono, the average of both sides.
+4. **REC**, then an empty pad in any bank: only those blink, and none in a protected bank.
+5. **REC** starts it. The display counts to 99, then shows `don`, and you are back at the patterns.
+
+**CANCEL** goes back one screen, and stops a render: the pad stays empty, as after an error.
+
+- **The pad** is exactly as long as the passes, with GATE and LOOP on and the render's tempo as its BPM. What still rings at the end is
+  added to the start, as when the pattern loops.
+- **What is in it:** all the pads' settings (start and end, reverse, loop, gate, Time Modify, varispeed, pan, mute groups),
+  velocities, chromatic notes and slices, at the level you hear. A pattern so dense that it distorts, distorts there too.
+- **Meanwhile** nothing is heard: a pattern that plays stops, the drums fall silent and go on afterwards, pads and MIDI notes
+  do nothing. MIDI clock is ignored, whatever MIDI SYNC says.
+- **Messages:** `noP` no pattern on the card, `Prt` a protected bank, `FUL` not enough room on the card (it is checked
+  before starting), `EJC` no card, `Err` anything else.
 
 ## What else changes
 

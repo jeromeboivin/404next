@@ -5,14 +5,19 @@
 mod common;
 #[path = "common/render_kit.rs"]
 mod render_kit;
-use common::{Build, build};
+use common::build;
+use four0four_next_machine::clock::ms;
+use four0four_next_machine::operate::wait;
 use render_kit::*;
 
 /// A pad of each kind, a hit of each on its beat, and time for it to end before the next: 1.07 starts a note at the
 /// first block after a millisecond's interrupt, so two notes are never exactly as far apart twice.
 fn kinds() -> Vec<Sound<'static>> {
     let s = |pad, seed: u32, channels| {
-        Sound::new(pad, sound(seed, 200.0 * f64::from(seed), 0.3, channels, 9000.0))
+        Sound::new(
+            pad,
+            sound(seed, 200.0 * f64::from(seed), 0.3, channels, 9000.0),
+        )
     };
     vec![
         s("A1", 1, 1),
@@ -65,10 +70,22 @@ fn kinds() -> Vec<Sound<'static>> {
 fn every_kind_of_pad_is_rendered_as_1_07_plays_it() {
     let Some(build) = build() else { return };
     let hits = [
-        "A1@1.1.1", "A2@1.2.1", "A3@1.3.1", "A4@1.4.1:60", "A5@2.1.1:70", "A6@2.2.1", "A7@2.3.1", "A8@2.4.1", "A9@3.1.1",
-        "A10@3.2.1", "A11@3.3.1", "A12@3.4.1",
+        "A1@1.1.1",
+        "A2@1.2.1",
+        "A3@1.3.1",
+        "A4@1.4.1:60",
+        "A5@2.1.1:70",
+        "A6@2.2.1",
+        "A7@2.3.1",
+        "A8@2.4.1",
+        "A9@3.1.1",
+        "A10@3.2.1",
+        "A11@3.3.1",
+        "A12@3.4.1",
         // A chord: three pads at once.
-        "A1@4.1.1", "A3@4.1.1", "A11@4.1.1",
+        "A1@4.1.1",
+        "A3@4.1.1",
+        "A11@4.1.1",
     ];
     let card = card(build, &kinds(), &[(4, &hits)]);
     let mut m = power(build, card);
@@ -105,7 +122,10 @@ fn every_kind_of_pad_is_rendered_as_1_07_plays_it() {
         })
     };
     let at = first(&r, 12 * BEAT - 400) / 32 * 32;
-    assert!((0..13_000).all(|i| r[at + i] == mix([0; 3], i)), "the chord, rendered");
+    assert!(
+        (0..13_000).all(|i| r[at + i] == mix([0; 3], i)),
+        "the chord, rendered"
+    );
     let from = first(&p, start + 12 * BEAT - 400);
     let found = (0..12 * 12 * 12).any(|k| {
         let late = [k % 12, k / 12 % 12, k / 144];
@@ -204,7 +224,9 @@ fn a_sound_cut_short_is_cut_where_1_07_cuts_it() {
             let (skip, n) = (2400, (next - beat) * BEAT - 2400 - 400);
             let s = seam(&r, beat * BEAT + skip);
             let near = start + beat * BEAT + skip;
-            let most = (near - 400..near + 400).map(|c| alike(&s, &p[c..], n)).max();
+            let most = (near - 400..near + 400)
+                .map(|c| alike(&s, &p[c..], n))
+                .max();
             assert_eq!(most, Some(n), "{to}, beat {beat}");
         }
     }
@@ -220,14 +242,17 @@ fn slices_and_chromatic_notes_are_rendered() {
         Sound::new("D1", sound(42, 500.0, 0.3, 1, 6000.0)),
     ];
     let mut card = card(build, &sounds, &[]);
-    let info = card
-        .read_file("ROLAND/SP-404SX/SMPL/PAD_INFO.BIN")
-        .unwrap();
+    let info = card.read_file("ROLAND/SP-404SX/SMPL/PAD_INFO.BIN").unwrap();
     // Banks C and D chromatic, mono and polyphonic: the source's pad, the MIDI channel, the mode, the fingerprint.
     let mut chroma = [b"CHR1".as_slice(), &[0; 40]].concat();
     for (bank, mode) in [(2usize, 2u8), (3, 10)] {
         let source = bank * 12;
-        let entry = [source as u8 + 1, bank as u8, mode, fingerprint(&info[source * 32..][..32])];
+        let entry = [
+            source as u8 + 1,
+            bank as u8,
+            mode,
+            fingerprint(&info[source * 32..][..32]),
+        ];
         chroma[4 + bank * 4..][..4].copy_from_slice(&entry);
     }
     card.write_file("ROLAND/SP-404SX/SMPL/CHROMA.BIN", &chroma)
@@ -236,13 +261,13 @@ fn slices_and_chromatic_notes_are_rendered() {
         &mut card,
         1,
         &[
-            [96, 48, 0x4C, 0, 127, 64, 0, 90],  // slice A2
-            [96, 50, 0x4C, 0, 127, 64, 0, 90],  // slice A4
-            [96, 55, 0x44, 0, 127, 64, 0, 60],  // bank C, five semitones down
-            [96, 67, 0x44, 0, 127, 64, 0, 60],  // and seven up
-            [0, 60, 0x45, 0, 127, 64, 0, 60],   // bank D: a chord
+            [96, 48, 0x4C, 0, 127, 64, 0, 90], // slice A2
+            [96, 50, 0x4C, 0, 127, 64, 0, 90], // slice A4
+            [96, 55, 0x44, 0, 127, 64, 0, 60], // bank C, five semitones down
+            [96, 67, 0x44, 0, 127, 64, 0, 60], // and seven up
+            [0, 60, 0x45, 0, 127, 64, 0, 60],  // bank D: a chord
             [96, 64, 0x45, 0, 127, 64, 0, 60],
-            [96, 64, 0x45, 0, 127, 64, 0, 60],  // each of its notes alone
+            [96, 64, 0x45, 0, 127, 64, 0, 60], // each of its notes alone
             [96, 60, 0x45, 0, 127, 64, 0, 60],
             [96, 0x80, 0, 0, 0, 0, 0, 0],
             [0, 0x8C, 0, 0, 0, 0, 0, 0],
@@ -265,4 +290,86 @@ fn slices_and_chromatic_notes_are_rendered() {
     let alone = [6, 5].map(|beat| first(&r, beat * BEAT - 400) / 32 * 32);
     let sum = |i: usize| [0, 1].map(|c| r[alone[0] + i][c] + r[alone[1] + i][c]);
     assert!((0..8000).all(|i| r[chord + i] == sum(i)), "the chord");
+}
+
+/// Longer than what is kept in memory: at 120 BPM a pass of four bars is a whole number of blocks, so with what rings
+/// wrapped onto the start every pass is the same, to the last bit.
+#[test]
+fn every_pass_is_the_same() {
+    let Some(build) = build() else { return };
+    let s = |pad, seed, seconds| Sound::new(pad, sound(seed, 300.0, seconds, 2, 6000.0));
+    let hits = [
+        "A1@1.1.1", "A2@1.2.3", "A1@2.3.1", "A3@3.1.2", "A2@4.2.1", "A3@4.4.1",
+    ];
+    let card = card(
+        build,
+        &[s("A1", 50, 2.5), s("A2", 51, 1.8), s("A3", 52, 0.9)],
+        &[(4, &hits)],
+    );
+    let mut m = power(build, card);
+    let one = rendered(&mut m, 1, 1, "B1");
+    let four = rendered(&mut m, 1, 4, "B2");
+    let pass = 16 * BEAT;
+    assert_eq!((one.len(), four.len()), (pass, 4 * pass));
+    for (i, v) in four.chunks(pass).enumerate() {
+        assert_eq!(alike(v, &one, pass), pass, "pass {}", i + 1);
+    }
+}
+
+/// The pad as 1.07 plays it, held: the render over and over with no gap, before and after a power cycle. A1 is as long as
+/// the render and has a speed of its own, which the fork would give any new sample like it (render.c, VARI_TAB).
+#[test]
+fn the_pad_plays_what_was_rendered() {
+    let Some(build) = build() else { return };
+    let long = Sound::new("A2", sound(60, 300.0, 1.2, 2, 9000.0));
+    let alike_one = Sound {
+        speed: 24,
+        ..Sound::new("A1", sound(61, 300.0, 2.0, 2, 9000.0))
+    };
+    let card = card(build, &[alike_one, long], &[(1, &["A2@1.2.1", "A2@1.4.2"])]);
+    let mut m = power(build, card);
+    let r = rendered(&mut m, 1, 1, "B1");
+    press(&mut m, &["BANK B/G", "1"]);
+    wait(&mut m, ms(500)).unwrap();
+    let mut n = m.clone();
+    for cycled in [false, true] {
+        if cycled {
+            wait(&mut n, ms(5000)).unwrap();
+            let card = n.bus.sdhi.remove().unwrap();
+            n = power(build, card);
+            press(&mut n, &["BANK B/G"]);
+        }
+        wait(&mut n, ms(1000)).unwrap();
+        n.bus.wsp.take_output();
+        n.bus.button(b("1"), true);
+        wait(&mut n, ms(5000)).unwrap();
+        n.bus.button(b("1"), false);
+        wait(&mut n, ms(500)).unwrap();
+        let p = n.bus.wsp.take_output();
+        // Over the seam twice, once 1.07 has faded it in.
+        let from = first(&r, BEAT - 400) + 300;
+        // The mixer's 127 of 1024 at a pad's full level, then the times 8 of the output.
+        let level = |v: i16| ((i32::from(v) * 127) >> 10) as i16 * 8;
+        let s: Vec<Frame> = r
+            .iter()
+            .cycle()
+            .skip(from)
+            .map(|f| f.map(level))
+            .take(2 * r.len())
+            .collect();
+        let start = first(&p, 0);
+        let near = (start..start + BEAT + 800).find(|&c| alike(&s, &p[c..], 500) == 500);
+        let c = near.expect("the render isn't heard");
+        assert_eq!(
+            alike(&s, &p[c..], s.len()),
+            s.len(),
+            "power cycle: {cycled}"
+        );
+        let rec = record(&mut n, "B1");
+        assert_eq!(
+            (rec[16], rec[18], rec[19], rec[20], rec[23]),
+            (127, 1, 1, 0, 0),
+            "{rec:?}"
+        );
+    }
 }

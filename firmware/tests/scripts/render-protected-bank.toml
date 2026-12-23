@@ -1,0 +1,139 @@
+name = "a render has no pad to go to in a protected bank: Prt, and another bank takes it"
+
+[sounds.hit]
+noise = true
+seconds = 0.4
+stereo = true
+amplitude = 6000
+
+[pads]
+A1 = "hit"
+A2 = "hit"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1", "A2@1.3.1"]
+
+[patterns.C5]
+bars = 1
+hits = ["A1@1.2.1"]
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/RENDER.PLG" = "RENDER.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Protect bank B: BANK B/G, FUNC + REMAIN (P.on), REC.
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "REMAIN"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "P.on"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "rnd"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+# The destination starts on the Play page's bank, B.
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "b--"
+within = "2s"
+
+[[step]]
+expect_dark = ["1", "2", "12"]
+
+[[step]]
+wait = "250ms"
+
+[[step]]
+expect_dark = ["1", "2", "12"]
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "Prt"
+within = "2s"
+
+[[step]]
+until_display = "b--"
+within = "2s"
+
+[[step]]
+tap = "BANK D/I"
+
+[[step]]
+until_display = "d--"
+within = "2s"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "d 1"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "don"
+within = "4s"

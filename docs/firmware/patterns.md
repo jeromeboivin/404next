@@ -9,7 +9,8 @@ The pattern file, and where loaded patterns sit in memory, are in the step entry
 [How 1.07 keeps patterns](../plans/step-entry-milestone.md#how-107-keeps-patterns). The audio path is in
 [`docs/hardware/wsp.md`](../hardware/wsp.md), the mixer in [preview.md](preview.md).
 
-**[E]**: seen in the emulator, by tracing 1.07 or by the render probe (`firmware/src/firmware/renderprobe`).
+**[E]**: seen in the emulator, by tracing 1.07 or by the render probe, a throwaway build that is
+not in this repository. The pattern render (`firmware/src/firmware/render`) is built on what it showed.
 **[R]**: read in the disassembly only.
 
 ## Who does what
@@ -54,7 +55,12 @@ A block of words at 0x0C1389D8 **[E]**, moved on by `mtu2_tick` alone:
 - **The transport** is the word at 0x0CDAA508: 0 stopped, 1 about to start (it starts at the next clock), 2 playing, 3 and
   4 on their way to a stop. **[E]** for 0, 1 and 2.
 - **Outside sync** changes how the word at 0x0CDAA500 + 4 and the interval at + 20 are used: 1 is the internal clock.
-  **[R]** A render with MIDI sync on is not tried.
+  The setting MIDI SYNC is the halfword at +52 of the sequencer's block: 0 AUTO, 1, 2 OFF. 0x0C0BA62C(mode) sets and stores it. With
+  outside sync the transport waits for a MIDI clock, so a render turns it off meanwhile. **[E]**
+- **A stop** asked for with 0x0C0B9AA4 also waits for the next clock, and a note due by then still starts. **[E]**
+- **Going back to the start** of a pattern takes the player several calls of `mtu2_tick`, each a millisecond apart: the ticks dealt with
+  (+4) stay behind the position meanwhile, and the notes on the first tick come up to 2 ms late. **[E]** The render makes these calls within one
+  block.
 
 **The tempo**, in hundredths of a BPM, is the halfword at 0x0CDAA510, set by 0x0C0B2A44(BPM × 100), which takes 4000 to
 20000 and nothing while MIDI sync is on. The current pattern's is also at +6 of the sequencer's block (whose address is at
@@ -102,9 +108,11 @@ its `tick`. Starting, the tempo and the locate don't wait.
   2. Wait until tasks 1, 5 and 7 have nothing to do. They run as soon as their flag is set, being above; waiting is only
      for the card.
   3. With interrupts out, point the stream object at a block of ours, call the mixer, put the object back.
-- **Is a task idle?** Its flag's object is at the word 0x0CDB0898 + 4 × flag. The task waits there when its halfword at +8
-  isn't 0, and has nothing to do when the word at +4 is 0 too. The flag of task t: i = word at 0x0CDB24D4 + 4t, then the
-  word at 0x0C138E2C + 24i + 8.
+- **Is a task idle?** Its flag's object is at the word 0x0CDB0898 + 4 × flag; the flag of task t: i = word at 0x0CDB24D4 + 4t, then the
+  word at 0x0C138E2C + 24i + 8. The word at +4 of the object is the bits set, the byte at +9 the task waiting on it, 0 for none. **A task that
+  waits isn't always idle:** one that has asked another for something, such as the card, waits on the same flag for bit 15 alone, the
+  answer. What it waits for is word 6 of the block that its task block's first word points to (task blocks: 0x0CDB0D28 + 4 × task).
+  So: idle when it waits, no bit is set, and it isn't waiting for 0x8000. **[E]**
 - **Attach.** Channel 2 on again, and the hook passes the mixer's calls on.
 
 **One thing in the engine does need the interrupt.** A pad struck again while it still sounds has its old voice faded out
@@ -121,18 +129,19 @@ render built on this must do the same.
 - **The notes' places are steadier.** 1.07 starts a note at the first block after a millisecond's interrupt and what the
   tasks then take, so the same note comes a few blocks earlier or later. Over the probe's short pattern the notes were
   within 38 frames (0.9 ms) of each other's right place in the render, and 142 (3.2 ms) as played.
-- The first note sounds 257 frames after the render's start, or 256 by the sound: 8 blocks that every note has, so the
-  render is that much late as a whole. A pad cut from it wants its first 256 frames dropped, and 256 more at the end.
+- **Where it starts.** The player deals with tick 0 some blocks after the start is asked, 8 in the emulator, and `SEQ_TICK` moves then; the notes of a
+  tick are heard from the next block on. The render begins there, so a note on tick 0 is in its first two frames.
+- **The probe's late first notes on the SP-404A**, by 928 or 992 frames in three files of five: it took a task waiting for the card as idle,
+  so time went on while the pad's file was being opened. A slow card in the emulator (`Sdhi::latency`) gives the same fault, 64 to 1,216 frames by
+  the card's time, and none once the wait is told apart. That it is the whole cause on the machine is still to be heard there.
 - **Exact in length**, as the render counts frames. A block is 32 of them, so a pass that isn't a whole number of blocks
   puts its notes up to 31 frames later than another pass.
 
-How fast it is on the machine isn't known until [the measuring session](../plans/hardware-test-render-probe.md): the
-emulator counts instructions, not cycles, and its card answers at once.
+On the SP-404A the probe ran at 1.54 to 2.86 times real time, writing included
+([3.10 plan](../plans/v3.10-milestone.md), stage 3): the emulator counts instructions, not cycles, and its card answers at once.
 
 ## The level
 
 A voice at level 127 reaches its bus at 127/1024 of its sample, and the dry output is the four buses added up, times 8, so
 a pad made of the buses' sum × 8 plays as loud as the pattern did (8 × 127/1024 = 0.992, a tenth of a decibel under).
-What isn't known is where the machine saturates when the sum is over a full-scale pad: the emulator's output does, and the
-probe's render too. The probe measures it with the WSP sending the mix back, as for a resample: 0x0C0A5F0C(0x0CDA9564, 2),
-and 0 for the line input again **[E]**; the halfword at 0x0CDA9564 + 40 is what it is now.
+On the SP-404A the probe measured 8.06, and saturation at full scale, as in the emulator.

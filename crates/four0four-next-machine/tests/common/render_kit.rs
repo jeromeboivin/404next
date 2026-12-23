@@ -99,12 +99,7 @@ pub fn card(build: &Build, sounds: &[Sound], patterns: &[(u16, &[&str])]) -> Car
 }
 
 /// The same, of this size.
-pub fn card_of(
-    build: &Build,
-    size: u64,
-    sounds: &[Sound],
-    patterns: &[(u16, &[&str])],
-) -> Card {
+pub fn card_of(build: &Build, size: u64, sounds: &[Sound], patterns: &[(u16, &[&str])]) -> Card {
     let mut card = format_card(&build.update, Card::formatted_on_pc(size).unwrap()).unwrap();
     build.install(&mut card);
     let mut pads = Pads::open(&mut card).unwrap();
@@ -374,7 +369,9 @@ pub fn nothing_on(m: &mut Machine, to: &str) {
     let names = smpl(m);
     let file = format!("{}00000{:02}.", &to[..1], to[1..].parse::<u32>().unwrap());
     assert!(
-        !names.iter().any(|n| n.starts_with(&file) || n.contains("RENDER")),
+        !names
+            .iter()
+            .any(|n| n.starts_with(&file) || n.contains("RENDER")),
         "{names:?}"
     );
     let r = record(m, to);

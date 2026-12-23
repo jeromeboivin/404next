@@ -26,7 +26,8 @@ All addresses are in the 1.07 image; names are in `symbols/1.07.sym`.
 
 - **Registers**: the TMIO layout (`data/sh7263-registers.tsv`), plus EXT_SWAP at 0xF0 from U-Boot's `sh_sdhi.h`.
   Any other offset in the block is an unknown access.
-- **Commands finish at once.** Writing SD_CMD runs the command on the card: the response goes to SD_RSP
+- **Commands finish at once**, but for a test that sets `Sdhi::latency`: each block read, and the end of each write, then comes that
+  much later, as from a slow card. Writing SD_CMD runs the command on the card: the response goes to SD_RSP
   (a 48-bit response's 32-bit field in RSP0–1; an R2's bits 127:8 in bits 119:0, CRC dropped, which is how
   1.07 reads the CID and CSD) and sets SD_INFO1.RSPEND. A read sets SD_INFO2.BRE for each block, a write
   SD_INFO2.BWE, and the end of the data SD_INFO1.ACCESS_END. No answer sets SD_INFO2.RSPTO. The command type

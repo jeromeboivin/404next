@@ -3486,3 +3486,42 @@ backups work is in "Backups" above; found since:
 To try on hardware (copy the card first): a Save with a chopped bank, a sidechain and the drums on it, all changed, and a
 Load: all as saved, at once; the sidechain heard; the same with the drums playing during the Load; the Save as the first
 thing after power-on; a backup of 3.00 or 1.07: the drums as they were, the sidechain off; a nearly full card: `FUL`.
+
+## Pattern render (3.10, stage 7; emulator only)
+
+Code: `render/render.c`, a plugin, whose comments say how each part works; how 1.07 plays a pattern and how its engine is stepped is in
+`docs/firmware/patterns.md`. The update file changes only in the heap's start and the interface's version. Decided or found on the way:
+
+- **Dry means the pads alone.** The render calls 1.07's mixer itself, not the chain of hooks, so neither the sidechain nor the drums are in it, and
+  the drums stand still meanwhile. "Exactly as the pattern's pads sound" is then what the pads give with nothing added.
+- **Where it starts and ends.** It starts at the block after the one in which the player deals with tick 0, whatever came before; no fixed count.
+  It is passes × length frames long, to the nearest (for a mono pad the nearest even number: 1.07 keeps a pad's points in units of 4 bytes).
+- **The seam.** The sequencer goes on into another pass until the voices that sounded at the end are over, 8 passes more at most, then a fade of 1,024
+  frames. They alone are heard meanwhile: any voice that has started a note since is muted by its level for the block. What they give is added to the
+  file from its start. So a pad cut by its mute group, or struck again in the next pass, is cut there too.
+- **The late start.** The render probe's first notes were 928 or 992 frames late on the SP-404A. Reproduced with a slow card in the emulator: see
+  patterns.md. The render waits for the card's answer before time goes on.
+- **The file** is `SMPL/RENDER.TMP` until it is whole, then takes the pad's name, and the record is written: start and end, GATE and LOOP on, both BPM the
+  render's. The temporary file is deleted by a CANCEL and an error; after a power cut or a card pulled out, when the menu first opens. The import isn't used:
+  it takes half the sample's length more.
+- **The fork's speed table.** A pad whose sample changed takes the speed of one with the same fingerprint, its length and format, which
+  two renders of the same pattern share. The render sets its pad's entry itself (vari_tab, vari_dirty_ms: build.py checks the addresses).
+- **MIDI SYNC** is off while it renders, and the setting comes back. MIDI notes are refused through the gate's pointer (0x0C0F2784).
+- **A pattern that plays** is stopped and doesn't start again. The pattern chosen and the tempo come back.
+- **Mono** is the average of the two sides, where 1.07's own mono sampling keeps the left one.
+- **RAM.** 7,984 of the slot's 12,288 bytes, and 36 KB of 1.07's heap while it renders. Every pad with a sample costs 592 bytes of the heap, its open file.
+  With all 120 full and a render running, 1,208,696 bytes stay free.
+- **Tests:** `crates/four0four-next-machine/tests/render.rs` (the same samples as 1.07 plays), `render_edges.rs` (what else goes on), and the sessions
+  `render-*.toml`.
+
+To try on hardware, with the card copied first:
+
+1. The same pattern rendered twice, and once at 60 and 200 BPM: do the notes start with the pad, with no silence before them? Send the pads' files if not.
+2. A dense pattern of long stereo pads with Time Modify and varispeed: how long it takes against the pattern, and whether it sounds the same. Then on the
+   slowest card there is.
+3. The pad held for a minute with a metronome or the pattern beside it: the loop has no click and doesn't drift. A long sound across the end.
+4. Chords, slices, mute groups, a pad struck again quickly, REVERSE and pan, against the pattern as heard.
+5. Silence while it renders, headphones on; the drums playing before: they go on after.
+6. CANCEL early, late and at 99; the card pulled out; a nearly full card: `FUL`. The pad stays empty, and 1.07 plays as before.
+7. MIDI clock and notes coming in during a render, and MIDI SYNC as it was after.
+8. 8 passes of a long pattern, then a power cycle, a Backup Save and a Load: the pad is as it was.

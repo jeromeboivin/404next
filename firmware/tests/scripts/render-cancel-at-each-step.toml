@@ -1,0 +1,268 @@
+name = "CANCEL steps back through the render's page, stops a render, and leaves the pad empty"
+
+[sounds.hit]
+noise = true
+seconds = 0.4
+stereo = true
+amplitude = 6000
+
+[pads]
+A1 = "hit"
+A2 = "hit"
+
+[patterns.A1]
+bars = 8
+hits = ["A1@1.1.1", "A2@1.3.1"]
+
+[patterns.C5]
+bars = 1
+hits = ["A1@1.2.1"]
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/RENDER.PLG" = "RENDER.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "rnd"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+# From each screen to the one before, then to the menu.
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 1000
+
+[[step]]
+until_display = "P 8"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "P 8"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+tap = "5"
+
+[[step]]
+until_display = "A 5"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_blinking = ["3", "5"]
+
+[[step]]
+tap = "5"
+
+[[step]]
+until_display = "A 5"
+within = "2s"
+
+# While it renders the pads are locked, and CANCEL stops it: back on the pad, still empty.
+[[step]]
+capture = true
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_lit = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "A 5"
+within = "4s"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_blinking = "5"
+
+# FUNC + SUB PAD stops one too, and goes to the menu.
+[[step]]
+tap = "5"
+
+[[step]]
+until_display = "A 5"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "rnd"
+within = "4s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "120"
+within = "2s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_lit = "BANK A/F"
+
+# The pad is empty, now and after a power cycle; the others play.
+[[step]]
+capture = true
+
+[[step]]
+tap = "5"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "5"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_plays = "hit"

@@ -1,6 +1,8 @@
 //! The pattern render (see `render.rs`) where something else is going on: a slow card, a full one, a pattern playing, the
 //! drums, the sidechain, MIDI, and pads that clip. Skipped without the stock file, python3 or the SH cross compiler.
 
+use std::sync::{Mutex, OnceLock};
+
 mod common;
 #[path = "common/render_kit.rs"]
 mod render_kit;
@@ -19,13 +21,28 @@ const HITS: [&str; 7] = [
 
 fn sounds() -> Vec<Sound<'static>> {
     let s = |pad, seed, seconds| {
-        Sound::new(pad, sound(seed, 100.0 * f64::from(seed), seconds, 2, 5000.0))
+        Sound::new(
+            pad,
+            sound(seed, 100.0 * f64::from(seed), seconds, 2, 5000.0),
+        )
     };
     vec![s("A1", 1, 1.5), s("A2", 2, 2.2), s("A3", 3, 0.4)]
 }
 
+/// A sixteenth apart, all through its two bars.
+const BUSY: [&str; 8] = [
+    "A3@1.1.1", "A1@1.1.3", "A2@1.2.1", "A3@1.3.1", "A1@1.4.1", "A2@2.1.1", "A1@2.2.3", "A3@2.4.1",
+];
+
 fn kit(build: &Build) -> Card {
-    card(build, &sounds(), &[(1, &HITS), (2, &["A3@1.1.1", "A3@2.1.1"])])
+    card(build, &sounds(), &[(1, &HITS), (2, &BUSY)])
+}
+
+/// Switched on with it, once for all the tests.
+fn on(build: &Build) -> Machine {
+    static M: OnceLock<Mutex<Machine>> = OnceLock::new();
+    let m = M.get_or_init(|| Mutex::new(power(build, kit(build))));
+    m.lock().unwrap().clone()
 }
 
 /// The last REC, then to the end of it: what the display showed at last, the time taken and the least heap free.
@@ -48,7 +65,7 @@ fn go(m: &mut Machine) -> (String, f64, u32) {
 #[test]
 fn a_slow_card_changes_nothing() {
     let Some(build) = build() else { return };
-    let mut m = power(build, kit(build));
+    let mut m = on(build);
     let mut slow = m.clone();
     let fast = rendered(&mut m, 1, 1, "B1");
     for (i, (micros, phase)) in [(300, 0), (1500, 137), (6000, 411)].into_iter().enumerate() {
@@ -56,19 +73,25 @@ fn a_slow_card_changes_nothing() {
         wait(&mut slow, ms(1) * phase / 1000).unwrap();
         let v = rendered(&mut slow, 1, 1, &format!("B{}", i + 1));
         let n = fast.len();
-        assert_eq!((v.len(), alike(&v, &fast, n)), (n, n), "{micros} us a block");
+        assert_eq!(
+            (v.len(), alike(&v, &fast, n)),
+            (n, n),
+            "{micros} us a block"
+        );
     }
 }
 
 #[test]
 fn it_is_silent_and_quicker_than_the_pattern() {
     let Some(build) = build() else { return };
-    let mut m = power(build, kit(build));
+    let mut m = on(build);
     let before = heap_free(&m);
     ready(&mut m, 1, 8, false, "B1");
     m.bus.wsp.take_output();
     let (last, took, free) = go(&mut m);
     assert_eq!(last, "don");
+    // Neither meanwhile, nor as it ends.
+    wait(&mut m, ms(500)).unwrap();
     assert!(m.bus.wsp.take_output().iter().all(|f| *f == [0, 0]));
     eprintln!("16 s in {took:.1} s; heap {before}, {free} at the least");
     assert!(took < 11.0);
@@ -85,11 +108,14 @@ fn it_is_silent_and_quicker_than_the_pattern() {
 #[test]
 fn mono_is_both_sides() {
     let Some(build) = build() else { return };
-    let mut m = power(build, kit(build));
+    let mut m = on(build);
     let stereo = rendered(&mut m, 1, 1, "B1");
     ready(&mut m, 1, 1, true, "B2");
     assert_eq!(go(&mut m).0, "don");
-    let pads = four0four_next_pads::Pads::open(contents(&mut m)).unwrap().sample(pad("B2")).unwrap();
+    let pads = four0four_next_pads::Pads::open(contents(&mut m))
+        .unwrap()
+        .sample(pad("B2"))
+        .unwrap();
     assert_eq!(pads.channels, 1);
     let mono = pads.samples();
     assert_eq!(mono.len(), stereo.len());
@@ -135,22 +161,26 @@ fn it_saturates() {
 #[test]
 fn while_a_pattern_plays() {
     let Some(build) = build() else { return };
-    let mut m = power(build, kit(build));
+    let mut m = on(build);
     let mut n = m.clone();
     let alone = rendered(&mut n, 1, 1, "B1");
-    press(&mut m, &["PATTERN SELECT"]);
-    wait(&mut m, ms(500)).unwrap();
-    press(&mut m, &["2"]);
-    wait(&mut m, ms(700)).unwrap();
-    press(&mut m, &["PATTERN SELECT"]);
-    wait(&mut m, ms(500)).unwrap();
-    m.bus.wsp.take_output();
-    let v = rendered(&mut m, 1, 1, "B1");
-    let same = alike(&v, &alone, alone.len());
-    assert_eq!((v.len(), same), (alone.len(), alone.len()));
+    for (phase, to) in [(700, "B1"), (713, "B2"), (731, "B3")] {
+        press(&mut m, &["PATTERN SELECT"]);
+        wait(&mut m, ms(500)).unwrap();
+        press(&mut m, &["2"]);
+        wait(&mut m, ms(phase)).unwrap();
+        press(&mut m, &["PATTERN SELECT"]);
+        wait(&mut m, ms(500)).unwrap();
+        let v = rendered(&mut m, 1, 1, to);
+        let same = alike(&v, &alone, alone.len());
+        assert_eq!((v.len(), same), (alone.len(), alone.len()), "{phase}");
+    }
     m.bus.wsp.take_output();
     wait(&mut m, ms(3000)).unwrap();
-    assert!(m.bus.wsp.take_output().iter().all(|f| *f == [0, 0]), "it goes on");
+    assert!(
+        m.bus.wsp.take_output().iter().all(|f| *f == [0, 0]),
+        "it goes on"
+    );
     assert!(played(&mut m, 1, 1.0).iter().any(|f| *f != [0, 0]));
 }
 
@@ -158,7 +188,7 @@ fn while_a_pattern_plays() {
 #[test]
 fn with_midi_going_on() {
     let Some(build) = build() else { return };
-    let mut m = power(build, kit(build));
+    let mut m = on(build);
     let mut n = m.clone();
     let alone = rendered(&mut n, 1, 1, "B1");
     let block = m.bus.peek(0x0C13_B230, 4).unwrap();
@@ -215,7 +245,7 @@ fn a_full_card() {
 #[test]
 fn the_card_pulled_out() {
     let Some(build) = build() else { return };
-    let mut m = power(build, kit(build));
+    let mut m = on(build);
     ready(&mut m, 1, 8, false, "B1");
     press(&mut m, &["REC"]);
     wait(&mut m, ms(2000)).unwrap();
@@ -239,10 +269,7 @@ fn onto_the_last_empty_pad() {
         .map(|n| format!("{}{}", (b'A' + n / 12) as char, n % 12 + 1))
         .collect();
     let short = sound(1, 200.0, 0.1, 1, 5000.0);
-    let all: Vec<Sound> = names
-        .iter()
-        .map(|n| Sound::new(n, short.clone()))
-        .collect();
+    let all: Vec<Sound> = names.iter().map(|n| Sound::new(n, short.clone())).collect();
     let mut m = power(build, card(build, &all, &[(1, &["A1@1.1.1", "J11@1.2.1"])]));
     ready(&mut m, 1, 1, false, "J12");
     let (last, _, free) = go(&mut m);
@@ -251,4 +278,143 @@ fn onto_the_last_empty_pad() {
     assert!(free > 1_000_000);
     close(&mut m);
     assert_eq!(held(&mut m, "J12").len(), 4 * BEAT);
+}
+
+/// The sidechain on, a pad of the pattern its key: the render is dry, the pads as they are without it. It works on after.
+#[test]
+fn the_sidechain_is_not_in_it() {
+    let Some(build) = build() else { return };
+    let mut m = on(build);
+    let alone = rendered(&mut m, 1, 1, "B1");
+    let plain = played(&mut m, 1, 2.0);
+    let mut card = kit(build);
+    // On, threshold, ratio, release, no gain; A3 the key (sidechain.rs).
+    let mut set = b"SCH1".to_vec();
+    set.extend([1, 100, 127, 151, 0, 0, 0, 0]);
+    let mut roles = [0u8; 120];
+    roles[2] = 1;
+    set.extend(roles);
+    card.write_file("/ROLAND/SP-404SX/SMPL/SIDECHN.BIN", &set)
+        .unwrap();
+    let mut m = power(build, card);
+    let v = rendered(&mut m, 1, 1, "B1");
+    assert_eq!(alike(&v, &alone, alone.len()), alone.len());
+    let ducked = played(&mut m, 1, 2.0);
+    let power = |v: &[Frame]| {
+        let from = first(v, 0) + BEAT + 2000;
+        v[from..from + BEAT / 2]
+            .iter()
+            .map(|f| f64::from(f[0]).powi(2))
+            .sum::<f64>()
+    };
+    assert!(
+        power(&ducked) < 0.7 * power(&plain),
+        "{} {}",
+        power(&ducked),
+        power(&plain)
+    );
+}
+
+/// The drums playing: silent during a render and not in it, and on again after.
+#[test]
+fn the_drums_are_not_in_it() {
+    let Some(build) = build() else { return };
+    let mut m = on(build);
+    let mut n = m.clone();
+    let alone = rendered(&mut n, 1, 2, "B1");
+    m.bus.knob(0, 0);
+    holding(&mut m, "FUNC", &["SUB PAD"]);
+    wait(&mut m, ms(1500)).unwrap();
+    m.bus.knob(0, 700);
+    until(&mut m, "dru", 1000);
+    press(&mut m, &["REC"]);
+    until(&mut m, "p 1", 2000);
+    press(&mut m, &["SUB PAD"]);
+    m.bus.wsp.take_output();
+    wait(&mut m, ms(2500)).unwrap();
+    let sounds = |v: &[Frame]| v.iter().any(|f| f[0].unsigned_abs() > 300);
+    assert!(sounds(&m.bus.wsp.take_output()), "no drums");
+    press(&mut m, &["CANCEL", "CANCEL"]);
+    ready(&mut m, 1, 2, false, "B1");
+    press(&mut m, &["REC"]);
+    wait(&mut m, ms(700)).unwrap();
+    m.bus.wsp.take_output();
+    wait(&mut m, ms(300)).unwrap();
+    assert!(!sounds(&m.bus.wsp.take_output()), "heard meanwhile");
+    until(&mut m, "don", 20_000);
+    m.bus.wsp.take_output();
+    wait(&mut m, ms(2500)).unwrap();
+    assert!(sounds(&m.bus.wsp.take_output()), "the drums don't go on");
+    close(&mut m);
+    let v = held(&mut m, "B1");
+    assert_eq!(alike(&v, &alone, alone.len()), alone.len());
+}
+
+/// CANCEL and FUNC + SUB PAD during a render: the pad stays empty, 1.07 is as it was, and the next one is right.
+#[test]
+fn aborted_and_started_again() {
+    let Some(build) = build() else { return };
+    let mut m = on(build);
+    let mut n = m.clone();
+    let alone = rendered(&mut n, 1, 1, "B1");
+    let was = tempo(&m);
+    for after in [50, 600, 2300] {
+        ready(&mut m, 1, 8, false, "B1");
+        m.bus.wsp.take_output();
+        press(&mut m, &["REC"]);
+        wait(&mut m, ms(after)).unwrap();
+        press(&mut m, &["CANCEL"]);
+        until(&mut m, "b 1", 4000);
+        nothing_on(&mut m, "B1");
+        // From the same page, on the same pad.
+        press(&mut m, &["REC"]);
+        wait(&mut m, ms(900)).unwrap();
+        holding(&mut m, "FUNC", &["SUB PAD"]);
+        until(&mut m, "rnd", 4000);
+        nothing_on(&mut m, "B1");
+        press(&mut m, &["CANCEL"]);
+        wait(&mut m, ms(500)).unwrap();
+        assert!(m.bus.wsp.take_output().iter().all(|f| *f == [0, 0]));
+        assert_eq!(tempo(&m), was);
+    }
+    let v = rendered(&mut m, 1, 1, "B1");
+    assert_eq!(alike(&v, &alone, alone.len()), alone.len());
+}
+
+/// Every tempo CTRL 2 gives, and the length and BPM a pad gets at it; mono, whose length is an even number of frames.
+#[test]
+fn the_tempo_is_the_render_s_own() {
+    let Some(build) = build() else { return };
+    let mut m = on(build);
+    for (at, shown, bpm, mono, to) in [
+        (0u16, " 40", 40u64, false, "B1"),
+        (340, " 97", 97, true, "B2"),
+        (1023, "200", 200, false, "B3"),
+    ] {
+        ready(&mut m, 1, 1, mono, to);
+        press(&mut m, &["CANCEL", "CANCEL"]);
+        m.bus.knob(1, 500);
+        wait(&mut m, ms(200)).unwrap();
+        m.bus.knob(1, at);
+        until(&mut m, shown, 1000);
+        press(&mut m, &["REC"]);
+        choose(&mut m, to);
+        assert_eq!(go(&mut m).0, "don");
+        close(&mut m);
+        let one = 4 * 60 * 44_100;
+        let len = if mono {
+            (one / 2 + bpm / 2) / bpm * 2
+        } else {
+            one / bpm
+        };
+        let a = four0four_next_pads::Pads::open(contents(&mut m))
+            .unwrap()
+            .sample(pad(to))
+            .unwrap();
+        assert_eq!(a.samples().len() as u64 / u64::from(a.channels), len);
+        let r = record(&mut m, to);
+        let x10 = (bpm as u32 * 10).to_be_bytes();
+        assert_eq!((&r[24..28], &r[28..]), (&x10[..], &x10[..]));
+        assert_eq!(tempo(&m), (BPM * 100, BPM * 100));
+    }
 }
