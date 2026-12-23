@@ -11,7 +11,8 @@ mkdir -p "$B"
 python3 "$FW/gen_ratio.py" "$B"
 CC=${CC:-gcc}
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
-for t in test_ui test_resampler test_persist test_chroma test_stream test_mute test_pan test_chop test_boot test_poly test_backup test_resmp; do
+for t in test_ui test_resampler test_persist test_chroma test_stream test_mute test_pan test_chop test_boot test_poly test_backup test_resmp \
+         test_sidechain test_steps test_drums; do
   $CC -O1 -w $SAN -I"$FW" -I"$B" -o "$OUT/$t" $t.c -lm
   printf '%-16s ' "$t"
   "$OUT/$t" > "$OUT/$t.log" || { cat "$OUT/$t.log"; echo "FAILED: $t"; exit 1; }

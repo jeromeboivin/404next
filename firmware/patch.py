@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""SP-404SX/A EXTRAfirmware patcher.
+"""404Next patcher.
 
-Turns the official Roland SP-404SX System Update 1.07 file (sp404sx_up.bin) into the EXTRAfirmware
-update file. Python 3.8+ only, no packages needed. The web patcher (docs/index.html) does exactly the same
+Turns the official Roland SP-404SX System Update 1.07 file (sp404sx_up.bin) into the 404Next
+update file (for the Roland SP-404SX and SP-404A). Python 3.8+ only, no packages needed. The web patcher (docs/index.html) does exactly the same
 thing in the browser and gives a byte-identical file.
 
 usage: python3 patch.py path/to/official/sp404sx_up.bin [-o out/sp404sx_up.bin]
@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'src', 'tools'))
 import sp404fw
 
-DATA = os.path.join(HERE, 'docs', 'extrafirmware-patch.js')
+DATA = os.path.join(HERE, 'docs', 'patch-data.js')
 
 
 def load_data():
@@ -24,7 +24,7 @@ def load_data():
 
 
 def patch(official, data):
-    """Return the EXTRAfirmware update file for the official file, or raise ValueError."""
+    """Return the 404Next update file for the official file, or raise ValueError."""
     sha = hashlib.sha256(official).hexdigest()
     if sha == data['output']['sha256']:
         raise ValueError(f'this file is already {data["name"]} v{data["release"]}; use it as it is')
@@ -45,7 +45,7 @@ def patch(official, data):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='SP-404SX/A EXTRAfirmware patcher')
+    ap = argparse.ArgumentParser(description='404Next patcher')
     ap.add_argument('official', help='official SP-404SX System Update 1.07 sp404sx_up.bin')
     ap.add_argument('-o', '--output', default=os.path.join('out', 'sp404sx_up.bin'))
     a = ap.parse_args()
@@ -61,6 +61,7 @@ def main():
     print(f'{data["name"]} v{data["release"]} written to {a.output}')
     print(f'SHA-256 {data["output"]["sha256"]}')
     print('Copy it to the root of an SD card formatted by the SP-404SX/A and power on (see docs/INSTALL.md).')
+    print('For the sample browser, also put BROWSER.BIN from the release page in the card\'s /404NEXT folder.')
 
 
 if __name__ == '__main__':

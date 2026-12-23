@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Check the web patcher without a browser: runs docs/patcher-core.js with docs/extrafirmware-patch.js on the
+/* Check the web patcher without a browser: runs docs/patcher-core.js with docs/patch-data.js on the
    official file (the same code the page runs) and compares the result with the release hash and, if given,
    with a file made by patch.py or src/tools/build.py. Also checks the plain-JS SHA-256 fallback.
 
@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const docs = path.join(__dirname, '..', '..', 'docs');
 const core = require(path.join(docs, 'patcher-core.js'));
-const data = require(path.join(docs, 'extrafirmware-patch.js'));
+const data = require(path.join(docs, 'patch-data.js'));
 const [official, reference] = process.argv.slice(2);
 if (!official) { console.error('usage: node src/tools/check_web_patch.js official/sp404sx_up.bin [out/sp404sx_up.bin]'); process.exit(2); }
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');

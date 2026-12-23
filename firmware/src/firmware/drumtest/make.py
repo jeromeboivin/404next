@@ -17,8 +17,8 @@ def write(name, f, what):
     open(path, 'wb').write(f)
     print(f'wrote {path} ({what})')
 
-f, _ = build.link_card_file('drumtest', 'DRTEST.BIN', [*build.CF, f'-DDT_BASE={BASE:#x}u', f'-DDT_ROOM={ROOM:#x}u'],
-                            ['-T', '../probe/probe.ld'], build.EXTRAM, build.ALLOW)
+f, _ = build.link_card_file('drumtest', 'DRTEST.BIN', [*build.CF_CARD, f'-DDT_BASE={BASE:#x}u', f'-DDT_ROOM={ROOM:#x}u'],
+                            ['-T', '../probe/probe.ld'], build.EXTRAM, build.ALLOW_CARD)
 assert len(f) <= build.EXT_MAX
 write('BROWSER.BIN', build.fill_header(f, 4, 8), f'{len(f)} B: a test build, never released')
 build.CF_FPU = [*build.CF_FPU, '-DDRUMS_MEASURE']

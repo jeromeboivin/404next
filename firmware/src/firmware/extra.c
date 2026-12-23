@@ -47,3 +47,4 @@
 #include "core/tick.c"
 #include "feat/backup.c"
 #include "feat/resmp.c"
+#include "ext.c"

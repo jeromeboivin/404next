@@ -26,6 +26,7 @@ def main():
     assert v(img) == '1.07', v(img)
     assert v(with_text(img, 0x29, 0x33, 0x31)) == '2.30'
     assert v(with_text(img, 0x29, 0x34, 0x31)) == '2.40'
+    assert v(with_text(img, 0x29, 0x31, 0x32)) == '3.10'
     for bad in (with_text(img, 0x29, 0x80, 0x31),                  # not a digit
                 bytes(img[:SITES[1] - BASE]) + b'\x00\x09' + bytes(img[SITES[1] - BASE + 2:])):   # not `add #imm,r0`
         try: v(bad)
@@ -35,7 +36,7 @@ def main():
     r = subprocess.run([sys.executable, '-O', os.path.join(ROOT, 'src', 'tools', 'build.py'), official, '-o', os.devnull],
                        capture_output=True, text=True)
     assert r.returncode != 0 and 'asserts' in r.stderr, (r.returncode, r.stderr[-300:])
-    print('release tooling: 6 checks passed')
+    print('release tooling: 7 checks passed')
 
 
 if __name__ == '__main__':

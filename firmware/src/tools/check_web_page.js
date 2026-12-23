@@ -9,7 +9,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const { chromium } = require('playwright');
 const docs = path.join(__dirname, '..', '..', 'docs');
-const data = require(path.join(docs, 'extrafirmware-patch.js'));
+const data = require(path.join(docs, 'patch-data.js'));
 const [official, shots] = process.argv.slice(2);
 if (!official) { console.error('usage: node src/tools/check_web_page.js official/sp404sx_up.bin [screenshot-folder]'); process.exit(2); }
 const types = { '.html': 'text/html', '.js': 'text/javascript' };

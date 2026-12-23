@@ -1,4 +1,4 @@
-/* SP-404SX/A EXTRAfirmware patcher core (browser and Node).
+/* 404Next patcher core (browser and Node).
    Same steps as patch.py / src/tools/sp404fw.py:
      1. check the input is the official SP-404SX System Update 1.07 (SHA-256);
      2. unpack its LZSS stream into the program image;

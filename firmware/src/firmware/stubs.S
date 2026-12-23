@@ -143,7 +143,7 @@ persist_lits:
 .Lload_orig:    .long 0x0C08A68C
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
-.Lc_tick:       .long chop_tick     /* the UI guard and the heap RAM, around the settings tick (st_tick) */
+.Lc_tick:       .long ext_tick      /* the loader, around chop_tick: the UI guard and the heap RAM, around the settings tick (st_tick) */
         .global load_stub, tick_stub, persist_lits, persist_lits_end
 persist_lits_end:
 
@@ -205,7 +205,7 @@ pref_stub:                       /* play page refresh: Roland's refresh, then C.
 6:      CALL_R0
         .balign 4
 chr_lits2:
-.Lc_pev:        .long mute_page_event   /* then chr_page_event */
+.Lc_pev:        .long ext_pev       /* then mute_page_event, chr_page_event */
 .Lpev_orig:     .long 0x0C0C5384
 .Lc_note:       .long chr_note
 .Lnote_orig:    .long 0x0C089330
@@ -216,7 +216,7 @@ chr_lits2:
 .Lhold_orig:    .long 0x0C082B34
 .Lc_pen:        .long chr_page_enter
 .Lpen_orig:     .long 0x0C0C5250
-.Lc_pref:       .long mute_page_refresh /* chr_page_refresh, then the mute menu */
+.Lc_pref:       .long ext_pref      /* then mute_page_refresh: chr_page_refresh, then the mute menu */
 .Lpref_orig:    .long 0x0C0C53F4
 .Lc_xop:        .long chop_xop      /* not with a chopped bank's slices; then st_xop */
 .Lxcopy_orig:   .long 0x0C087A64

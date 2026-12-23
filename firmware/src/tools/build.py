@@ -19,7 +19,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
   * CPageSmplEdit (TIME/BPM page): event vtable slot 0x0C12F414 -> ev_stub; 12-byte trampoline at 0x0C0CB5D4 ->
     disp_stub; light (0x0C0CBF0C) and refresh (0x0C0CC0E6) mode ranges extended to the CTRL 3 view
   * fill() slot of all 10 CSmplCharge vtables -> fill_fwd / fill_rev (wrapping Roland's 0x0C0914B8 / 0x0C0921FC)
-  * version screen text 1.07 -> 2.41 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
+  * version screen text 1.07 -> 3.10 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
   * PAD_INFO load pointer 0x0C093D78 and 100 ms auto-save pointer 0x0C0EF4E8 -> load_stub / tick_stub
   * chromatic mode: the note handler's play request literal 0x0C08948C -> req_stub, pad start pointer 0x0C093F44
     and pad release pointer 0x0C093F38 -> play_stub / rel_stub,
@@ -43,7 +43,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
 """
-import argparse, fnmatch, hashlib, json, os, struct, subprocess, sys
+import argparse, fnmatch, hashlib, json, os, re, struct, subprocess, sys
 if not __debug__:                                          # every check below is an assert: python -O drops them all
     sys.exit('build.py needs its asserts: run it without -O and without PYTHONOPTIMIZE')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -95,11 +95,11 @@ LED_RANGE, LED_RANGE_OLD, LED_RANGE_NEW = 0x0C0CBF0C, bytes.fromhex('e406 3346 8
 REFRESH_RANGE, REFRESH_OLD, REFRESH_NEW = 0x0C0CC0E6, bytes.fromhex('e402 73fb 3346 890e'), 0xE403
 # Version screen (hold MARK at power-on): Roland's text routine 0x0C0F112C turns the version number 107 into
 # digits by adding '0'. The number itself (0x0C0F1128, also read by the removed test pages) stays 107; only
-# the text changes: last digit 7 + 0x2A = '1', middle digit 0 + 0x34 = '4', first digit 1 + 0x31 = '2': 2.41.
+# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x31 = '1', first digit 1 + 0x32 = '3': 3.10.
 # (src/tools/make_patch_data.py reads the release back from these three instructions.)
-VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x702A),   # add #48,r0 -> add #42,r0 (ones digit: '7' -> '1')
-                (0x0C0F115A, 0x7030, 0x7034),   # add #48,r0 -> add #52,r0 (tens digit: '0' -> '4')
-                (0x0C0F116C, 0x7030, 0x7031))   # add #48,r0 -> add #49,r0 (hundreds digit: '1' -> '2')
+VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x7029),   # add #48,r0 -> add #41,r0 (ones digit: '7' -> '0')
+                (0x0C0F115A, 0x7030, 0x7031),   # add #48,r0 -> add #49,r0 (tens digit: '0' -> '1')
+                (0x0C0F116C, 0x7030, 0x7032))   # add #48,r0 -> add #50,r0 (hundreds digit: '1' -> '3')
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
 # (section, start, end, vtable slot, the same page's `return 0` method). An area made of a page's consecutive
 # methods lists all their vtable slots (each method's own; every one is pointed at `return 0`).
@@ -369,6 +369,40 @@ IDLE_FN, IDLEUI_PTR, IDLEUI_LOAD, IDLESEQ_PTR, IDLESEQ_LOADS = 0x0C08FD50, 0x0C0
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
+# 404Next: the extension loaded from the card (ext.c, ext.h, browser/) runs in EXTRAM_LEN more bytes taken
+# from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
+# Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
+# (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x20000, 0x4000
+PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
+           ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
+           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17000))
+# 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
+# pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
+# through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.
+LIVE_RESAMPLE = (
+    # Voices: the record start's reservation parks 0 voices (mov #0,r4 / mov #0,r6): all 12 play while recording.
+    # Shared with line-in sampling, which gets 12 voices too.
+    (0x0C084EFE, 0xE400), (0x0C084F16, 0xE600),
+    # The arm no longer stops the sequencer (nop for its jsr/n); line-in sampling still stops it on its own page.
+    (0x0C09003A, 0x0009),
+    # The note handler no longer drops every event while the recorder waits (mode 1): bra to its normal path, where
+    # the page shown decides (line-in's page keeps its pads silent).
+    (0x0C08934C, 0xA000),
+    # The resample page's final REC asks the sample task to start at once, request(2) as line-in's does, instead of
+    # waiting for the next event: mov.l <request>,r3 (its own literal 0x0C0CAB40); nop; jsr @r3; mov #2,r4.
+    (0x0C0CA9E4, 0xD356), (0x0C0CA9E6, 0x0009), (0x0C0CA9E8, 0x430B), (0x0C0CA9EA, 0xE402),
+    # The resample page's "may this event sound?" method (vtable +60): 3 (all but pads) while choosing the destination
+    # (states 1 and 2), 0 (all) otherwise. mov.l @(8,r4),r3; add #-1,r3; mov #2,r2; cmp/hi r3,r2; movt r0;
+    # neg r0,r0; rts; and #3,r0.
+    (0x0C0CB170, 0x5342), (0x0C0CB172, 0x73FF), (0x0C0CB174, 0xE202), (0x0C0CB176, 0x3236),
+    (0x0C0CB178, 0x0029), (0x0C0CB17A, 0x600B), (0x0C0CB17C, 0x000B), (0x0C0CB17E, 0xC903),
+)
+LIVE_OLD_SHA = '35117c48d01ad5d3'                    # first 16 hex digits of SHA-256 over the stock halfwords, in order
+LIVE_REQ_LIT, LIVE_REQ_FN = 0x0C0CAB40, 0x0C0929D4   # the resample page's literal of request(n)
+LIVE_METHOD = (0x0C0CB170, 0x0C0CB180)               # the rewritten method: reached only through its vtable slot
+LIVE_REC = (0x0C0CA9E4, 0x0C0CA9EC)                  # the rewritten call
+
 # Pieces reclaimed in the restructure's step 2 (N1 places code and data in some, NEW_USED / FILL): Roland code that lost its last reference
 # when the pieces above were taken, the debug dump's texts, and the tables only the reclaimed effects method read.
 # (name, start, end, code / rodata, what it is). Their proofs: dead_code() / dead_data() in build().
@@ -479,7 +513,7 @@ HOOKS = (
       'digits of a text: no code of ours runs'),
     H('version text (hundreds)', 'insn', {VERSION_TEXT[2][0]: None}, VERSION_TEXT[2][1], VERSION_TEXT[2][2], 'core',
       'digits of a text: no code of ours runs'),
-    H('heap start', 'word', {HEAP_LO: None}, CHOPRAM, CHOPRAM + CHOPRAM_LEN, 'core',
+    H('heap start', 'word', {HEAP_LO: None}, CHOPRAM, EXTRAM + EXTRAM_LEN, 'core',
       'read by the allocator\'s first call; the 4 KB below it are ours and cleared only by the tick past the UI guard',
       check=(_heap, 'heap bounds')),
     # ---- varispeed
@@ -864,7 +898,7 @@ PLACEMENT = (
     ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_kept', '.rodata.st')),
     ('.chrw', 'chrw', ('chop_tick', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
-    ('.mutea', 'mutea', ('pan_event', 'st_tick')),
+    ('.mutea', 'mutea', ('ext_tick', 'pan_event', 'st_tick')),
     ('.muteb', 'muteb', ('chop_load_pad',)),
     ('.muted', 'muted', ('vari_show', 'chop_cmd', 'chr_playmask', 'chop_unload')),
     ('.mutee', 'mutee', ('.rodata.mute', 'chop_apply', 'mute_page_refresh')),
@@ -907,7 +941,7 @@ PLACEMENT = (
 # guard: if a table there were live, an effect sounds wrong, no note path fails).
 PIN_AUDIO = ('run.constprop.0.isra.0', 'vari_fill', 'stream_refill', 'pan_fill', 'pan_channels', 'pad_fp', 'chr_rseek',
              '.text.polfind', '.text.polstop', '.text.polstart')
-EARLY = ('chop_tick', 'chop_isopen', 'chop_repoint', 'chop_live', 'chr_gate', 'chr_page')
+EARLY = ('ext_tick', 'chop_tick', 'chop_isopen', 'chop_repoint', 'chop_live', 'chr_gate', 'chr_page')
 PINNED = frozenset(PIN_AUDIO + EARLY + ('chr_playmask',))
 # Diagnostics builds: in these merged areas the sections follow one another instead of starting at their pieces (the
 # space is shared: every piece of an area is ours, each with its own proof). The default build pins every section.
@@ -1138,6 +1172,16 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
          'cmp/gt', 'cmp/ge', 'tst', 'extu.w', 'extu.b', 'exts.w', 'exts.b', 'mul.l', 'muls.w', 'mulu.w', 'shad', 'shld',
          'shll', 'shlr', 'shll2', 'shlr2', 'shll8', 'shlr8', 'shll16', 'shlr16', 'shar', 'shal', 'and', 'or', 'xor',
          'neg', 'not', 'dt', 'movt', 'mova', 'addc', 'subc', 'negc', 'swap.w', 'swap.b', 'rotl', 'rotr', 'sett', 'clrt'}
+ALLOW_CARD = ALLOW | {'rotcl', 'rotcr', 'dmulu.l', 'dmuls.l'}   # SH-2 base instructions, part of the SH-2A's set
+
+# The card's files (the browser and the plugins) have room: they keep the flags they were tested with, without SIZE_FLAGS.
+CF_CARD = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
+# The drums (drums/) play in floating point, on the SH-2A's own FPU (single precision only): compiled for the SH-4 and
+# held to the instructions the two share. Their hook saves and sets the FPU's state (drums/drums.c).
+CF_FPU = [*(f for f in CF_CARD if f not in ('-m4-nofpu', '-Os')), '-m4', '-O2', '-ffast-math', '-fno-tree-loop-distribute-patterns',
+          '-ffunction-sections', '-fdata-sections']      # drums/drums.ld places them one by one
+ALLOW_FPU = ALLOW_CARD | {'fmov', 'fmov.s', 'fadd', 'fsub', 'fmul', 'fdiv', 'fmac', 'fcmp/gt', 'fcmp/eq', 'float', 'ftrc', 'fneg',
+                     'fabs', 'fsqrt', 'fldi0', 'fldi1', 'flds', 'fsts', 'ldc', 'stc', 'div0s', 'div0u', 'div1', 'xtrct', 'braf', 'bsrf'}
 
 def run(cmd, **kw):
     r = subprocess.run(cmd, cwd=BUILD, capture_output=True, text=True, **kw)
@@ -1205,6 +1249,78 @@ def compile_all():
     extra.update({n: rd(n + '.bin') for n in NEW_USED})              # (step 2's pieces the build uses)
     extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
+
+def build_browser():
+    """The sample browser, loaded from the card (browser/). Returns the file."""
+    return build_ext('browser', 'BROWSER.BIN')
+
+def build_probe():
+    """The WSP probe (probe/), a debug extension file used in place of the browser's: never released
+    (docs/plans/wsp-probe-milestone.md). Returns the file."""
+    return build_ext('probe', 'PROBE.BIN')
+
+def build_ext(name, out):
+    """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
+    in, written to <name>/<out>. Returns the file."""
+    f, _ = link_card_file(name, out, CF_CARD, ['-T', name + '.ld'], EXTRAM, ALLOW_CARD)
+    assert len(f) <= EXT_MAX, f'{name}: {len(f)} B, more than {EXT_MAX}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x535058, f'{name}: magic'
+    return fill_header(f, 4, 8)
+
+def build_plugin(name, out, base, room):
+    """A plugin (plugin.h), from <name>/<name>.c and plugin.ld (the drums: drums.ld): linked for base. Returns the
+    file, and the memory it takes in all."""
+    fpu = name == 'drums'
+    ld = 'drums.ld' if fpu else '../plugin.ld'
+    f, syms = link_card_file(name, out, CF_FPU if fpu else CF_CARD, ['-T', ld, f'--defsym=PLG_BASE={base:#x}'], base,
+                             ALLOW_FPU if fpu else ALLOW_CARD)
+    end = syms['plg_end']
+    if fpu:                                              # its code for the on-chip RAM goes at the file's end
+        assert syms['fast_image'] == base + len(f), f'{name}: the on-chip part'
+        run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.fast', os.path.join(SRC, name, name + '.elf'), os.path.join(SRC, name, 'fast.bin')])
+        f += open(os.path.join(SRC, name, 'fast.bin'), 'rb').read()
+        assert syms['fast_image'] + syms['fast_end'] - syms['fast_start'] == base + len(f), f'{name}: the on-chip part'
+        assert syms['fast_end'] <= syms['fast_start'] + 0x8000 <= syms['E'], f'{name}: the pages'
+    assert len(f) <= end - base <= room, f'{name}: {end - base} B of memory, more than {room}'
+    assert struct.unpack('>I', f[0:4])[0] >> 8 == 0x34504C, f'{name}: magic'
+    f[4:8], f[16:20] = struct.pack('>I', base), struct.pack('>I', end)
+    return fill_header(f, 8, 12), end - base
+
+def build_plugins():
+    """Every plugin: {file name: (file, memory, room)}."""
+    return {out: (*build_plugin(name, out, base, room), room) for name, out, base, room in PLUGINS}
+
+def fill_header(f, size, total):
+    """The file with its length and the sum of its words (that word as 0) at these offsets."""
+    f[size:size + 4] = struct.pack('>I', len(f))
+    f[total:total + 4] = bytes(4)
+    f[total:total + 4] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
+    return bytes(f)
+
+def link_card_file(name, out, cf, ld, base, allow):
+    """Compiles and links <name>/<name>.c; every instruction on the allow-list. Returns the bytes and the symbols."""
+    d = os.path.join(SRC, name)
+    r = lambda cmd: subprocess.run(cmd, cwd=d, check=True, capture_output=True, text=True).stdout
+    r(['sh4-linux-gnu-gcc', *cf, '-c', name + '.c', '-o', name + '.o'])
+    r(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', *ld,
+       '-Map', name + '.map', '-o', name + '.elf', name + '.o'])
+    undefined = r(['sh4-linux-gnu-nm', '-u', name + '.elf']).strip()
+    assert not undefined, f'{name}: undefined symbols: {undefined}'
+    syms = {l.split()[2]: int(l.split()[0], 16) for l in r(['sh4-linux-gnu-nm', name + '.elf']).splitlines()}
+    assert syms['ext_header'] == base, f'{name}: the header must come first'
+    r(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.ext', name + '.elf', out])
+    f = bytearray(open(os.path.join(d, out), 'rb').read())
+    f += bytes(-len(f) % 4)
+    # every instruction on the SH-2A allow-list, as the compiler wrote them: floating-point constants are read through a
+    # moving pointer, so a disassembly can't tell them from code
+    bad = []
+    for n, line in enumerate(r(['sh4-linux-gnu-gcc', *cf, '-S', name + '.c', '-o', '-']).splitlines(), 1):
+        line = re.sub(r'"(\\.|[^"\\])*"', '""', line)                  # tables are written as strings
+        for part in line.split('!')[0].split(';'):
+            m = re.sub(r'^\s*[\w.$]+:', '', part).split()
+            if m and not m[0].startswith(('.', '#')) and (m[0] in DENY or m[0] not in allow): bad.append((n, m[0]))
+    assert not bad, f'{name}: instructions not on the SH-2A list: {bad}'
+    return f, syms
 
 def check_instructions(dis, syms, cave_len):
     """Decoded instructions in code ranges must be on the SH-2A allow-list.
@@ -1497,6 +1613,22 @@ def build(official):
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
+    hdr = open(os.path.join(SRC, 'ext.h')).read()
+    assert f'#define EXT_BASE    {EXTRAM:#010X}u'.replace('0X', '0x') in hdr and f'#define EXT_MAX     {EXT_MAX:#x}u' in hdr, 'ext.h'
+    ends = [EXTRAM + EXT_MAX, *(b + n for _, _, b, n in PLUGINS)]
+    assert [b for _, _, b, _ in PLUGINS] == ends[:-1] and ends[-1] == EXTRAM + EXTRAM_LEN, 'the plugins fill the extension RAM'
+    hsrc = open(os.path.join(SRC, 'browser', 'host.c')).read()
+    assert all(f'"/404NEXT/{f}"' in hsrc and re.search(rf'{b:#010X}u, +{n:#x} '.replace('0X', '0x'), hsrc) for _, f, b, n in PLUGINS), 'host.c slots'
+    old = b''.join(img[a - BASE:a - BASE + 2] for a, _ in LIVE_RESAMPLE)
+    assert hashlib.sha256(old).hexdigest()[:16] == LIVE_OLD_SHA, 'live resample sites'
+    assert u32(img, LIVE_REQ_LIT) == LIVE_REQ_FN and (LIVE_REC[0] & ~3) + 4 + 0x56 * 4 == LIVE_REQ_LIT, 'request literal'
+    assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == LIVE_METHOD[0]] == \
+        [0x0C12F2AC], 'the resample page method is reached only through its vtable slot'
+    for lo, hi in (LIVE_METHOD, LIVE_REC):
+        assert not branches_into(img, lo, hi) and not const_loads_into(img, lo, hi, []), f'into {lo:#x}'
+    for a, op in LIVE_RESAMPLE:
+        new[a - BASE:a - BASE + 2] = struct.pack('>H', op)
+        changed |= {a - BASE, a - BASE + 1}      # planned: the check of every changed byte below
     if not DIAG:                                         # every patch site of the baseline gets what it gets there
         got = {f'{s:#010x}': f'{hook_value(h, syms):#x}' for h in HOOKS if h['to'] is not None for s in h['sites']}
         bad = sorted(s for s in BASELINE['sites'] if got.get(s) != BASELINE['sites'][s])
@@ -1590,6 +1722,8 @@ def build(official):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('official', nargs='?'); ap.add_argument('-o', default='out/sp404sx_up.bin')
+    ap.add_argument('--probe', action='store_true',
+                    help="also build the WSP probe, a debug extension file, as probe/BROWSER.BIN next to the update file")
     ap.add_argument('--sites', action='store_true', help="write HOOKS into docs/DEVELOPMENT.md's patch-site table")
     a = ap.parse_args()
     if a.sites:                                          # the table between its two markers, nothing else
@@ -1605,6 +1739,21 @@ if __name__ == '__main__':
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
     print(f'wrote {a.o} ({len(out)} bytes, MD5 {hashlib.md5(out).hexdigest()})')
+    browser = build_browser()
+    bp = os.path.join(os.path.dirname(a.o), 'BROWSER.BIN')
+    open(bp, 'wb').write(browser)
+    print(f'wrote {bp} ({len(browser)} of {EXT_MAX} B); copy it to the card as /404NEXT/BROWSER.BIN')
+    for name, (f, mem, room) in build_plugins().items():
+        pp = os.path.join(os.path.dirname(a.o), name)
+        open(pp, 'wb').write(f)
+        print(f'wrote {pp} ({len(f)} B, {mem} of {room} B in memory); copy it to the card as /404NEXT/{name}')
+    if a.probe:
+        probe = build_probe()
+        pp = os.path.join(os.path.dirname(a.o), 'probe', 'BROWSER.BIN')
+        os.makedirs(os.path.dirname(pp), exist_ok=True)
+        open(pp, 'wb').write(probe)
+        print(f'wrote {pp} ({len(probe)} of {EXT_MAX} B), the WSP probe: a debug build, never released. For a test '
+              'session only, copy it to the card as /404NEXT/BROWSER.BIN in place of the browser\'s')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; heap RAM tables {info['ram'][0]:#x}..{info['ram'][1]:#x} "
           f"(cleared at the first tick past the UI guard); "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")
