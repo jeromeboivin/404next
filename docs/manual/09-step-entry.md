@@ -47,6 +47,14 @@ Pads 1 to 8 are two beats of 16th notes. The two lit pads in the bottom row show
 
    ![All samples](images/step-all-sounds.png)
 
+## Slices
+
+Choose a pad that is a slice of a [chopped bank](04-chop-mode.md): the steps you enter are slices.
+
+- They play the slices the bank has at that moment, also after you chop again. With chop mode off they are silent.
+- The pad's lit steps are its slices and its normal notes. You can remove both.
+- On a pad that is not a slice, steps are normal notes.
+
 ## Moving through the pattern
 
 - Pads 9 to 12 are the four beats of the bar. Press one to show its page.
@@ -121,8 +129,8 @@ half a second later, from the top.
 - **[SHIFT] + [CANCEL]** leaves **without saving**.
 - A pattern saved with no steps is deleted.
 - Steps are entered at full velocity.
-- Chromatic notes and slices recorded with EXTRAfirmware 2.40 or later are kept in the pattern. 404Next does not play
-  them. [HOLD] shows their steps, and clearing for every sample removes them.
+- Chromatic notes, and the slices of a pad that is not a slice now, cannot be edited here. They stay in the pattern as they
+  are. [HOLD] shows their steps, and clearing for every sample removes them.
 
 | Display | Meaning |
 |---|---|

@@ -592,11 +592,16 @@ The display shows where the page starts, as bar and beat: ` 1.1`, ` 1.3`, `12.3`
 
 - **The sample.** Hold **SUB PAD** and press a pad: it becomes the sample you enter, and it plays. While SUB PAD is
   held, the bank buttons choose the sample's bank (pressed again: F to J) and the display shows the sample, such as
-  `A 1`. A pattern opens with its first sample chosen; a new one with pad 1 of the current bank.
+  `A 1`. A pattern opens with its first sample chosen (a slice, if its pad is one now); a new one with pad 1 of the
+  current bank.
 - **Steps.** Pads 1 to 8 are two beats of sixteenth notes. Press a pad to put the sample on that step (lit), press
   it again to take it off.
 - **Pages.** Pads 9 to 12 are the four beats of the bar: the two on the page are lit. Press one to show its page.
   **CTRL 1** turns the pages over the whole pattern.
+- **Slices.** When the pad you choose is a slice of a [chopped bank](#chop-mode), its steps are entered as slices: they
+  play the bank's slices as they are when the pattern plays, and are silent with chop mode off. The pad shows and
+  edits all that plays it, its slices and the plain notes of patterns made before the chop. On a pad that is not a slice,
+  steps are plain notes, as always.
 - **HOLD** held shows every step that has any sample on it.
 - **Length.** Press **LENGTH** (lit): the display shows the length in bars, and **CTRL 3** sets it, 1 to 99. Press
   LENGTH again to go back. A new pattern is one bar long. Steps past the end are dropped when the pattern is saved.
@@ -638,9 +643,9 @@ again from the top.
   to the menu, and once more closes it. In pattern mode the pattern plays from its pad as any other.
 - **SHIFT + CANCEL** goes back to the pattern pads without saving.
 - A pattern saved with no steps left is deleted: its pad shows as empty.
-- [Chromatic notes and chop slices](#chromatic-notes-and-slices-in-patterns) recorded in a pattern belong to no sample
-  here. They play, and are kept when the pattern is saved. HOLD shows their steps; only what clears every sample removes
-  them, and swing moves them with the rest.
+- [Chromatic notes](#chromatic-notes-and-slices-in-patterns) recorded in a pattern belong to no sample here, and nor do the
+  slices of a pad that is not a slice now. They are kept as they are when the pattern is saved. HOLD shows their steps; only
+  what clears every sample removes them, and swing moves them with the rest.
 
 While step entry is open, the pads choose steps and play nothing, except with SUB PAD held. MIDI notes and the
 pattern still play.
