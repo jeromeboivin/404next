@@ -38,6 +38,9 @@
   <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
     <stop offset="0" stop-color="#4f6dff"/><stop offset="0.55" stop-color="#2236b8"/>
     <stop offset="0.85" stop-color="#121c6e"/><stop offset="1" stop-color="#0a0f36"/></radialGradient>
+  <radialGradient id="glow-off" cx="0.5" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#242426"/><stop offset="0.55" stop-color="#1c1c1e"/>
+    <stop offset="0.85" stop-color="#151517"/><stop offset="1" stop-color="#0e0e10"/></radialGradient>
   <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#d6d6d6"/>
     <stop offset="1" stop-color="#9b9b9b"/></linearGradient>
@@ -220,7 +223,7 @@
 <g id="btn-mfx"><rect x="632" y="704" width="116" height="60" rx="7" fill="url(#cap)" stroke="#0a0a0b" stroke-width="2"/><rect x="634" y="706" width="112" height="30" rx="6" fill="#ffffff" opacity="0.10"/></g>
 <text x="690" y="739.76" font-size="16" font-weight="bold" fill="#1b1b1d" text-anchor="middle">MFX</text>
 <circle cx="478" cy="650" r="172" fill="#0d0e10" stroke="#2c2d31" stroke-width="3"/>
-<circle cx="478" cy="650" r="148" fill="url(#glow)"/>
+<circle id="illumination" cx="478" cy="650" r="148" fill="url(#glow)"/>
 <rect id="display" x="372" y="598" width="212" height="106" rx="6" fill="#1c0505" stroke="#050505" stroke-width="3"/>
 <rect id="digit-0" x="390" y="610" width="50" height="82" fill="none"/>
 <rect id="digit-1" x="452" y="610" width="50" height="82" fill="none"/>

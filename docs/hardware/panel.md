@@ -3,8 +3,8 @@
 What the emulator models for the SP-404SX's panel (milestone step E7), and the evidence for each part. The
 wiring comes from what 1.07 does with the SH7263's I/O ports and A/D converter. The names of the buttons
 come from what 1.07 does when each one is pressed. Code: `crates/four0four-next-machine/src/panel.rs` (the panel),
-`ports.rs` (the port registers), `adc.rs` (the A/D converter) and `operate.rs` (pressing buttons, formatting a
-card). All addresses are in the 1.07 image. Their names are in `symbols/1.07.sym`.
+`illum.rs` (the illumination), `ports.rs` (the port registers), `adc.rs` (the A/D converter) and
+`operate.rs` (pressing buttons, formatting a card). All addresses are in the 1.07 image. Their names are in `symbols/1.07.sym`.
 
 ## Keys
 
@@ -31,6 +31,27 @@ card). All addresses are in the 1.07 image. Their names are in `symbols/1.07.sym
 - **Font**: 1.07 draws J as `0E` and X as `0F`, and draws M and N alike (`37`). So `EMP` and `ENP` show the same.
 - **Not modelled**: LED 67 (output type 2 in 1.07's LED table) and PF bits 5, 10, 12 and 13. They are
   written but their purpose is unknown.
+
+## Illumination around the display
+
+- **Wiring**: not on port F or the chains. A PWM generator on I²C drives it: IIC3 channel 1, address byte 0x40
+  (7-bit 0x20), written with a 16-bit register address then data. It is most likely IC20, the PWM generator the
+  Service Notes' block diagram wires to the panel board.
+- **Registers**: 5 is the red level and 6 the blue one, 0–255. Bits 0 and 1 of register 9 put red and blue fully
+  on (a page that steps through the lights uses them; read from the code, not seen running). 1.07 keeps a copy of
+  registers 0–9 at 0x0CDAA4C8 and sends what changed (0x0C0AF664), every 20 ms while it animates.
+- **Two colours**: 1.07 drives no third channel. The red LEDs look orange-red on the unit (the owner's report).
+- **Setting** (FUNC + pad 7, CTRL 3), measured in the emulator: `oFF`; `r b` (red and blue in turn, the default);
+  `b`; `r`; `SLP` (off).
+- **Tempo**, measured: on the Play page the light goes from one colour to the other in one bar of four beats, at
+  the pattern's tempo (`---` behaves as about 102 BPM). The fade is a 384-step curve (0x0C12CB0C).
+- **Pattern recording**, measured: a flash on each beat, red on the first of the bar and blue on the others.
+- **Sampling**, read from the code (0x0C0BD600): the blue level follows the input level, −48 to 0 dB, and red
+  alone means clipping, as the manual says of red. Not seen in the emulator: its level meter stays at −60 dB
+  whatever comes in.
+- **Low batteries**, measured: both off.
+- **Model**: `illum.rs` keeps the registers. The play window paints the light over the disc around the display.
+  The debugger window and the script screenshots don't show it.
 
 ## Knobs and supply voltage (A/D)
 
@@ -123,6 +144,6 @@ On a fresh card the Play page shows `---`, not a BPM.
 
 ## Tests
 
-`crates/four0four-next-machine/tests/panel.rs` covers the power-on display, MARK (1.07 and v2.30), CANCEL, the bank
+`crates/four0four-next-machine/tests/panel.rs` covers the power-on display, the illumination setting, MARK (1.07 and v2.30), CANCEL, the bank
 LEDs, REC and the pads, SUB PAD and EXT SOURCE, and the import message on an SP-404-formatted card and on a PC-formatted
 one. The tests are skipped without `official/`.

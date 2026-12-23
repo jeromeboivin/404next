@@ -62,11 +62,21 @@ fn tree(svg: &str) -> Result<usvg::Tree, String> {
 
 impl Art {
     pub fn load() -> Result<Art, String> {
-        let mut lit_svg = SVG.to_string();
+        Art::of(SVG)
+    }
+
+    /// The same with the illumination around the display off, for a window that paints what the
+    /// machine drives over it.
+    pub fn load_dark() -> Result<Art, String> {
+        Art::of(&SVG.replace("url(#glow)", "url(#glow-off)"))
+    }
+
+    fn of(svg: &str) -> Result<Art, String> {
+        let mut lit_svg = svg.to_string();
         for fill in LIT {
             lit_svg = lit_svg.replace(&format!("url(#{fill})"), &format!("url(#{fill}-lit)"));
         }
-        let normal = tree(SVG)?;
+        let normal = tree(svg)?;
         let lit = tree(&lit_svg)?;
         let s = normal.size();
         Ok(Art {
@@ -191,6 +201,8 @@ mod tests {
                     "digit-2",
                     "switch-power",
                     "slot-sd",
+                    "illumination",
+                    "display",
                     "jack-midi-in",
                     "jack-line-in",
                     "jack-line-out",

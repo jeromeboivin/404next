@@ -63,6 +63,15 @@
 0C0AEDC4 iic1_write              # start, address 0x40, 16-bit register, data bytes, stop
 0C0AEFE0 iic1_init
 
+# Illumination around the display (PWM generator on I²C)
+0C0AF13C illum_set_blue          # (level): register 6
+0C0AF160 illum_set_red           # (level): register 5
+0C0AF184 illum_fade              # (step): the levels for the setting, along the 384-step curve
+0C0AF28C illum_beat              # (downbeat?): a flash, while a pattern runs
+0C0AF4B8 illum_set_setting       # 0 off, 1 blue, 2 red, 3 both in turn
+0C0AF664 illum_flush             # sends the changed registers
+0C0BD600 illum_input_level       # (page, clip): sampling's meter on the light
+
 # Library
 0C0F4004 memcpy
 0C0F48AC divide
