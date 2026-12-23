@@ -38,7 +38,7 @@ static void lk(int n){} static int cr(const char*p){return -1;} static int op(co
 #define R_CLOSE cl
 #define R_CARDOK cardok
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 #include "ratio.c"
 static int evo(struct page *p, struct event *e){ evcalls++; return 0; }

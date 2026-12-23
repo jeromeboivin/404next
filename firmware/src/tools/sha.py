@@ -1,5 +1,5 @@
 """Tiny SH-2A assembler: just the instructions our patches use. Every helper returns big-endian bytes.
-Results are re-checked by disassembling with capstone in the build scripts."""
+build.py checks every patch site against the stock bytes and the patched image as a whole."""
 import struct
 
 def _w(x): return struct.pack('>H', x & 0xFFFF)

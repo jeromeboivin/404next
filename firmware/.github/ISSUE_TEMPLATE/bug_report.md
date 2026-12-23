@@ -5,7 +5,7 @@ labels: bug
 ---
 
 **Unit:** SP-404SX / SP-404A
-**Release:** (e.g. 2.30)
+**Release:** (e.g. 2.41)
 **Made with:** web patcher / patch.py
 
 **What I did:**
@@ -14,6 +14,6 @@ labels: bug
 
 **What happened:**
 
-**Pad settings involved** (varispeed position or PTN, chromatic bank / MIDI channel / octave, Time Modify, loop / gate / reverse, pattern playing?):
+**Pad settings involved** (varispeed position or PTN, chromatic bank `MON` / `POL` / MIDI channel / octave, chopped bank / slice count, mute group, pan, Time Modify, loop / gate / reverse, pattern playing, resampling?):
 
 Please don't attach `sp404sx_up.bin` files; they contain Roland's code.

@@ -1,5 +1,5 @@
 /* Host test: TIME/BPM page logic (display numbers per knob / Time Modify / PTN, knob events,
-   CTRL 3 view, CTRL 2 reset). Roland functions are replaced by mocks; vari.c is compiled for the PC. */
+   CTRL 3 view, CTRL 2 reset). Roland functions are replaced by mocks; extra.c is compiled for the PC. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,7 +40,7 @@ static void lk(int n){} static int cr(const char*p){return -1;} static int op(co
 #define R_CLOSE cl
 #define R_CARDOK cardok
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 #include "ratio.c"
 static int stock_mod_reset=1;

@@ -1143,26 +1143,2240 @@ power-on, below).
   the slices; resampling the slices; a long streamed source at high varispeed; card pulled and re-inserted while
   chopped; other voices playing while a bank is chopped (dropouts?).
 
+## Chromatic poly, step 0 (branch chromatic-poly-mode; investigation only, nothing built for hardware)
+Owner's brief: CTRL 2 of the chromatic menu gets a third zone, `POL`: every key starts its own voice of the source at
+its own pitch. Decisions (owner): a note is its pitch (a panel key and a MIDI note at the same pitch are the same note;
+the same note again restarts it, or stops it on a loop source); a key pressed again after CTRL 3 moved is a new note;
+MIDI notes ignore HOLD, a MIDI note on a latched key's note releases the latch; a latched key always releases on its
+next press (Roland's HOLD is per pad), also after an octave change; a chopped bank refuses `POL`. The current tree
+(main d258308) rebuilds the v2.30 file byte for byte (SHA-256 5c11d139...).
+- Voice lists, mapped. 12 hardware channels, 32-byte slots at 0x0CCB7B14 + 32 * i; lists (head, count) at 0x0CCB7ABC
+  + 8 * n: 0 free, 1 allocating, 3 playing, 7 stopping, 8 waiting for the hardware. Slot: +0 / +4 links, +8 partner,
+  +12 pad (halfword, -1 none), +14 channel index, +15 list, +16 kind, +17 state (0 free, 1 / 2 playing, 4 stopping,
+  5 allocating), +18 hardware bit (mask 0x0CCB7AA8), +20 velocity, +22 channel within the voice (0 L, 1 R), +23 the
+  voice's first channel (= the voice object index), +28 note number (counter 0x0C175310). Voice objects 0x0CCAE0C8 +
+  24 * (+23). A stereo pad takes two channels: at most 6 stereo notes. List moves 0x0C0843CC(slot, list), slot
+  reset 0x0C0843E8; 0x0C0845AC(7) = 0x0C084500(7) (list 7 -> 8, hardware bits cleared with interrupts masked),
+  0x0C0845B8 (list 8 -> 0 once the hardware lets go).
+- play_pad 0x0C084974(kind, pad, vel): pad >= 120 or start == end -> 0; playing (bsr 0x0C0842CC: a slot with +12 ==
+  pad in state 1 / 2) -> bsr stop 0x0C084400(pad, 0), 0x0C0845AC(7), 0x0C0845B8(); GATE off + LOOP on -> return 1;
+  kind 6: 0x0C0F1A3C(0), current pad (param 52) set, 0x0C0D1C64, 0x0C131B98 / 0x0C131B4C (literals); literal
+  0x0C08F4F4(0x0CC1CB6C), then bsr 0x0C08464C(pad); bsr 0x0C084634(channels) (channels missing) -> bsr 0x0C0846E0(n)
+  (steal) -> 0x0C0845AC(7) / 0x0C0845B8(); bsr allocate 0x0C084874(kind, pad, vel, channels); literals 0x0C09407C,
+  voice start 0x0C093FB8(voice, pad, vel); bsr 0x0C08492C; new slots -> list 3 (state 2); 0x0C095348(pad, 1).
+  Registers from 0x0C0849E2 on: r8 entry, r9 pad, r10 kind, r13 vel; no stack locals (prologue pr, macl, r13..r8).
+- Full house (0x0C0846E0): more channels needed than are playing -> refused (no note). Else from the oldest playing
+  slot, never the newest note, the first voice in the lowest velocity band (+20 & 0x60); the whole voice (both
+  channels) stopped (0x0C0940EC(voice, -, 1), list 7), repeated until there is room.
+- Pad matching: +12 is what "playing" (0x0C0842CC), stop (0x0C084400: every slot of the pad, 0x0C0940EC(voice, pad,
+  how) per voice, list 7, reset, "current voice" byte 0x0CCB7AAA cleared if it was that one, then 0x0C095348(pad, 0)),
+  release 0x0C084B48 (stop(pad, 1) if GATE on), the play mask 0x0C085074, 0x0C08464C and 0x0C08492C read. One-voice
+  stops exist: 0x0C084B9C / 0x0C084C9C(pad, voice, how) match +12 and +23 and free the slot directly (callers: the
+  fills, 0x0C08B290, 0x0C08F8D4 / 0x0C094FA4). Stream refill 0x0C0943AC: refill -1 -> 0x0C093DE4(REQOBJ, voice +22)
+  -> release of the whole pad. No interrupt code reading +12 found.
+- Two voices of one pad: the RAM head is only read; each feeder copies the pad's fields at its start (0x0C091208). The
+  card handle (head buffer +90152 -> feeder +60) is shared, and the forward classes seek only at the start
+  (0x0C0913A0) and at the loop wrap (0x0C0912C8); buffer 1's load (0x0C091464) and refills read on from the
+  handle's position, and Roland runs other voices' queued fills between the start's seek and read (0x0C094E78). So
+  two notes of a sample longer than its head would read each other's chunks. Chop mode never meets this: each slice
+  is a pad of its own with its own open of the file. Fix for POL sources only: seek to +68 + 24576 x (+12) right before
+  each read, through the forward feeders' read literal 0x0C091498 (loaded at 0x0C091314 / 0x0C0913C8 / 0x0C091476,
+  r8 = feeder at all three). Reverse classes seek before each read (0x0C091928; whether queued fills can run between
+  is still to check). All these reads run in the sample task. The voice start also writes the velocity into the
+  pad's head buffer +1 (readers not traced).
+- Time Modify: set up per voice at its start (0x0C0927D0(voice +4, pad)).
+- Voice start 0x0C0963AC, its five sites: 0x0C094046 in 0x0C093FB8 (fresh start, only from play_pad; return
+  address 0x0C094050); 0x0C0941D2 in 0x0C094130 (restart via 0x0C093E00 from 0x0C08AF00, MARK / point edits);
+  0x0C09430C in 0x0C0941F4 (loop restart via 0x0C093E48 from the sample task loop 0x0C0951EE); 0x0C0944E0 in
+  0x0C09440C and 0x0C094632 in 0x0C0944FC (restarts from file task commands, probably FWD / BWD: the voice is
+  0x0C08537C(current pad), the first one found, so with a chord only one note jumps; left as is).
+- HOLD: release-all through chr_playmask answering per key (bit n while key n owns a sounding note) releases latched
+  keys whose note ended and keeps the others; chr_holdclr not used for POL.
+- Space (v2.30 tree): ~260 B free in gaps of 24 B at most (test page areas 216, vtdata 28, os / wsp / helper 16; led, vt
+  code and the free area full). deadcode.py: no further unreferenced function; four candidates at
+  0x0C0F2FE0..0x0C0F3E5C (~950 B) share constant pools, untraced. Design A needs ~700-800 B: owner agreed to move
+  mute_st, pan_tab and chr_st into the heap RAM (not cleared at power-on: set up on the first tick past the UI guard).
+- Fill path: stub 20 + pan_fill 40 + vari_fill 140 + pad_ratio 12 + base_bpm 16 + chr_ratio 8 B of stack; a pitch per
+  voice is one table read in chr_ratio, no deeper call.
+- Design chosen: A (several voices on the source pad). A POL key starts through an entry that repeats play_pad's
+  prologue and jumps to 0x0C0849E2 (no stop of the pad's other voices; no parking around play_pad, whose voice start
+  can wait on the card); the same note again / a release stops one voice (Roland's per-slot stop steps for that voice
+  only); the pad's "stopped" notice 0x0C095348(pad, 0) (owner: only when the bank's last note ends) to be traced
+  (0x0C0BDCCC: MIDI out or the pad light?); vstart_stub tags a fresh start (return address 0x0C094050) with the
+  pending pitch and key, restarts keep their tag; MARK during a chord keeps the newest note's pitch (owner); the
+  seek before each read above; a stream-end release stops only its voice. Design B (the bank's pads as pads of the
+  source, chop mode's way) kept as the fallback if the seek fails on hardware.
 
-## Live resample (3.10)
+## Chromatic poly, test build A0 (SHA-256 85f7fc3ca4cdb2c2..., MD5 6271e509...; works on hardware)
+Space for the poly code, and nothing else: it must behave exactly as v2.30. Built with GCC 13.3.0 / binutils 2.42
+(macOS); 14,100 program bytes changed (v2.30: 14,184); all build checks passed; chop stage A builds too.
+- Moved into Roland's heap RAM (link.ld `chopram`, after chop_tab): vari_tab, vari_dirty_ms, vari_vs, vari_snap (444 B,
+  out of the free area at 0x0C080400) and pan_tab (128 B, out of muteb). pan_gl was there already. mute_st stays (it is
+  in chrg, which only holds data: moving it frees no code space). The whole range ram_lo .. ram_hi
+  (0x0CE33C54..0x0CE34494, 2,112 of 4,096 B) is garbage at power-on.
+- Power-on: chop_tick (tick_stub's target in both chop stages; build A has a small one of its own) now returns at once
+  until the first page is shown: before it only the existing `chop_st.need` note of Roland's PAD_INFO load runs, less
+  of our code than v2.30 ran before the update check. Its first tick past that clears the whole range with the loop
+  that used to clear chop_tab alone (RAM_CLEAR, 12 B more), sets chop_st.init and the new chr_st.ram (in chr_st's
+  padding), then mute_tick runs as before and, since vari_need_load is still 1 (or 2), loads VARISPD / CHROMA /
+  MUTEGRP / PAN.BIN in that same tick. Until chr_st.ram, chr_play (every pad start) returns 0, so no voice reads the
+  garbage; voices can't exist before it. mute_tick and every other function are unchanged.
+- Change from v2.30 to check: the settings files load on the first tick after the first page is shown (<= 100 ms
+  later than before; in practice inside Roland's own start-up loading of the pads); a pad or MIDI note in that window
+  is dropped. A TIME/BPM, pan or mute menu opened inside it would show garbage until the load.
+- Placement: chr_play +28 B stays in chrw (vari_xset moved to the free area for it); chop_tick +24 B in vt.
+- Space now: free area 396 B, muteb 152, chrw 36, pand 24, muted 20, chrf / chrm / mutea 16 each, smaller gaps:
+  744 B where code can go (348 in the test page areas + 396), plus 8 + 8 B data-only (chrg, chrk) and 4 B in vtdata.
+- Host tests: test_boot (new; 19 checks in B, 18 in A): garbage RAM at power-on; with no page shown no file read or
+  written, RAM untouched, pads and MIDI refused, no choke; Roland's PAD_INFO load before the UI; first tick with the UI
+  up: cleared, all four files loaded, no garbage left, nothing written; saving afterwards; empty card; UI up before the
+  card. test_chop's power-on check now expects the other tables' start-up load to wait for the UI too; test_chroma /
+  test_mute set chr_st.ram as a running unit has it. All other tests unchanged and passing.
+- To check on hardware (A0): power on with the usual card: speeds (incl. PTN), pan (mono and stereo), mute groups,
+  chromatic banks and a chopped bank all back as saved; change each, wait 2 s, power cycle: kept; play pads and MIDI
+  right after power-on (nothing odd, at most the very first press ignored); resampling, patterns, effects as v2.30;
+  power on without a card, insert one: settings load, pads play; card pulled and re-inserted while running; the
+  version screen still shows 2.30 (test build). If anything misbehaves: power off, the v2.30 file on a card, power on.
+- Hardware report (owner, 2026-11-21): A0 works.
 
-Traced in the emulator on branch `proto/resample-voices` (tests `proto_resample.rs`), and tried on the SP-404A
-with a binary-patched 3.00 (build A: 11 voices at once through Vinyl Sim and a distortion, no dropouts).
-- Voices: the record start 0x0C0841A4 (mode byte 0x0C17530E = 2) calls the reservation 0x0C084EE8 (only caller, literal
-  0x0C0842BC), which computes the excess over 8 parked voices (0x0C084634, count at 0x0C084EFE), steals it (0x0C0846E0)
-  and parks 8 voices in list 10 (0x0C084E1C, count at 0x0C084F16). Shared with line-in sampling. Counts 0: 12 voices.
-- The recorder's armed block 0x0CC1CB88 (+4 state: 1 armed, 3 recording; +8 -1 after arming, 1 on the resample page,
-  0 for line-in; +16 destination chosen; +20 "start on the first event"). The sample task serves requests stored at
-  0x0C131C3C by request(n) 0x0C0929D4: 1 arms (0x0C090028, which also stops the sequencer through 0x0C0B9AA4 at
-  0x0C09003A), 2 starts (0x0C08FD98: armed, +8 not -1 and a destination -> state 3, start message, record start),
-  3 runs 0x0C08FE5C (not traced). Line-in's final REC calls
-  request(2). The resample page's final REC (state 3 at 0x0C0CA9D8) instead calls set_param(7, 1) (0x0C090054), which
-  sets +20; then the note handler's first call 0x0C08FDDC starts on the next event, a pad or a pattern note (even on an
-  empty pad). Sound alone never starts it. 3.10 calls request(2) there instead (the page's literal 0x0C0CAB40).
-- Muting: the note handler 0x0C089330 drops every event while the mode byte is 1 (standby, set by 0x0C084074), unless
-  0x0C08FDDC started a recording. Then it asks the page shown (0x0C0BEB60 -> vtable +60) whether the event's kind
-  may sound: pattern notes are kind 2, pads kind 6; answer 0 all, 1 only kind 6, 2 none, 3 all but kind 6. The resample
-  page (0x0C0CB170) answered 2 in state 1 (choosing) and 0 otherwise; 3.10 answers 3 in states 1 and 2 and drops
-  the standby check (bra at 0x0C08934C). Line-in's page (vtable 0x0C12F4F4) stops the pattern itself at its first REC
-  and keeps its pads silent in standby.
-- Space: every code area of the image is full in 3.00, so all of it is in place (16 halfwords, `LIVE_RESAMPLE`).
+## Chromatic poly, test build A (SHA-256 3ef7c3587be24e2a..., MD5 227eabeb...; works on hardware)
+`POL` in the chromatic menu, shown and saved; it plays as `MON` (no hook, no audio change). On A0 (works on hardware).
+GCC 13.3.0 / binutils 2.42 (macOS); 14,115 program bytes changed; all build checks passed; rebuilds byte for byte;
+chop stage A builds too.
+- CTRL 2: OFF below 43 (as before), MON 43..84, POL 85 and up (chr_knob: mode bit 3 from the zone instead of always
+  clear); turning the bank on / off unchanged, OFF -> POL turns it on in POL. chr_show: POL / MON / OFF. CHROMA.BIN
+  unchanged in layout and magic (chr_check always accepted bit 3; v2.30 plays such a bank as MON). A new source
+  (SHIFT + TIME/BPM on another pad) starts at MON, as before. Nothing that plays reads bit 3.
+- Switching MON <-> POL stops nothing yet (both play the same): that comes with build B, where POL plays differently.
+- Placement: chr_knob +12 B, chr_show +12 B; chr_stop (32 B) moved from chrd to the free area.
+- Space now: free area 364 B, muteb 152, chrw 24, pand 24, chrd 20, muted 20, chrf / chrm / mutea 16, smaller gaps:
+  720 B where code can go; data only 4 B (chrg) + 8 (chrk) + 4 (vtdata).
+- Host tests: test_chroma 150 checks (new: CTRL 2 over all 128 positions both ways with its texts, channel / octave
+  untouched, save marking, CTRL 3 keeps POL, OFF -> POL, a POL bank plays every key x octave, release and MIDI as MON,
+  bit 3 saved / reloaded with magic and size unchanged, a new source starts at MON). Changed: the two "CTRL 2 above its
+  left third is always MON" checks (replaced by the zones), and two checks that used CTRL 2 = 100 for MON now use 64.
+- To check on hardware (A): CTRL 2 shows OFF / MON / POL at the right places, POL readable; a POL bank plays exactly as
+  MON (pads, MIDI, HOLD, octaves); power cycle keeps POL, and MON after switching back; card to v2.30 and back: v2.30
+  plays the bank as MON, POL back on this build; everything else as A0.
+- Hardware report (owner, 2026-11-21): build A all looks good.
+
+## Chromatic poly, test build B (SHA-256 49a57d1870c9a7dc..., MD5 6e6978aa...; on hardware: chords flam on long samples)
+Polyphony from the panel pads in a `POL` bank. GCC 13.3.0 / binutils 2.42 (macOS); 14,812 program bytes changed; all
+build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too. MIDI in a POL bank still
+plays as MON (build C).
+- Notes: a key of a POL bank (panel) starts its own voice of the source through playns_stub: play_pad's prologue, then
+  on at 0x0C0849E2, past its stop of the pad's voices (build.py checks the prologue bytes and that spot). The note
+  already sounding at the same pitch is stopped first (chr_vstop) and, on a loop source (GATE off, LOOP on), that is
+  all, as a pad pressed twice. A full house is Roland's: play_pad's steal (oldest voice of the softest band, never the
+  newest). A key's release stops only its note, with GATE on. Pattern playback and other pages: stock play_pad (the
+  notes stop, its own pitch); Roland's restarts (MARK) too, at the newest note's pitch (cur in a POL bank).
+- Pitch per voice: chr_pv[12] {source pad + 1, pitch, key pad + 1} in the heap RAM (.vbss, cleared at the start).
+  chr_play leaves a tag in chr_st (tpad, tpitch, tkey) for every start of a source; vstart_stub now passes the feeder
+  and Roland's return address to chr_vstart, which on a fresh start (return 0x0C094050, play_pad's) tags the voice
+  from it (the key moves off older voices) or clears the tag; restarts (loops, MARK's point edits, FWD / BWD) keep it.
+  chr_vratio(pad, voice, r): POL reads the voice's tag (none: its own pitch), MON chr_st.cur as before (chr_ratio(pad,
+  r) is now a macro for chr_vratio(pad, -1, r)).
+- One voice stopped (chr_vstop): Roland's stop 0x0C084400's per-slot steps for that voice only (0x0C0940EC for its
+  first channel, list 7 0x0C0843CC, slot reset 0x0C0843E8, the current-voice byte), then 0x0C0845AC(7) / 0x0C0845B8; the
+  pad's LED 0x0C095348(pad, 0), which also ends MARK's pad, only when nothing of the pad plays (owner's choice). Not by
+  parking the other voices' pad bytes: Roland's player stop 0x0C096804 can call fill_head, a card read that waits.
+- HOLD: chr_playmask answers per key for a POL bank (bit n: key n started a note that sounds); chr_holdclr isn't used.
+- CTRL 2: MON <-> POL, or POL -> OFF (CTRL 2, SHIFT + TIME/BPM + CANCEL), stops the bank's notes (chr_stop).
+- Card streaming: rd_stub on the forward feeders' read literal 0x0C091498 (loaded at 0x0C091314 / 0x0C0913C8 /
+  0x0C091476, r8 = the feeder): a POL source's feeder first seeks to +68 + 24576 x (+12). Other pads: Roland's read.
+  Reverse POL sources are not fixed (their reads go through 0x0C0D2AD8, not traced): two notes of a reverse sample
+  longer than its head may glitch (owner's choice, for build C).
+- Space (B needed ~1,060 B more than A left, then ~400 after rework): (1) C rework (chr_pplay folded into chr_play, one
+  search chr_vfind, the play mask built from it). (2) chr_vfind / chr_vstop / chr_vstart by hand in stubs.S (POL_ASM;
+  the C versions stay as the host tests' reference): 396 B against GCC's 440. (3) More dead test page code with the
+  existing rules: CPageTestMidi methods 3..4 (midi +40), CPageTestExtract methods 1 (chrs +20) and 3..4 (chrb +16), the
+  helper before chopy (0x0C0BDA98, called only through CPageTestMidi method 3's literal 0x0C0CE004), helpers polh
+  0x0C0BD794 (bsr from chopy) and polk 0x0C0BF7EC (literal 0x0C0CE7A4 in muteb). (4) Size flags for everything but the
+  audio path: -fno-optimize-sibling-calls -fno-move-loop-invariants -fno-tree-ch -fno-code-hoisting -fno-if-conversion
+  (~280 B: tail calls copied whole epilogues); vari_fill / run / stream_refill / pan_fill and pad_fp are built without
+  them (#pragma GCC optimize), and run's code is identical to before (vari_fill and stream_refill differ only in
+  offsets). Most other functions' machine code changes (not their behaviour). (5) Every movable section placed anew.
+  Left: 172 B in gaps of 28 B at most. Build C (MIDI) needs more space.
+- build.py: branches_into missed a branch to an area's first byte (`lo < t`); now `lo <= t`. That found callers the
+  helper-block lists lacked: 0x0C0CF1C8 (mutea) -> muted, 0x0C0CE80C (muteb) -> mutee, 0x0C0CF550 (chrm) -> pand
+  (pand's span now 0x0C0CF49C.., as chopw's), all in areas reclaimed already: nothing unsafe had been built. The
+  voice-start check (VSTART_FN, +2) never found anything before; it now checks. Two checks meant "past the first
+  instruction" and say so now (chop's bsr delay slot, the display trampoline). Chop build A may leave areas empty.
+- Host tests: test_poly (new, 42 checks): a model of Roland's slots (lists, play_pad with and without its stop,
+  steal, voice start through chr_vstart, LEDs, play mask, HOLD layer). Chords (attack pitch, all 12 keys x 5 octaves x 3
+  speeds within 0.1 cent, earlier notes untouched), release, LED only at the last note, same key twice, loop source,
+  octave moved then the same key, HOLD (several latched, one released, release-all), full house and stereo steal,
+  loop restart keeps pitch, a voice reused by another pad, pattern playback, MARK, POL / MON / OFF / CANCEL, two banks,
+  mute groups, MIDI as MON, the seek (and the shared-handle bug it fixes), 20,000 random steps. test_chroma also runs
+  as stage A (its POL-plays-as-MON checks); everything else unchanged and passing.
+- To check on hardware (B), with a backup of the card. First, as A0 (the size flags changed most of the code): speeds
+  (incl. PTN), pan mono / stereo while playing, mute groups, a MON bank exactly as v2.30 (keys, MIDI, HOLD, octave),
+  a chopped bank (slices, X.ON, REC confirm, copy), resampling, patterns, power cycle with all settings. Then POL
+  (bank set to POL with CTRL 2 fully right): 2-, 3- and 6-note chords from pads; stereo and mono sources; short samples
+  and long card-streamed ones (several notes of one long sample at once, at -12, 0, +7, +12, +24: no glitches, each
+  note its own pitch to the end); release order with GATE on (each key stops only its note); GATE off; loop source
+  (same key stops its note only); same key again restarts only it; source varispeed and PTN; Time Modify on the
+  source; panned source (mono and stereo); HOLD with several keys (each latches, pressing one releases only it); the
+  source's LED stays lit while any note sounds; 12 notes then a 13th (the oldest goes); other pads and a pattern
+  underneath (dropouts?); effects on; a mute group shared with another pad; MARK while a chord sounds (one note
+  remains, the newest pitch); stopping notes in a chord of a long sample (no glitch in the others); octave knob while
+  notes sound (new notes at the new octave, old ones keep theirs); POL -> MON -> OFF with notes sounding (all stop);
+  SHIFT + TIME/BPM + CANCEL; two POL banks; MIDI on a POL bank's channel (plays as MON); reverse source (known: long
+  ones may glitch with 2+ notes); power cycle. If anything misbehaves: power off, the v2.30 file on a card, power on.
+- Hardware report on B (owner, 2026-11-23): POL chords play, but on a long sample (~6 s mono) the notes come in one after
+  another with a slight lag, more on high keys; trimmed short, no lag; three ordinary pads at once don't flam. MON -> OFF
+  and SHIFT + TIME/BPM + CANCEL: owner first reported the note going on at its own pitch, then withdrew it ("working okay").
+  Cause of the flam: the sample task handles one press at a time and a voice start renders its first 4-5 blocks inside
+  play_pad; for a long sample that includes card reads (stock: buffer 0's first load; issue #1's fix: buffer 1 loaded at
+  the first fill of every note faster than normal; very fast notes: more refills), a few ms each.
+
+## Chromatic poly, test build B2 (SHA-256 7c2b1cf2b4814d78..., MD5 c3105490...; works on hardware, flam left at octave +2)
+B with fewer card reads inside a fast note's start. 14,857 program bytes changed; all build checks passed; rebuilds byte
+for byte.
+- vari_fill: a faster note loads buffer 1 at its first fill only if its start (5 blocks of 4096 frames at most) can
+  get past the RAM head and buffer 0: r > (45,056 - 8) / 20,480 mono (about 2.2x, i.e. keys up to +13 no longer do),
+  r > (22,528 - 8) / 20,480 stereo (about 1.1x). Slower ones leave the load to Roland's queue, run right after the
+  start, as at normal speed. Channels from the pad's PAD_INFO entry (+22, through the pointer table). Also ordinary
+  varispeed pads just above normal start with one card read fewer.
+- test_stream: the model sets the pad's channels; new check: a note below its limit makes no card read of its own inside
+  the start (162 of the 628 did before). All 628 still play to their end, every frame from the right chunk, no buffer
+  reloaded in use (4- and 5-block starts, mono and stereo, every speed up to just under 8x).
+- Space: vari_fill +44 B; vari_save (84 B) moved out of the debug dump area, the movable sections packed anew. 128 B left.
+- To check on hardware (B2): first, chords of a long mono and a long stereo sample at 0, +7, +12, +19 (flam gone up to
+  about +13 mono / +1 stereo, less above); long samples at high varispeed (knob 112..124) and chromatic +7 .. +24, each
+  started cold several times: no note may cut out (issue #1); then B's whole checklist (the code moved again).
+- Hardware report on B2 (owner, 2026-11-23): chords of the long sample at octave 0 and +1 better than B; everything else
+  in the checklist fine; chords at octave +2 (4x .. 7.5x) on long samples still flam, and the owner needs them: a start
+  at 4x renders about 80,000 source frames (head + buffer 0: 45,056 mono), so it reads 3..9 more chunks inside play_pad.
+
+## Chromatic poly, test build B3 (SHA-256 73a4e70543e6374f..., MD5 b689877c...; on hardware: deferral dropped)
+A POL key's voice start makes only its first 2 blocks; the rest is made right after, so a chord's notes start back to
+back even at octave +2 on long samples. 15,073 program bytes changed; all build checks passed; rebuilds byte for byte;
+`CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- Traced: the voice start 0x0C0963AC makes blocks 1..2 (L/R at player +126 / +8318, +16384 / +24576), registers the
+  voice with the hand-off (0x0C08EE9C), queues buffer 1's load / refills, then makes blocks 3..4 (+32768.., +49152..;
+  a 5th, +65536.., while sampling: 0x0C0901FC(sampler, 3), +82116 = 4 or 5) only while the sample hasn't ended (+12),
+  and leaves +125 (the block the next queued fill makes) at 0; +120 = blocks made and not yet played, +82068 + 4i a
+  block's frames, +82048 + 4i the feeder's position after it. The hand-off service 0x0C096914 takes a played block
+  off +120 and queues its refill, 0x0C094B3C(player +1): ring 0x0CCAF8F4 (256), event 2048; the sample task's drain
+  0x0C094DF4 runs 0x0C096F2C, which makes block +125 (unless +12), +120 += 1, +125 = next mod +82116. With no block
+  made in time the service plays silence for its 32 frames and the voice goes on (it ends one only at +82112). The
+  sample task's loop (0x0C0951E0) handles per pass: service (4), refills (32), buffer loads (4096), block fills
+  (2048), notes (16, all queued notes): a chord's keys all start before any of their queued blocks are made.
+- chr_pv gains defer (struct 4 B), chr_st tvoice (+41). chr_vstart (stubs.S) sets defer = 3 for a key's note (POL key
+  starts only: chr_play now tags the key only for them; pattern / MARK starts carry none). pan_fill: a voice with
+  defer counts its fills; the third (the start's block 3) returns 0 at once (sample ended, nothing made, defer = 0xFF),
+  so Roland's start stops after 2 blocks. chr_vfix (stubs.S; C reference in vari.c), after play_pad returns in
+  chr_play: if defer is 0xFF, player +12 = 0, +120 = 2, +125 = 2, and +82116 - 2 fills queued with 0x0C094B3C; defer =
+  0. A sample really ending within its first 2 blocks keeps its end (defer not used up).
+- Space: B3 needed ~100 B more than was left. New reclaim, owner's choice: the dead block 0x0C0BD85C..0x0C0BDA97
+  (helpers reached only by the bsr at 0x0C0BDAA0 in chopy) around the 12 words of one of its pools (0x0C0BD988..
+  0x0C0BD9B7) that code before it loads. build.py (POOL_HOLE): only that bsr branches in, nothing points in, the loads
+  from outside land exactly on those words (computed from the stock image, compared with the list), the gaps polx1
+  (0x0C0BD85C.., 300 B) and polx2 (0x0C0BD9B8.., 224 B) avoid them, and after patching they are unchanged. (A first
+  list of 15 words was wrong: 3 "loads" were a data table's bytes; the build's check caught it.) 432 B left (268 in vt).
+- Host tests: test_poly 54 checks (new: a POL key's start makes 2 blocks and queues 2; the queued fills make blocks 3
+  and 4 next, the ring wraps; deferred or not the four blocks are the same sample for sample at 0, +24, +35; 5 blocks
+  while sampling; a sample ending in block 2 keeps its end; other pads, pattern playback, MARK: 4 blocks, no key tag).
+- To check on hardware (B3): chords of 3..6 notes at octave +2 (+24 .. +35) on a long mono and a long stereo sample:
+  no flam; the same with a pattern and other pads playing; listen ~0.2 s into each note for a gap or click (a block made
+  too late); then B2's whole checklist (part 1 as v2.30, part 2 POL), the code moved again.
+- Hardware report on B3 (owner, 2026-11-23): still a flam on high notes; and from about the middle of octave +1 up, a note
+  repeats part of itself partway through. The streaming model with 2-block starts (942 cases) plays every note clean, so
+  the repeat is the block ring: the deferred blocks aren't made in time (each needs card reads: at octave +2 a chord of
+  long samples needs several times the card throughput the unit is built for, 12 voices at normal speed), and the hand-off
+  plays blocks still holding the previous note's audio. B2's early buffer-1 load (from 2.2x mono) adds one more read to
+  each start, matching where it begins. Deferring can't make the card faster: dropped (owner's choice).
+- After B3 (built as B4, below): the deferral removed (pan_fill, chr_vfix, chr_pv's defer, chr_st's tvoice); kept: the pool
+  block reclaim (POOL_HOLE) and that only a POL key's own start tags its key (pattern playback and Roland's restarts carry
+  none); chr_pv stays 4 B per voice (a spare byte; stubs.S indexes by 4). Free code space: 656 B.
+- Next (owner's plan): build C (MIDI polyphony, reverse streaming), then a RAM cache: in a POL bank, the source's sample
+  continued into the bank's other 11 head buffers (~1 MB: ~9 s mono, ~4.5 s stereo at normal speed), the feeders' card
+  reads of that range served from RAM (rd_stub), so POL notes need no card reads at all there.
+
+## Chromatic poly, test build B4 (SHA-256 cded8d4daaf913cb..., MD5 ca18d023...; works on hardware)
+B2's behaviour, plus: the pool block reclaim (POOL_HOLE; first use on the unit) and the key-tag fix, code placed anew.
+14,834 program bytes changed; all build checks passed; rebuilds byte for byte. Host tests: all pass (test_poly 46 checks).
+- To check on hardware (B4): B2's checklist, part 1 (everything as v2.30) and part 2 (POL); chords at octave 0 and +1 as
+  good as B2; octave +2 on long samples flams as in B2 (expected; the RAM cache comes after C); a pattern playing a POL
+  source, then a key of it pressed and released (the pattern's note isn't the key's to stop).
+- Hardware report on B4 (owner, 2026-11-23): everything seems good.
+
+## Chromatic poly, test build C (SHA-256 59d67c0a020d7902..., MD5 b493e5bd...; works on hardware, two issues)
+MIDI polyphony in POL banks. On B4. 14,996 program bytes changed; all build checks passed; rebuilds byte for byte.
+Owner's rules: a note is its pitch; its latest trigger (a pad key or MIDI) owns it; a note-off / release stops only a note
+it owns, with GATE on; a note-off for a note already gone does nothing; MIDI ignores HOLD, and a MIDI note on a latched
+key's note takes it and the latch goes; each note its own velocity. Reverse long samples wait for the RAM cache.
+- chr_note, POL bank: note-on: if the note sounding at that pitch is a key's (chr_pv key 1..120) latched one (HOLDST 3),
+  that latch is cleared; chr_st.key[b] = KEY_MIDI (0x80; MON's releases compare pad + 1, so nothing changes there); then
+  the play request as before, and chr_play's POL path (now for every kind with a pending pitch) starts its own voice,
+  restarts the same pitch, or stops it on a loop source. Note-off: the voice at that pitch (chr_vfind) is stopped
+  (chr_vstop, how 1) only if its key is KEY_MIDI and the source's GATE is on. MON banks: unchanged (mkey, R_RELPAD).
+- chr_vstart (stubs.S and the C reference): a MIDI note's start doesn't move a key off other voices (several MIDI notes
+  share KEY_MIDI); a key's start still does. chr_playmask / chr_release look only at keys 1..120.
+- Space: chr_note +140 B; repacked; 512 B left.
+- Host tests: test_poly 75 checks (new: MIDI chords with pitch and velocity per note, note-offs in any order, a note-off
+  for a note gone or ended, the same note again, loop source, GATE off, latest trigger owning a note both ways, a chord of
+  pads and MIDI, a latched key's note taken by MIDI and its latch gone, MIDI not latching, release-all, B6, other
+  channels, 12 MIDI notes and a 13th, a MON bank's MIDI as before).
+- To check on hardware (C): MIDI chords on a POL bank's channel at several octaves; note-offs in any order (GATE on), and
+  GATE off; the same note held twice; a loop source; pads and MIDI on the same pitch (the latest owns it: its release
+  stops it, the other's does nothing); HOLD-latched keys with MIDI on top (a MIDI note at a latched key's pitch releases
+  that latch); 12 notes then a 13th; a MON bank's MIDI exactly as before; resampling started by a MIDI note at RDY; B4's
+  checklist part 1.
+- Hardware report on C (owner, 2026-11-23): the checklist all good. Found: (1) in chromatic mode SUB PAD replays the
+  source at its own pitch, not the chromatic note last played; (2) in a POL bank with GATE on, with 7 or 8 notes sounding
+  their releases take longer and longer to stop the notes.
+
+## Chromatic poly, test build D (SHA-256 93a0470b2b9c631b..., MD5 181c6ca7...; works on hardware)
+SUB PAD replays the pitch last played from the pads. On C. 15,148 program bytes changed; all build checks passed.
+- Traced: SUB PAD is panel note 45 in Roland's note handler 0x0C089330: press: pad = 0x0C0842C4() (Roland's last pad
+  0x0C131B4C, written only by play_pad for panel starts, read only there), kept in 0x0C131BA0, then the play request
+  0x0C0892AC (our chr_request); release (velocity 255): the release of that pad (chr_release). A chromatic key starts
+  the source, so the last pad is the source, and SUB PAD played the source's own key. MIDI never changes it (stock).
+- chr_lastp[10] (heap RAM, cleared): per bank the pitch of its last pad note (chr_keydown). chr_note marks SUB PAD's
+  event (chr_st.sub, a padding byte) around Roland's handler. chr_request: SUB PAD on a chromatic source with a last
+  pitch plays that pitch, its owner SUB PAD (KEY_SUB 0x81) in POL, the key replayed in MON. chr_release: SUB PAD's
+  release stops the SUB PAD-owned note in POL (GATE on). No pad played yet / other banks: stock.
+- Space: link.ld: chr_note -> vt, chr_request and chr_page_refresh -> chry, chop_show -> vt; 344 B left.
+- Host tests: test_poly 90 checks (new: SUB PAD before any key, after a key and its release, after CTRL 3 moved, after
+  MIDI, ownership both ways with a key, in a chord, GATE off, a MON bank, a normal bank's pad).
+- To check on hardware (D): POL: a key, then SUB PAD: its pitch; CTRL 3 turned, SUB PAD: still the pitch played; a MIDI
+  note, SUB PAD: the last pad pitch; SUB PAD's release stops its note (GATE on) unless a key / MIDI took it over; a MON
+  bank the same, one note; a normal bank: stock; C's checklist part 1.
+- Hardware report on D (owner, 2026-11-23): everything looks good.
+
+## Chromatic poly, test build E1 (SHA-256 31bf2fde3313ec73..., MD5 6decb2fe...; works on hardware)
+The POL cache's takeover, notes still reading the card. On D. 16,067 program bytes changed; all build checks passed;
+rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- Traced (stock image): the forward feeders read with 0x0C0D2A80(handle, dest, size) into their two 24 KB buffers at
+  feeder +88 / +24664, after a seek 0x0C0D2DD4(handle, offset, 0, 0) (to +68 at the start and at a loop's wrap); piece k
+  of the card part is at file offset +68 + 24576 k, and a short read is an error. Feeder start 0x0C091208 copies from
+  the head buffer: +60 handle = +90152, +68 head end = +90144, +8 pieces = +90164 (+90132.. Roland's fields). Head
+  buffer data: 64 KB head at +4 (+65540 length, +65544 offset), 24 KB tail at +65548 (+90124 / +90128). Reverse
+  feeders read through 0x0C0D2AD8 -> 0x0C0E476C -> the driver's 0x0C0D845C (backwards from the file position, it
+  seems: 512 B then 24,064 B per piece); not traced further (E3). Roland's memcpy 0x0C0F4004 (fill_head uses it).
+- Design (owner's choices): a POL bank (chromatic, POL, not chopped, source loaded with card pieces) takes its other 11
+  pads: chop mode's unload (stopped, both handles closed, entry and file untouched), not queued for loading. Then one
+  pad per step: one seek and 3 reads of 24 KB on the source's handle, pieces 3j..3j+2 on pad j of the bank (the source
+  skipped; j = (k * 43) >> 7 = k / 3 for k < 33) at +4 / +24580 / +65548. At most 33 pieces (811,008 B: ~9.2 s mono,
+  ~4.6 s stereo after the 64 KB head), fewer if the source has fewer. pol_c[10] (heap RAM, cleared): pieces filled,
+  to fill, source pad + 1, taken, and the source's handle / head end / pieces the pieces were read with.
+- Steps: chop mode's step command (the tick posts it while chop mode or a cache has work; the sample task runs one
+  step per command, chop mode's work first). pol_step(1) per bank: taken and no longer wanted (POL off, chromatic off,
+  chopped, source unloaded or another one): give the pads back (chop's unload again, now queued: Roland's load, one per
+  step); taken but Roland loaded one of the 11 (sampling into an empty pad, a card load): take them anew; the source's
+  handle / head end / pieces changed (points edited, another sample): start over; a failed read: stop there. The tick
+  only asks (pol_step(0) changes nothing; it runs in another task).
+- Roland kept off the 11 pads while taken: no entry reset by number (chop_reset), delete refused (chop_erase), copy /
+  exchange refused either way (chop_xop). Chop mode and POL exclude each other: the chop menu offers nothing on a POL
+  bank (chop_pend), CTRL 2's POL zone on a chopped bank sets MON (chr_knob), and a bank both (an older CHROMA.BIN) gets
+  no cache. Known: a reverse note of the source can glitch while the cache fills (our reads move the shared file
+  position; E3).
+- Space: the new code is 936 B (pol_step 476, pol_set 140, pol_piece 84, pol_kept 64; the rest in existing functions).
+  New reclaim, owner's OK: the factory test mode's flash tests 0x0C0EFA3C..0x0C0EFF3F (0x0C0EFA3C and 0x0C0EFC50, the
+  flash checksum 0x0C0EFE80 and its helpers 0x0C0EFE3C / 0x0C0EFE60), reached only through the literals 0x0C0C040C /
+  0x0C0C0410 / 0x0C0C0414, loaded only at 0x0C0C01F8 / 0x0C0C020C / 0x0C0C0220 (chopw, CPageTestDevice's helpers, ours);
+  no branch, computed call, mova or other word reaches it. The function before it loads 3 words of its first pool
+  (0x0C0EFA98..0x0C0EFAA3): kept. Areas polf1 (92 B) and polf2 (1,180 B). build.py: POOL_HOLES, a list (each block: its
+  branches, its pointer words with their loaders, its kept words); after patching the pointer words are allowed as
+  stock, and every block's kept words are checked. Repacked; 680 B left.
+- Host tests: test_chop's model gains sample files with contents (shared position per file), seek, and the head end /
+  piece count fields; 37 new checks (takeover, every piece's bytes and place, Roland's fields and the source's buffer
+  untouched, guards, the chop menu and CTRL 2, start over on an edit, a pad reloaded by Roland, a card load, power-on,
+  POL off / chromatic off giving the pads back, a short source, a failed read, chop and POL excluding each other).
+- To check on hardware (E1): POL on a bank with a long sample: about a second later the bank's other pads are silent
+  (patterns of them too) and POL plays as in D (still from the card); POL to MON: about a second later all 11 pads play
+  their own samples with their own settings (level, points, speed, mute group, pan); the same after chromatic off;
+  power off and on with a POL bank: POL works, other banks normal; delete / copy / exchange on one of the 11: refused;
+  sample into an empty pad of the POL bank: nothing breaks, the new sample plays after POL off; the chop menu on a POL
+  bank: REC doesn't blink; CTRL 2 to POL on a chopped bank: MON; start / end of the source edited while POL: plays
+  right; D's checklist part 1 (the code moved).
+- Hardware report on E1 (owner, 2026-11-26): everything works. Delete / copy / exchange on one of the 11 pads are
+  refused silently: Roland's screens run through and report done, the sample stays (confusing). Traced Roland's delete
+  0x0C0954A0: close the buffer (Roland's close), delete both files, reset the entry (its own literal 0x0C095624 ->
+  0x0C089BFC, not hooked); it never writes the buffer's data. Proposed: allow delete / copy / exchange there.
+
+## Chromatic poly, test build E2 (SHA-256 a4a00b745f3836eb..., MD5 787b2a5b...; works on hardware, one older issue)
+A POL source's forward card reads served from its bank's cache; delete / copy / exchange on the 11 pads allowed. On
+E1. 16,305 program bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and
+`CHOP_STAGE=A` build too.
+- rd_stub (the forward feeders' read literal 0x0C091498, three loads, r8 = feeder) calls chr_rread(handle, buffer,
+  bytes, feeder) and returns its result (mach / macl kept: Roland's code keeps them across calls). chr_rread: a POL
+  source's note: pol_serve, else chr_rseek (its own seek) and Roland's read 0x0C0D2A80; any other pad: Roland's read,
+  as stock. pol_serve copies piece +12 with Roland's memcpy 0x0C0F4004(dst, src, n) (16 B per pass when aligned; all
+  ours are) if the bank's cache is taken, the piece is filled, the note's handle (+60) and head end (+68) are the
+  cache's, and the piece's pad is still closed (pol_piece returns 0 while Roland has it loaded: sampling, a copy, a
+  card load; the fill stops there too). A note started before a point edit keeps its old points' data until the cache
+  starts over, then reads the card; one started after reads the card until the new pieces are filled.
+- Delete on the 11 pads: Roland's (its erase 0x0C0954A0 closes the buffer, deletes the files and resets the entry by
+  its own call; it never writes the buffer's data; the cache stays). Copy / exchange with one of them, either side:
+  Roland's, the bank's cache emptied first (pol_drop, same task); Roland loads the pads afterwards and the steps take
+  them back and refill. No entry reset for the 11 pads still (chop_reset).
+- Space: chr_rread 112 B (chopy), pol_serve 100 B (chrw); 436 B left.
+- Host tests: test_chop, E2 checks with a model feeder (pieces from RAM byte for byte with no card read, the rest from
+  the card at their offsets, other head end / handle, MON and other pads as stock, a point edit before / after a note,
+  a pad loaded by Roland, delete, copy onto one of the 11 and its sample after POL off); E1's refusal checks now the
+  new rules.
+- To check on hardware (E2): chords of 3..6 notes at octave +2 (+24 .. +35) on a long mono and a long stereo sample
+  (up to ~9 s mono / ~4.5 s stereo): no flam, no repeats, no clicks; fast chords of 7..8 notes in GATE mode: starts and
+  stops on time; a note played right after POL is switched on (the cache still filling): as in D; a sample longer than
+  the cache: plays to its end; loop on; delete / copy / exchange on one of the 11 pads: they work, POL still plays,
+  the pads have the right samples after POL off; E1's checklist.
+- Hardware report on E2 (owner, 2026-12-01): everything in the checklist good. One issue, the same on D: 6 POL notes
+  at octave +2 with GATE on keep sounding after their keys are released. A short stereo sample (head only, LOOP on):
+  they stop about a second late; 5 notes: slightly sooner; a long mono sample: they play to the sample's end, released
+  inside the cached part or after it; audio clean throughout. So not the card and not the 12 voice slots: load. The
+  sample task's loop (0x0C095206) handles per pass the block fills (event 2048: 0x0C094DF4, which loops until its
+  queue 0x0C137930 is empty; each fill 0x0C096F2C through the literal 0x0C09511C, loaded only at 0x0C094E18) before
+  the notes (event 16); at 4x .. 7.5x six notes cost as much as 25 .. 45 voices, the queue doesn't empty, and the
+  releases wait. Proposed: leave that loop after each POL voice's block (from the main loop's call only), with the
+  event raised again (0x0C0EE780(1, 2048), as the queue's poster 0x0C094B3C does), so notes get their turn.
+
+## Chromatic poly, test build F (SHA-256 e72768b887eb274d..., MD5 fe4b6fac...; works on hardware)
+Releases and new notes get their turn while POL notes load the sample task. On E2. 16,438 program bytes changed; all
+build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too (no new hook in A).
+- Traced: the sample task's loop (0x0C095206) waits for its events (0x0C0EE6E0), then per pass: service (4), refills
+  (32), buffer loads (4096), block fills (2048: bsr at 0x0C095234 to the drain 0x0C094DF4), notes (16), ... The drain
+  loops until its queue (0x0C137930, ring 0x0CCAF8F4, 256) is empty: unmask (0x0C0EE8C0), then the block maker
+  0x0C096F2C(player 0x0CCB7CD4 + 82376 i) through its literal 0x0C09511C (loaded only at 0x0C094E18). Its frame: r14,
+  pr, macl, mach, gbr, r13..r8 (pr at +36 at the call; nothing pushed in the loop); its epilogue 0x0C094E5E. Other
+  callers: the wrappers 0x0C094E78 / 0x0C094E84 (around feeders' card reads). The queue's poster 0x0C094B3C raises the
+  event with 0x0C0EE780(1, 2048): task 1 (0x0C0EE4F4), set flags (0x0C0E9F08); it doesn't block.
+- fill_stub on 0x0C09511C: Roland's block maker, then chr_fillbrk(the drain's saved pr). pan_fill sets chr_pblk for a
+  POL note's block (the voice's source tag and key both set: a fresh start of another pad clears the tag, not the
+  key). chr_fillbrk clears it; with it set and pr = 0x0C095238 (the main loop's call): event 2048 raised again, 1;
+  the stub then drops its frame and jumps to the drain's epilogue (r15 and r8..r14 as at the call, interrupts
+  unmasked as after each dequeue), the rest of the queue kept for the next pass. So each pass makes the other pads'
+  blocks up to one POL block, then the notes. No POL note playing: Roland's loop as stock. build.py checks the
+  literal and its one load, the drain's prologue, epilogue and block-maker call bytes, the main loop's bsr + nop.
+- Space: fill_stub 52 B, chr_fillbrk 56 B, pan_fill +32 B; repacked (chop_xop -> chra; pan_fill, chop_reset, chr_off
+  -> polf2; pol_kept -> chry; pan_vch -> chrv; chr_fillbrk, fill_stub -> vt); 296 B left.
+- Host tests: test_poly (the flag for POL key / MIDI / SUB PAD blocks only; chr_fillbrk's break and event; a model of
+  the task loop: 6 POL notes at octave +2 with 24 blocks queued, the release after one POL block, every block made once
+  in order; no POL note: every block before the notes).
+- To check on hardware (F): 6 POL notes at octave +2, GATE on, released after ~0.5 s and after 3..4 s: a long stereo,
+  a long mono and a short stereo sample (LOOP on): they stop promptly; new notes during such a chord start on time;
+  listen for new stutters or gaps (normal pads, patterns, MON, POL at octave 0 and +1); E2's checklist.
+- Hardware report on F (owner, 2026-12-05): good.
+
+## Chromatic poly, test build E3 (SHA-256 a38f80b807539bc8..., MD5 0eb7204e...; on hardware: see E3b)
+Reverse POL notes: each its own file position, cached pieces from RAM. On F. 16,715 program bytes changed; all build
+checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too (no new hooks in A).
+- Traced: the reverse classes read with 0x0C0D2AD8(handle, dst, n) -> 0x0C0E476C -> the driver 0x0C0D845C: n a
+  multiple of 512; reads [pos + 512 - n, pos + 512) in file order (sectors from pos - (n/512 - 1) x 512), clipped at the
+  file start; then pos -= n. Refill 0x0C091F48: past the last piece, seek 0x0C0D2DD4(+80 - 512) and 512 B into the
+  buffer's end + 24,064 B before it (the 24 KB before the tail +80); else one 24 KB read, no seek (the shared position).
+  Start 0x0C092074 (state 0: the same plus piece 1 into buffer 1), buffer 1's load 0x0C0921CC, load at a point
+  0x0C092600 (seek +16 - 512, pieces m, m + 1; +16 = +80 - 24576 m, from 0x0C09267C). Roland's fill_head puts the tail
+  at head end + pieces x 24 KB, so reverse piece k = forward piece pieces - 1 - k: the cache needs no change. (20-bit
+  immediates are signed: 0xFFE00 = -512, 0xFA000 = -24576.)
+- rvio_stub on the 3 reverse read and 2 seek literals (0x0C092184 / 0x0C092440 / 0x0C09279C; 0x0C092188 / 0x0C092794;
+  r8 = feeder at every load; every seek call sets r6 = 0, checked by the build) -> chr_rvio(handle, dst or offset, n,
+  feeder), n = 0 a seek. A POL source's note (chr_vpos[voice], heap RAM): a seek sets its position; a read takes
+  [pos + 512 - n, pos + 512) from the cache (pol_serve, now by file offset and length inside one piece; forward reads
+  call it with their piece) or seeks the handle to its position and reads; pos -= n. Others: Roland's calls.
+- Space: chr_rvio 188 B, pol_serve +52 B. New reclaim, owner's choice: the factory test pages' eight helpers after
+  chopw, 0x0C0C02A8..0x0C0C042B with their pool (reached only through 33 words in the test pages' pools, each loaded
+  only from a test page area of ours; the pool loaded only by them and chopw). POOL_HOLES entry with no kept words
+  (loads from our areas don't count). Area polt (388 B). 408 B left.
+- Host tests: test_chop's file model gains Roland's reverse read; a model reverse note (start, refills, wrap, load at
+  a point): every buffer the right 24 KB, cached pieces without card reads; two reverse notes interleaved with a forward
+  note: each its own; during the cache's fill: right; MON and other pads: as stock (two interleaved: wrong, stock).
+- To check on hardware (E3): reverse POL chords (2..6 notes) of a long mono and a long stereo sample at octave 0, +1,
+  +2: clean, no wrong audio; reverse with LOOP on; a reverse note while POL is switched on (cache filling); reverse MON
+  and normal pads as before; forward POL and F's checks.
+- Hardware report on E3 (owner, 2026-12-05): 3 reverse POL notes of a long stereo sample play right, slightly late to
+  stop; 4 at the top of octave +2 stick. The cache held the source's first pieces; a reverse note plays its last
+  first, so it read the card throughout (and Roland's voice start refills a reverse pad itself, inside the start).
+
+## Chromatic poly, test build E3b (SHA-256 eab8a03e8def74fc..., MD5 4e4747cf...; works on hardware)
+E3 plus: with REVERSE on the source (PAD_INFO +20), the cache holds its last 33 pieces before the tail. 16,799 program
+bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- pol_c gains first (0, or pieces - 33 with REVERSE): part of what the cache was read with, so toggling REVERSE or
+  another length starts it over; the fill seeks to head end + 24 KB x (first + k); pol_serve subtracts it.
+- Space: pol_step +68 B; chop_reset -> chrw, chr_off -> polt; 328 B left.
+- Host tests: test_chop (a reverse source caches pieces 28..60 of 61; its reverse note's first 33 pieces from RAM,
+  byte for byte, the rest from the card; a forward note of it; REVERSE off starts over; a short reverse source).
+- To check on hardware (E3b): 4..6 reverse POL notes at the top of octave +2 on a long stereo sample: they stop
+  promptly; 3 reverse notes: no lag; toggling REVERSE on the source while POL is on; forward POL as before; E3's
+  checklist.
+- Hardware report on E3b (owner, 2026-12-05): good.
+
+## Restructure (branch restructure; steps 1 and 2 of the code arrangement: same file, byte for byte)
+The source and the build are rearranged without changing the firmware file. No hardware test: the hash is the proof.
+Every commit runs `sh src/tools/same.sh` (one line: `same`, or the builds that differ) and the host tests.
+
+### Baseline (main at 2949feb = poly test build E3b)
+Toolchain: sh4-linux-gnu GCC 13.3.0, binutils 2.42 (built from source on macOS), Python 3.12.3.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default (E3b) | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` | 16,799 |
+| `CHOP_STAGE=A` | `d4df941905f85b1bb2a58bd69351e30d` | `552e339fec10dddf95a2b8fc805613f74937e468136222c91b19d60921e4b252` | 12,640 |
+| `CHROMA_STAGE=A` | `c9e616f4458ced37d071331b7b8133e0` | `d85d7174ac90e9d316b394a6026352ada14f4a98cb17333b2ff2bb99872b94b6` | 14,748 |
+
+Free bytes per link.ld area in the default build (size, used, free):
+
+| Area | Size | Used | Free | | Area | Size | Used | Free |
+|---|---|---|---|---|---|---|---|---|
+| cave | 1024 | 1020 | 4 | | chrs | 92 | 92 | 0 |
+| dump | 1132 | 1132 | 0 | | chru | 260 | 256 | 4 |
+| os | 440 | 424 | 16 | | chrv | 248 | 240 | 8 |
+| wsp | 172 | 164 | 8 | | chrw | 980 | 980 | 0 |
+| helper | 80 | 76 | 4 | | muted | 528 | 520 | 8 |
+| dev | 404 | 396 | 8 | | mutee | 472 | 472 | 0 |
+| midi | 264 | 264 | 0 | | pand | 336 | 336 | 0 |
+| led | 404 | 392 | 12 | | chopv | 280 | 272 | 8 |
+| chra | 320 | 316 | 4 | | chopw | 220 | 216 | 4 |
+| chrb | 156 | 156 | 0 | | chopm | 84 | 84 | 0 |
+| chrd | 768 | 720 | 48 | | chopy | 304 | 296 | 8 |
+| chrf | 332 | 332 | 0 | | chopz | 84 | 80 | 4 |
+| chrg | 232 | 228 | 4 | | polh | 48 | 40 | 8 |
+| chri | 224 | 216 | 8 | | polk | 20 | 20 | 0 |
+| chrk | 100 | 96 | 4 | | polx1 | 300 | 300 | 0 |
+| chrl | 180 | 172 | 8 | | polx2 | 224 | 224 | 0 |
+| chrm | 204 | 196 | 8 | | polf1 | 92 | 84 | 8 |
+| chrp | 72 | 72 | 0 | | polf2 | 1180 | 1152 | 28 |
+| chrq | 60 | 60 | 0 | | polt | 388 | 380 | 8 |
+| chrx | 464 | 464 | 0 | | vt code | 3184 | 3184 | 0 |
+| chry | 396 | 396 | 0 | | vt data | 156 | 84 | 72 |
+| mutea | 328 | 308 | 20 | | | | | |
+| muteb | 204 | 200 | 4 | | **total** | **17,440** | **17,112** | **328** |
+
+(The arrangement note's 408 B free was measured at E3; E3b took the difference.) The linker warns that region `polq`
+is not declared (link.ld names it; nothing is placed in it).
+
+- Host tests (`sh src/tests/run_tests.sh`): all pass, the three stage-A variants included.
+- `placement_poc.py` on the baseline: 105 section attributes stripped, 107 functions placed from the table, 44 loaded
+  sections compared, 0 different.
+- Owner's answers (2026-12-05): `CHOP_STAGE` / `CHROMA_STAGE` retired fully (build switches, the C conditionals, the
+  stage-A host tests), as the first commit; the placement table (1e) before the file cut (1d); DEVELOPMENT.md keeps
+  "How it works" and gets a generated "Patch sites" table.
+
+### Commits (each: `same.sh` -> same, host tests pass)
+- Stage builds retired: `CHOP_STAGE` / `CHROMA_STAGE` gone from build.py, the C `#if CHOP_FULL` / `CHR_POL` branches
+  reduced to the released path (`POL(k)` keeps its 0 / 1 value: `!!(mode & 8)`), the three stage-A host test variants
+  dropped. `POL_ASM` stays: it chooses the hand-written voice slot glue (build) over the C reference (host tests).
+- Tools in: `deadclosure.py`, `deaddata.py`, `placement_poc.py` (src/tools). `placement_poc.py` on the tree at this
+  commit: 105 attributes stripped, 107 functions placed, 44 sections compared, 0 different.
+- Build folder: build.py compiles src/firmware into `build/` (gitignored): objects, vari.elf / vari.map, the section
+  images, and ratio.c (`gen_ratio.py [folder]`); the host tests generate and include ratio.c from there too.
+  src/firmware holds only source. `placement_poc.py` now takes the repo root.
+- roland.h: every Roland address, parameter id, button / LED id, page vtable address, Roland object offset and
+  `struct page` / `struct event` (and the four basic types they use) moved out of vari.c / chop.c into one header,
+  included first. The `#ifndef` groups the host tests override are moved whole. One order kept on purpose: PAD_E's
+  form depends on whether PADINFO is defined yet (in the firmware build it isn't: PADPTR), so PAD_E stays above both
+  PADINFO definitions. stubs.S keeps its own addresses (assembly; see the stubs step).
+- Placement table (1e, before the file cut as decided): no section attribute on any function (CHR(x) / MUTE(x) /
+  CHOP(x) / PAN(x) became NOINLINE, the section-only MIDI / LED / DEV / CAVE / PERSIST went; every noinline stayed:
+  94 uses + the 9 written out); data keep their sections. `-ffunction-sections`; build.py's AREAS (name, span,
+  region attributes, kind of proof) and PLACEMENT (output section, area, contents in order) generate build/link.ld,
+  whose MEMORY block equals the old one area for area (44). A new check fails the build when an allocated input
+  section of any object is in neither PLACEMENT nor the discard list (shown: chop_sum taken out -> "vari.o:
+  .text.chop_sum is not in PLACEMENT"). `polq` is gone; the linker no longer warns.
+- File cut, step 1 (pure cut, today's order): vari.c becomes extra.c (the only C file compiled; header, roland.h,
+  NOINLINE / SECT) including, in the old order, feat/vari.h, chroma.h, mute.h, pan.h (each feature's state, as the
+  old state sections), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (the pragma region, whole), core/store.c,
+  feat/chop.c (git mv of chop.c). Build products are named extra.o / extra.elf / extra.map; the tests include extra.c.
+- File cut, step 2 (moves, one commit per batch, each the same file): extra.c includes the features' state
+  (feat/vari.h, chroma.h, mute.h, pan.h, chop.h), then core/ui.c (cur_pad, show_num), core/pages.c (chr_page and
+  chr_ok, vari_display, vari_ev), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (resampler, fill wrappers,
+  pan_fill), core/voice.c (pan_channels, the C chr_vstart), core/store.c (fingerprints, VARISPD / CHROMA / MUTEGRP /
+  PAN load and save, copy / exchange, file_io, due), feat/chop.c, feat/poly.c (chr_rseek, chr_fillbrk, chr_rread,
+  chr_rvio, a POL bank's cache, the chr_vfind / chr_vstop glue), core/tick.c (chop_tick, RAM_CLEAR). The audio
+  path's `#pragma GCC optimize` region is now three regions (audio.c, voice.c, poly.c) around exactly the same
+  functions; pad_fp's stays in store.c.
+  - Backed out (changed the file): the POL cache in feat/poly.c included *before* feat/chop.c (pol_off then came
+    before chop_path in .rodata.chop). Included after chop.c instead: same file.
+  - Left where they are: mute_show / mute_page_event (the SHIFT + MARK menu is chop mode's as much as mute's; they
+    use chop's statics and its two texts, which can't move without reordering .rodata.chr); the POL state (pol_c,
+    chr_pv, chr_pblk, chr_lastp) stays in feat/chroma.h (its order in .vbss); each feature's own tick (vari_tick,
+    chr_tick, mute_tick) stays with the settings code in core/store.c until the dispatchers (N3).
+- Hook table (1f): build.py's patch sites are rows of HOOKS (name, kind, sites with their exact load sites, stock
+  value, stub or value written, feature, why it can't run before the card update check, and per row: the bytes
+  expected at each load, "only these words hold the stock value", "no branch to it", one named check for the odd
+  ones: the drain's frame, HOLD's macl, the reverse seeks' r6, play_pad's prologue, the heap bounds, the bsr's
+  callers, the test page gate, the version number). check_hooks / apply_hooks replace the code written per site;
+  the area checks are untouched. Same strength, compared on this build: the set of bytes allowed to change (17,338)
+  and the planned entries of the pointer checks (32) are identical to the old build.py's. One reorder: the two
+  literal moves are applied after the dump area is written, so the moved constant is copied from the stock image.
+  The table "Patch sites" in DEVELOPMENT.md is written by `build.py --sites`.
+  Deliberately wrong rows stop the build:
+  - literal (MARK command handler, stock + 4): `0xc08f78c holds 0xc088d78, not 0xc088d7c`
+  - slot (play page event, stock + 4): `0xc12e060 holds 0xc0c5384, not 0xc0c5388`
+  - bsr (PAD_INFO save's table check, `bf14 0009`): `0xc089e1a is not the expected code`
+  - literal, a load site missing (forward card read): the three loads listed
+  - literal, wrong call after the load (pad copy worker, `430b`): `the code at its load 0xc088bd2 (+2: 430b)`
+  Open: rows marked "task not traced" (PAD_INFO load, play request, pad release, note handler, both MIDI gates, the
+  PAD_INFO save's bsr) carry the reason their code is harmless early, not which task runs them. The FAT open's
+  lookup (isopen_stub) may run before the update check; it returns Roland's answer while chop_st.guard is 0.
+- Stub macros (1g): stubs.S gets SAVE / RESTORE (PR, MACH, MACL), CALL_R0 (the shared tail: save, call r0, restore,
+  return; 5 tails) and ENTRY orig, reg, fn, tail (13 entries). Written out still: disp_stub's replay, ev_stub, the fill
+  entries, load_stub, tick_stub, xcopy / xexch (a second argument), vstart_stub, playns_stub, fill_stub, the hand-made
+  POL glue and reval_stub (they use SAVE / RESTORE where the shape is the same). stubs.o disassembles identically.
+- 1h (feature switches): nothing left to do; the two stage switches were retired in the first commit.
+
+### Step 1 done (tidy, same file): 18 commits, 384c4ec .. 86e7c7f
+Every commit: `same.sh` -> same (default SHA-256 eab8a03e8def74fc..., MD5 4e4747cf..., 16,799 program bytes changed);
+host tests pass at every commit with code changes (from dd4c4eb on, each in a worktree of its own commit).
+Free bytes per area: unchanged (the same file). placement_poc.py: 0 sections different. Open for the owner: the rows
+marked "task not traced" in the patch-site table; the FAT open's lookup hook may run before the update check (harmless
+by its code, not by its task).
+
+### Step 2: space (same file: nothing placed in the new pieces)
+- Re-derived on the current build (deadclosure.py on the built file, deaddata.py on the official one, both with the
+  generated link.ld): every address of the arrangement note's candidates matches. The tools also list five runs the
+  note doesn't: code 0x0C0AA5F0..0x0C0AA794 (420 B) and 0x0C0AA7A8..0x0C0AA7C0 (24 B), with no reference at all in
+  the stock image either; code 0x0C0F11A0..0x0C0F11C0 (32 B: seven 4-byte functions pointed to only by the 12 pool
+  words now reclaimed); data 0x0C12D220..0x0C12D248 and 0x0C131BA8..0x0C131BD0 (40 B each). Not added (not in the
+  brief's list); candidates for later, each still to be read.
+- 0x0C0D3198..0x0C0D32E7, left out: it invalidates the whole operand cache (the SH-2A cache address array at
+  0xF0800000: 4 ways x 128 lines, V and U cleared). Nothing in the image branches to it, loads from its pool (but its
+  own 0xF0800000) or points into it, except its own pool word 0x0C0D32CC (its address, beside 0x20000000), which
+  nothing loads. That pair looks made for a caller running it through the uncached alias, from outside this image
+  (boot loader, start-up); if so, overwriting it would break the unit at reset, before the update check.
+- The effects tables (fxtab): the live method 0x0C0A93A0 reads 36-byte records at 0x0C128E94 + 36 x (7 x mode + n),
+  mode = the word 0x0CDA955C. Its writers: 0x0C0A5C78 is the only code that stores through a loaded address of it
+  (0 for r5 = 320, 2 for 480, else 1). The word is field +4 of an object at 0x0CDA9558, which follows a 3-element
+  array of 268-byte objects at 0x0CDA9234 (3 x 268 ends exactly there); the object's three methods (0x0C09BD0C,
+  0x0C09BD3C, 0x0C09BD84) never use their `this` (each overwrites r4 first). So the mode is 0..2 and the live table
+  ends at 0x0C129188, where fxtab starts. Not traced: the bound of the array index itself (a 4th element would
+  overlay that object). build.py checks the arithmetic, the method's read, the setter's code and that the setter's
+  two stores are the only ones (_fx_modes: from each of the 45 loads of the word's or its object's address it
+  follows every path, both sides of each branch, until the register is written or the function returns).
+- build.py: PIECES are the proof units (today's areas plus NEW's 13: bd764, bd7c4, bdpool, bdbc8, be258, be404, be510,
+  bffa0, cd3fc, cf568 code; dumpfmt, dumptxt, fxtab read-only data). AREAS merge every run of touching pieces (57
+  pieces -> 35 areas): helper+dump, bd764+polh+bd7c4 (208 B), polx1+bdpool+polx2+chopy+bdbc8+chopz (1,092 B),
+  chopw+polt, chrk+cd3fc, chrs+chrb+chrx, chopm+midi+chry, mutee+chrp+muteb, chrl+chopv+chra, muted+mutea,
+  pand+chrm+cf568+dev (1,128 B). A section keeps its piece's start inside a merged area (link.ld pins it).
+- Proofs: dead_code (on the stock image: no branch, no pc-relative load or mova, no 32-bit word at any even offset
+  from outside our pieces into it; no live code falling into it) for the 10 code pieces; dead_data (on the built
+  image: no 32-bit word at any byte offset outside our pieces points into it; no pc-relative load from code; code ends
+  at 0x0C0F5000, beyond a mov.l's reach of all three) for the 3 data pieces. Restated, not deleted: POOL_HOLES' first
+  block (its 12 pool words are the piece bdpool now, their loaders ours: no word kept); CPageTestDevice method 5's
+  head (cf568; DEV's and chopw's notes). The not-yet-placed exception: NEW's pieces have no section and keep their
+  stock bytes, checked. Every check can fail: a pointer into bd764, a pointer at an odd offset into fxtab, the mode
+  setter storing 3, live code falling into be404: each stops the build with the piece and the reason.
+- const_loads_into tests the target before the skip list (same hits): a build takes ~75 s instead of ~230 s.
+
+| Area | Pieces | Size | Free before | Free after |
+|---|---|---|---|---|
+| bd764_m | bd764+polh+bd7c4 | 208 | 8 | 168 |
+| polx1_m | polx1+bdpool+polx2+chopy+bdbc8+chopz | 1092 | 12 | 192 |
+| be258 | be258 | 308 | 0 | 308 |
+| be404 | be404 | 40 | 0 | 40 |
+| be510 | be510 | 128 | 0 | 128 |
+| bffa0 | bffa0 | 28 | 0 | 28 |
+| chrk_m | chrk+cd3fc | 128 | 4 | 32 |
+| pand_m | pand+chrm+cf568+dev | 1128 | 16 | 200 |
+| dumpfmt | dumpfmt | 40 | 0 | 40 |
+| dumptxt | dumptxt | 500 | 0 | 500 |
+| fxtab | fxtab | 2148 | 0 | 2148 |
+| every other area | | | 288 | 288 |
+| **total** | | | **328** | **4,072** |
+
+Largest contiguous free pieces: 2,148 B fxtab (data), 500 B dumptxt (data), 308 B be258, 192 B 0x0C0CF560..0x0C0CF620
+(pand_m), 140 B 0x0C0BDBC0..0x0C0BDC4C (polx1_m), 128 B be510, 120 B 0x0C0BD7BC..0x0C0BD834 (bd764_m). Code alone:
+1,384 B free (328 + 1,056), data 2,688 B.
+- With the new link.ld the tools list: code 0x0C0AA5F0..0x0C0AA794, 0x0C0AA7A8..0x0C0AA7C0 and the left-out
+  0x0C0D3198..0x0C0D32E7; data 0x0C120D0B..0x0C120E12 (263 B), 0x0C12D220..0x0C12D2C0 (160 B, grown: pointed to only
+  from the pieces claimed now) and 0x0C131BA8..0x0C131BD0. 0x0C0F11A0..0x0C0F11BF is no longer listed (deadclosure's
+  function bounds come partly from link.ld's areas; not looked into). All of them candidates only, to be read.
+
+### Step 2 done: 2 commits, f134d59 .. c7c7018
+same.sh -> same at both (default SHA-256 eab8a03e8def74fc...); host tests pass. Free: 328 -> 4,072 B (code 1,384 B,
+read-only data 2,688 B). Open for the owner: 0x0C0D3198 (left out, see above); the effects array's index bound (not
+traced); the five other runs the tools list.
+- Owner (2026-12-06): 0x0C0D3198 stays out for good; the five other runs are read as N1's preparation; the six
+  "task not traced" patch-site rows are traced when those hooks are next touched.
+
+## Diagnostics (branch diagnostics, off restructure at 4f47aa5; step 0: investigation only)
+A recorder for test builds: counters in the heap RAM, written to the card as DIAG.BIN by the tick while nothing
+sounds; switched on by an environment variable (`DIAG=1`; the stage switches are retired and there is no FEATURES
+switch). The default build stays the same file. Brief vs repo: BACKUP_FEASIBILITY.md and RESTRUCTURE_PROMPT.md are not
+in the repo (the backup filter is traced below from the image).
+
+a. The block queue (traced in the image). 0x0C137930 is the write index (s16), 0x0C137932 the read index (s16), the
+   ring 0x0CCAF8F4 holds 256 player pointers. Only two functions touch the indices: the poster 0x0C094B3C (reached
+   only through the literal at 0x0C096B88, the hand-off service: index + 1 mod 256, store, event 2048) and the drain
+   0x0C094DF4 (main loop's bsr 0x0C095234 and the card-read wrappers 0x0C094E7A / 0x0C094E86), which masks interrupts
+   (0x0C0EE8B4, level 15) around each dequeue and checks write == read after each block. Depth = (write - read) & 255.
+   From fill_stub's C side (chr_fillbrk, after each block, inside the drain, sample task) both are aligned 16-bit
+   words: two plain mov.w reads, no side effect; a post racing the read gives the old or the new depth, never a torn
+   value. A drain pass starts with the first block after the queue was seen empty (or after our break): its depth
+   then is the block just made + what is left.
+b. Nothing sounding: Roland's 12 voice slots (0x0CCB7B14 + 32 i, +15 = list: 0 free, 1 allocating, 3 playing,
+   7 stopping, 8 waiting for the hardware; DEV_NOTES "Voice lists"). Silence = every slot on list 0 (12 byte reads,
+   release tails included). Sounding channels = slots on list 3; +23 is the slot's voice: summing our ratio of each
+   playing slot's voice counts a stereo voice twice, which is "speed x channels". The per-voice ratio: one store
+   into our RAM in vari_fill, where the voice and the final ratio (chr_vratio) are known, before the normal-speed
+   shortcut.
+c. Time: left out. Very few I/O-space constants are loaded anywhere (most of those found are small negative numbers),
+   no timer could be identified with confidence, nor a read shown to be side-effect free.
+d. The file: /ROLAND/SP-404SX/DIAG.BIN. The backup's name filter 0x0C08104C (strcmp through its literal 0x0C081138)
+   passes PAD_INFO.BIN, STPINFO.BIN, 12-character "PTN" + ".BIN" / ".bin" names and 12-character ".WAV" / ".AIF"
+   names: DIAG.BIN (8) passes nothing. The folders beside the backup code's strings are SMPL and PTN, so the file is
+   outside both (read from the strings, not traced through the copy / delete code).
+e. Size and place: see the summary to the owner (estimates until built); the heap block uses 2,424 of 4,096 B.
+f. Observer effect: see the summary (estimates until built).
+- Rare paths that fail or give up silently today: VARISPD.BIN / CHROMA.BIN / MUTEGRP.BIN / PAN.BIN / CHOP.BIN missing
+  or invalid at a load (each starts fresh); every settings save (vari_save, file_io writes: create failure and short
+  writes ignored); a POL cache read short (pol_step: cache truncated); chr_rread / chr_rvio returning short or failing;
+  a chop slice's load failing (chop_load_pad); chop mode's command lost and posted again (3 s); a POL note restarted at
+  its own pitch (chr_play stops the sounding one); a note giving up its turn (chr_fillbrk's break).
+
+### Diagnostics: step 1, built (untested on hardware)
+- Owner's answers (2026-12-06): plain reads of Roland's queue indices and voice slots from the drain hook allowed; the
+  diagnostics build may use step 2's code pieces and move functions; "POL stolen" = our chr_play same-pitch restarts
+  only (no patch site for Roland's steal 0x0C0846E0); the identity is the commit. No new patch site.
+- Switch: `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o out/diag/sp404sx_up.bin`. Without it every hook
+  is empty: the default build is the same file (same.sh), the build asserts no `diag` symbol exists, and run_tests.sh
+  checks an object built without DIAG has none.
+- The recorder: feat/diag.h (the file image, struct diag_file, format 1, 628 B, header first, byte order marked) and
+  feat/diag.c. diag_block after every drained block (fill_stub -> chr_fillbrk): queue depth (write - read) & 255 + 1,
+  passes (a pass starts after the queue was seen empty or after a break) and those with more than 1 / 4 / 16 waiting,
+  the channels playing (voice slots on list 3) and speed x channels (each playing slot's voice's ratio, kept by
+  vari_fill through DIAG_VRET). diag_tick on every tick past the UI guard: busy = any slot not free (release tails
+  included); an interval opens when something sounds (drain or tick) and closes at silence into a ring of 16; the file
+  is written 1 s after the close if still silent (R_CARDOK, file_io: lock 14, create, write, close); a failed write is
+  counted and waits for the next interval.
+- Counters (format 1, in order): a note giving up its turn (chr_fillbrk's break); a POL note restarted at its own pitch
+  (chr_play); forward and reverse card-read hooks: a failure on any pad, a short read on a POL source (a short read
+  is a sample's end otherwise); a POL cache piece read short (pol_step); settings saves done / failed (file_io writes,
+  VARISPD.BIN's own write); settings loads (after PAD_INFO); VARISPD.BIN / CHROMA.BIN missing or invalid at a load;
+  DIAG.BIN writes failed. Tried and dropped for code space: MUTEGRP / PAN / CHOP.BIN invalid, a chop slice's load
+  failing, chop's command posted again.
+- Time (the brief's item 6): left out (step 0 c).
+- src/tools/diag.py DIAG.BIN [--csv]: identity, totals, one line per interval, counters by name; refuses another
+  format. Host test test_diag (DIAG=1): passes and thresholds, the queue wrapping, voices and speed x channels (mono,
+  stereo, POL), intervals and the ring, no write while sounding, the write a second after silence, a failed write
+  counted and retried at the next silence only, the counters in the hooks; run_tests.sh decodes its file image with
+  diag.py against diag_expected.txt and checks format 2 is refused. Every existing test unchanged.
+- Placement (diagnostics builds only): the recorder is 988 B in 12 functions + 42 B data, the counters add 200 B to
+  existing functions, and the default layout has 328 B free in old areas + 1,056 B in step 2's code pieces in many
+  small holes. So in diagnostics builds a merged area's sections follow one another (helper_m keeps its pins), every
+  section is written where it was linked (equal to its piece's start in the default build, asserted), and DIAG_MOVES
+  (found by a search that moves the least existing code) moves vari_ev, chop_fits, chr_rseek, chr_off and vari_save
+  (412 B) and puts the recorder's parts in the holes. The read-only data pieces stay untouched (checked). Every build
+  check passes on the diagnostics build too (allow-list, area and hook proofs, changed-byte audit).
+- RAM: the heap block uses 3,156 of 4,096 B in the diagnostics build (recorder 732 B: the file image, the open
+  interval, 16 voice ratios), cleared with the rest at the first tick past the UI guard.
+- Observer effect (from the code, instructions executed): per fill, one call storing the ratio (~10); per drained block,
+  diag_block with its 12-slot scan and two pass updates (~270); per tick, the scan (~150). A block of 4,096 frames
+  costs Roland and the resampler far more than 10^5 instructions: well under 1 %. The write runs only in silence.
+
+| Build (commit f76f3fd) | MD5 | SHA-256 | Program bytes changed | Code free |
+|---|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 | 1,384 B |
+| `DIAG=1` (identity f76f3fd) | `a5da1c7d7648b1ef440a40ae5aaf46d7` | `ffd5f6ab9071e7c03072991baf0432d85f2ea3fcb83486b230a6a1e9ee9cb8e8` | 17,954 | 192 B |
+
+(A diagnostics file carries its commit: built from another commit, its hash differs.)
+
+### Diagnostics: hardware checklist
+- Default build: nothing to test, the same file.
+- Diagnostics build: boots and behaves as the baseline; after the first sound and a second of silence
+  /ROLAND/SP-404SX/DIAG.BIN appears; it decodes (`python3 src/tools/diag.py DIAG.BIN`); a power cycle starts the
+  counters again (ticks, intervals from 0).
+- One test per interval, a few seconds of silence between: one pad; 12 mono pads; 6 stereo pads; a long sample
+  streaming from the card; a pad at +12 and at the top of the speed range; Time Modify on; a POL chord of 6 at octave
+  0, then at +2; POL with a stereo source; a chopped bank; a pattern playing while pads are played.
+- By ear, the same tests on the default build and on the diagnostics build: the recorder must not be audible
+  (dropouts, late releases).
+- Card full or write-protected: the unit carries on; the failure is counted (and the next write after a fix shows it).
+- The decoded report of this checklist on the baseline layout is the reference for every later one.
+
+### Hardware checklist template (every test build from now on)
+- Every later test build (N1..N3 and each feature stage) is also built with the recorder on (`DIAG=1`); the hardware
+  report includes the decoded DIAG.BIN (`python3 src/tools/diag.py DIAG.BIN`) of its checklist.
+
+### Diagnostics: first hardware run (build f76f3fd; owner, 2026-12-08)
+- Works on hardware: DIAG.BIN written 22 times, no write failed, decoded. The owner heard nothing off in the
+  checklist's tests.
+- Totals over 373 s (234 s sounding): 3,285 blocks in 3,238 drain passes; passes finding more than 1 block waiting
+  446, more than 4: 30, more than 16: none; queue max 8 (of 256); voices max 12; speed x channels max 56.3 (12
+  channels at ~4.7x). A note gave up its turn 1,135 times (build F's break). No card-read failure, no short POL cache
+  read, POL restarts 0; settings saves 39 done, 0 failed; 1 settings load; VARISPD / CHROMA.BIN valid.
+- Load: no ceiling seen. At 56 units, past the 25..45 that gave late releases before build F, the queue still emptied
+  within a few blocks, and nothing was heard. The arrangement note's "cap the load, not the voices" is not needed on
+  this evidence: not built.
+- Recorder fault found: 322 intervals. An interval closed at the first tick with every voice slot free, so the gaps
+  between short notes split each test into many, and the ring kept only the last 16. Fixed in 1f11ed6: an interval
+  closes after 2 s of silence (DIAG_QUIET); the write follows a second later. The reference report is the next run.
+
+| Build (commit 1f11ed6) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 |
+| `DIAG=1` (identity 1f11ed6) | `5491344c69e2ee5675041aabdf8fa692` | `cf986769af60db551c99cd6ec6240a2f2878f0a8c8f435dc5238564947b0abc8` | 17,975 |
+
+- Next run: the checklist with at least 4 s of silence between tests (2 s close the interval, the write follows 1 s
+  later); one line per test; that report is the reference.
+
+### Stuck POL note (second diagnostics run, build 1f11ed6; owner, 2026-12-08)
+- Report: many POL notes at octave +2 on a long stereo source, reverse on, GATE on, LOOP on, no HOLD, 8..12 notes, not
+  reproducible at will: one note kept sounding; pads (other banks too, as far as tried) and MIDI notes didn't play;
+  out only through the chromatic menu (SHIFT + TIME/BPM, CTRL 2 OFF), after ~12 s.
+- The recorder: interval #12 is the stuck note: 12.4 s with exactly one channel on Roland's playing list, at 4.0x
+  (a +2 note at its own pitch), one voice's worth of blocks (11.5 a second), the queue empty. The source is stereo, so
+  a whole voice would be two channels: half a stereo voice went on playing. #11 and #13 around it: the reverse POL
+  chords, queue max 19 / 18, 178 passes with more than 16 waiting (none in the first run).
+- Traced so far: the release path (chr_release -> chr_vfind by key -> chr_vstop) and the voice start's tag hand-over;
+  the hand-written chr_vfind / chr_vstop / chr_vstart (stubs.S) match their C references line by line. Roland's
+  one-voice stop 0x0C084B9C does what chr_vstop does (slots matched by pad +12 and voice +23, the voice object
+  stopped through the first channel's slot only, at 24 x its +14).
+- The host model (test_poly's voice slots, steals, restarts, stops), 20,000 random sequences of presses, releases,
+  loop restarts and queued fills on a stereo GATE + LOOP source in a POL bank at +2 (~170,000 voice stops, steals
+  included): nothing left sounding once every key is up. So not a logic fault the model can show: what it lacks is
+  concurrency between the note path and the sample task, Roland's own stops from the fills, and the reverse feeder's
+  loop and end handling.
+- Leading hypothesis: one channel of a stereo POL voice stays on the playing list while its partner left it, and the
+  other channels hang on the stopping / waiting lists, which the allocator counts neither free nor playing (stereo and
+  MIDI notes refused). The chromatic menu's OFF stops the whole pad through Roland's stop and frees those lists.
+- Next: the recorder's format 2 (slots stuck on the stopping / waiting lists, POL voices without an owner, a one-time
+  snapshot of the 12 slots and our tags the first time something hangs for a second).
+
+### Diagnostics format 2 (commit 7f2ac93; for the stuck POL note)
+- Per interval, besides format 1's: the most slots at once on Roland's stopping / waiting lists (7 / 8), the longest any
+  slot stayed there (ms), the ticks with a lone channel (a playing slot whose voice's first channel isn't playing).
+  The first time since power-on that a slot stays on 7 / 8 for a second, or a channel plays alone for a second: a
+  snapshot of Roland's 12 voice slots (raw, 32 B each) and our 12 POL tags, with its tick. File 1,136 B.
+- Space for it in the diagnostics build (owner's choices, 2026-12-09): the settings counters off (DIAG_SETTINGS=1
+  builds them; run_tests.sh tests both ways), the forward card-read counter counts failures only, and two new code
+  pieces: the effects driver's unreferenced functions at 0x0C0AA5F0..0x0C0AA793 (three, 420 B) and
+  0x0C0AA7A8..0x0C0AA7BF (one, 24 B), read and proved like step 2's (no branch, load, pointer, fall-in; the dead-code
+  proof now also checks position-independent calls: 108 in the image, none into them). Their pools lie after them,
+  shared with live code, untouched; the function between them (0x0C0AA794) is live. DIAG_MOVES moves 232 B of
+  existing code. The default build: the same file.
+
+| Build (commit 7f2ac93) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 |
+| `DIAG=1` (identity 7f2ac93) | `bfee25c081f09dd41148261c21eeddb3` | `6c3f856ab26afea9612b37690c1fe1bc9bae825c593a406e78debbe547449e22` | 18,154 |
+
+- Heap RAM in the diagnostics build: 3,696 of 4,096 B.
+- To check on hardware: as before, plus reverse POL chords (8..12 notes, octave +2, a long stereo source, GATE and LOOP
+  on) until a note sticks. Then, before anything else, press a mono pad of a non-chromatic bank (does it play? does the
+  stuck note stop?); then free the unit as before (chromatic menu, CTRL 2 OFF) and leave 4 s of silence, so DIAG.BIN
+  is written with the snapshot (nothing is written while anything sounds).
+
+### Diagnostics: third hardware run (build 7f2ac93, format 2; owner, 2026-12-12)
+- The stuck note did not happen. 120 s, 5 intervals, 61 s sounding: queue max 18, 86 passes with more than 16 waiting
+  (reverse POL chords again), speed x channels max 36.8, 2,694 turn breaks, no card-read failure, no DIAG.BIN write
+  failure.
+- The new watch on a healthy run: no lone channel at all; slots on the stopping / waiting lists seen once (10 at
+  once, in interval #3, gone within one tick: a mass stop passing through); no snapshot. So under the same heavy load
+  Roland's lists empty within a tick and stereo voices keep both channels: the stuck state is not a routine
+  transient, and the recorder will show it when it happens.
+
+### Stuck POL note: Roland's voice bookkeeping, traced (read only; 2026-12-12)
+Read in the official image, for the cause of the stuck note. Not found yet; what is established:
+- Tasks: every note (press, release) and every block is made by the sample task. Interval #12 made 142 blocks, so
+  the task was running: the releases either came and matched nothing, or the voice and its slots disagreed.
+- Lists (0x0CCB7ABC + 8 n: head, count) are circular, linked at the tail (0x0C084394), unlinked by 0x0C084354. The
+  tables at 0x0C0F4B1D.. are all {3, -1}: stop by pad 0x0C084400, steal 0x0C0846E0 and the one-voice stops walk list 3
+  only. Slot +8 ("partner") is only ever written 0 in 1.07.
+- A voice object is stopped only through its first-channel slot (+22 == 0): Roland's stop by pad, its one-voice stops
+  (0x0C084B9C / 0x0C084C9C), its steal, and our chr_vstop all call 0x0C0940EC only there. A voice whose first-channel
+  slot is not on list 3 cannot be stopped by any of them.
+- The steal takes the first slot of the oldest note in the lowest velocity band (never the newest note), then every
+  following slot in list order with the same note number (+28, counter 0x0C175310, one per allocation): it relies on a
+  voice's slots being neighbours on list 3. Only play_pad's last loop (0x0C084B1A) puts slots on list 3.
+- The allocator 0x0C084874 takes `channels` slots from the head of list 0 without looking at its count, while
+  0x0C084634 counts list 8 (waiting for the hardware) as free. With one slot on list 0 a stereo voice gets that one
+  slot twice: one slot, marked second channel (+22 = 1), its voice unreachable for every stop.
+- A slot waits on list 8 (0x0C0845B8) while the busy flag of its index (0x0CCB7AAC) is set and its hardware bit
+  (mask 0x0CCB7AA8) is still set; 0x0C084500 (7 -> 8) clears the bit at once when the flag is 0. The flag is set only
+  while two of the per-voice gain ramps run (table 0x0C131C4C, default 0x0C092B74): the 128-step fade 0x0C09364C (a stop
+  with how = 3, or player +82104 == 1) and the 1,536-step ramp 0x0C0937C4 (installed by 0x0C09382C / 0x0C09392C, the
+  sample task's command 0x0C093E94). Stops with how 0 / 1 (ours and Roland's releases) install ramps that clear it
+  (0x0C0934D0: 4,096 steps, 0x0C093550: 1,536). So list 0 can run short only in those windows: rare.
+- The voice start 0x0C093FB8 returns 0 and starts nothing when the voice's player state (player +8) is neither 0 nor
+  6 (6: stopped by 0x0C0940EC; 1: playing; 7: restart pending); play_pad ignores the result, moves the slots to list
+  3 and lights the pad: a silent note that holds channels. A slot reused while its old voice object still plays gives
+  exactly that ("pads don't respond").
+- Roland's "restart at" 0x0C0941F4 waits, sleeping a tick per round in the sample task (0x0C08F938 -> 0x0C0ED4AC), until
+  its voice's busy flag clears; rounds counted at 0x0C137900. A stop of a voice already stopped is counted at 0x0C1378FC.
+- What the report fixes: CTRL 2 OFF ends the note through Roland's stop by pad, which needs a first-channel slot of
+  the source on list 3. So the stuck voice had its first-channel slot there, its second gone (the recorder's one
+  channel), and no key release matched its tag. Open: how the second slot left, and how the key was lost.
+- The recorder's lone-channel rule (a second-channel slot without its first) does not see this state (a first without
+  its second). To add: a snapshot when chromatic mode is switched off or changed while something sounds (the owner's
+  way out), the 12 voice objects' pad and player states in the snapshot, Roland's two counters.
+- Owner (2026-12-12): the stuck POL note is parked as an edge case (seen once: 8..12 reverse POL notes at octave +2 on
+  a long stereo source, GATE and LOOP on; not reproduced in a later session). Known issue, cause open. The way out on
+  the unit: SHIFT + TIME/BPM, CTRL 2 to OFF. If it comes back: the recorder additions listed above first (snapshot at
+  chromatic off / change, voice and player states, Roland's two counters), then the report with its DIAG.BIN.
+- The reference report (owner, 2026-12-12): no separate run on the baseline layout; the first N1 run's decoded
+  DIAG.BIN of the full checklist is the reference for later test builds. (The second run holds the stuck note, the
+  third has 5 intervals.) N1 changes placement only, so its numbers stand for the baseline's.
+
+## N1: placement only (branch n1, off diagnostics at 69c29f8; step 0: investigation, nothing moved)
+Base checked: same.sh -> same (E3b), host tests pass.
+
+a. The candidates the tools still list, read:
+   - code 0x0C0F11A0..0x0C0F11BF (32 B): seven 4..8-byte "return a constant" functions beside live ones of the same
+     kind; referenced only by pool words in bdpool (ours), loaded only by bd764 / bd7c4 code (ours); after an rts/n.
+     Provable with dead_code.
+   - data 0x0C131BA8..0x0C131BCF (40 B): ten pointers to the bank letters "A".."J" (0x0C0F581C..0x0C0F582F, 2 B each),
+     the table pointed to only from the debug dump's pool (0x0C08A134, ours). The letters are pointed to only by the
+     table. Both provable with dead_data; the letters join dumpfmt (0x0C0F57F4..0x0C0F5830: 60 B). The 4 bytes at
+     0x0C0F5830 are live (0x0C08A67C points to them), so dumpfmt and dumptxt stay two blocks.
+   - data 0x0C12D220..0x0C12D2BF (160 B): a 40 B table and copies of the backup folder strings, pointed to only from
+     bdpool / bdbc8 (ours); the backup code uses its own copies (0x0C12D2D0..). Provable with dead_data.
+   - data 0x0C120D0B..0x0C120E11 (263 B): left out. Its only "pointer" is two bytes inside fxtab's tables that happen
+     to read as an odd address; no object boundary there.
+b. What can run before the card update check (the rule "nothing early moves into a new area", as a list):
+   - the tick task (not gated by the start task's event 0x8000): tick_stub, then chop_tick up to its `if (!CURPAGE)`
+     guard (a compare and a byte store); everything chop_tick calls runs past the guard;
+   - the MIDI receive task (entry 0x0C0F2810: sets up, then waits for MIDI events, never for 0x8000): gate_stub ->
+     chr_gate and what it calls;
+   - any task opening a file, the updater possibly: isopen_stub -> chop_isopen;
+   - the PAD_INFO save's table check (reval_stub -> chop_repoint): the save can run from the tick task's auto-save,
+     which tick_stub calls before chop_tick's guard.
+   - Not early: load_stub (the PAD_INFO load is a command of the sample task's command switch 0x0C08F518; the start
+     task's post of it, 0x0C0F16B4, is only acted on by the sample task, which waits for 0x8000); the note path, card
+     reads, fills and voice starts (sample task); copy / exchange / delete / MARK (file and sample tasks); pages (UI).
+c. Call graph of our code (default build): UI task only 3,144 B (mute_page_event 532, chr_knob 392, pan_event 308,
+   vari_event 216, chr_open 192, vari_display 188, vari_ev 148, chr_menu_ev 148, chop_confirm 136, chr_playmask 128,
+   chr_menu 108, chr_used 92, pan_show 84, chr_padkey 80, pan_pos 72, chr_free 72, chr_holdget 64, pan_led 60,
+   pan_open 52, mute_close 40, chr_off 32); the tick past its guard only: chop_valid 208. chr_playmask stays (Roland
+   calls it through a patched literal: moving it changes a patch site). So ~3.2 KB may go into the data blocks.
+d. Free today (default build): 4,516 B; largest pieces fxtab 2,148, dumptxt 500, aa5f0 420, be258 308, 192, 140 B.
+e. Executing from the data blocks, what the build must change (none of it changes a byte of the image by itself):
+   their region attributes r -> rx; their sections in the instruction allow-list's disassembly and in the
+   changed-byte audit; the "NEW pieces keep their stock bytes" check skips pieces that hold sections; the pieces'
+   dead_data proof stays (it is on the stock image and on what lies outside our areas, which N1 doesn't touch).
+f. The diagnostics build on N1's layout: the UI code leaving the old areas frees ~3 KB there; the recorder (1,278 B)
+   and its moves fit with room to spare.
+
+### N1, step 1: built (commits 36450d6 .. 90f5127; untested on hardware)
+- Small pieces added (step 0 a): f11a0 (code), dumpabc + tab131 (the bank letters and their table), bkstr. Free
+  4,516 -> 4,768 B.
+- The data pieces may hold code (rx), and FILL overwrites a data piece whole: dumptxt and fxtab, 0x00 where no code
+  lies, so every byte of the effects tables is tested.
+- The placement packer in build.py replaces DIAG_MOVES (DEVELOPMENT.md, "Placement"): compile, pack, link. The build
+  checks the packer's layout against the linker's to the byte.
+- N1's layout (REQUESTS), UI-task code only, 2,604 B:
+  - into the dump's texts (500 of 500 B): chr_knob, chr_menu;
+  - into the effects tables (2,104 of 2,148 B): mute_page_event, pan_event, vari_event, chr_open, chop_pend,
+    chr_menu_ev, chr_page_refresh, chr_used, pan_show, chr_padkey, chr_holdget, mute_page_refresh, chr_off.
+  - Areas emptied: chrd, led, mutea, chopm, chopw, polx1, chrs.
+- Corrections to step 0:
+  - c: four more functions are UI-only. chr_page_refresh, chop_pend, mute_show and mute_page_refresh are reached only
+    from the refresh stub and the mute menu's events. The earlier graph counted a stub's branch into another stub's
+    shared tail as a call.
+  - c: what lies before a stub or a pinned function in its section can't move in the default build (the section's
+    items follow one another). The first table (4794df2) moved six UI functions out of the vtable block. That shifted
+    the fill stub (a patch site's value), chop_repoint and chr_page. c5d9a86 fixed it: the packer refuses such a move.
+    Hence chop_valid, mute_show, pan_pos, chr_free, pan_open, mute_close, vari_display and vari_ev stay.
+  - f: bd764_m stays pinned in diagnostics builds too. Unpinned, it started .polh (chop_isopen) at the new piece
+    bd764; the earlier diagnostics builds had it there.
+- New checks, each shown failing once:
+
+  | Check | Shown failing by |
+  |---|---|
+  | object files = E3b's (src/tools/baseline.json) | -O1 added: extra.o |
+  | pinned functions at E3b's addresses | pan_channels requested into aa5f0 |
+  | patch sites = E3b's | fill stub swapped with chr_fillbrk: 0x0C09511C |
+  | no early function in a new piece (both builds) | the diagnostics build before the bd764_m fix: chop_isopen |
+
+  The first three apply to the default build. Also: a request that would shift a fixed item
+  (REQUESTS: chop_valid -> fxtab).
+- same.sh: "N1 unconfirmed (no baseline until the hardware OK)" with the default build's hash.
+
+| Build (commit 90f5127) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| N1 default | `79acd834f330405b8021777f4323e7ec` | `44a6a0d87104024ec009ff885e1e84e7ee480e796e7ce099a818f0638c6b5c55` | 16,845 |
+| N1 `DIAG=1` (identity 90f5127) | `cb79c55b7f35f5347da460245f2206a1` | `c3fcbfdcffa178ad393edbd5b209479625a50b5aea038c1f41a8112cbef6a971` | 18,191 |
+
+- Free per area, default build, E3b -> N1 (others unchanged): polx1_m 192 -> 492, chopw_m 12 -> 260, chrs_m 0 -> 92,
+  led 12 -> 404, chopm_m 0 -> 204, chrd 48 -> 768, mutee_m 4 -> 52, muted_m 28 -> 336, pand_m 200 -> 492,
+  dumptxt 500 -> 0, fxtab 2,148 -> 44. Total 4,768 B both.
+- Largest free pieces:
+  - E3b: 2,148, 500, 420, 308, 192, 160, 140, 128 B;
+  - N1: 768 (chrd, 0x0C0CE0A0), 420 (aa5f0), 404 (led), 348 (0x0C0BD85C), 336 (0x0C0CF1B4), 308 (be258), 292
+    (0x0C0CF378), 220 B.
+  - The envelope's 700..1,000 B: chrd alone, or two of the others.
+- The diagnostics build on N1: the recorder (1,280 B) fits. The packer moves 3 functions of ours, 252 B: vari_ev and
+  chop_reset into polt, chop_fits into be404. Nothing goes into a data piece. Free after: 3,388 B (largest 768, 492,
+  480, 420, 404 B). Heap RAM: 3,696 of 4,096 B.
+
+#### N1 hardware checklist (for the owner; the result goes here)
+Keep a backup of the card and the E3b file at hand.
+
+On the N1 default build (out/n1/sp404sx_up.bin):
+1. Boot. The version screen is unchanged. An update file is still taken: put E3b's file on the card and install it,
+   then N1's again.
+2. A full regression as for poly's A0:
+   - varispeed (CTRL 3, PTN);
+   - the chromatic menu and keys (MON and POL);
+   - mute groups and the mute menu;
+   - pan;
+   - chop mode (chop, re-slice, off);
+   - settings saved and loaded across a power cycle;
+   - copy / exchange / delete;
+   - a pattern;
+   - resampling.
+   Most of the moved code is the menus' event and display code (the mute menu, the chromatic menu and knob, pan's
+   page, the varispeed page): open each menu, turn its knobs, change and leave.
+3. Every effect against E3b: the five effect buttons and MFX 1..24, each with its three knobs across their range. This
+   is the test of the effects tables block.
+4. The dump's texts block: nothing to test there beyond the chromatic knob and menu, which now run from it.
+
+On the N1 DIAG=1 build (out/n1-diag/sp404sx_up.bin, identity 90f5127):
+5. The diagnostics checklist: one test per interval, at least 4 s of silence between. Its decoded DIAG.BIN is the
+   reference report for every later test build.
+6. By ear: the same as the default build.
+
+If an effect sounds wrong, stop and note which one and how. The fallback is N1b: the same build without the effects
+tables block. If the stuck reverse POL note happens (a known issue, not N1's), note it and carry on.
+
+#### N1 on hardware: the default build (owner, 2026-12-14)
+- Everything works: boot, the update file, the regression, every effect. N1 is the default build's baseline now
+  (same.sh: SHA-256 44a6a0d87104024e...).
+- One observation, not N1's: a loop sample with varispeed on PTN speeds up and slows down while MARK edits its
+  points. Moving a mark re-estimates the sample's original BPM from the marked length, and PTN follows it (the v2.00
+  decision "PTN and mark edits", unchanged; N1 moved no varispeed arithmetic, its object files are E3b's).
+- The N1 DIAG=1 run (build 90f5127, format 2; owner, 2026-12-14): THE REFERENCE REPORT for later test builds.
+  - 268 s since power-on, 13 intervals, 112.1 s sounding, written 9 times, no write failure.
+  - Load: 1,971 blocks, 1,833 passes; queue max 9 (interval #2: 11 voices, speed x channels 57.28, the run's heaviest);
+    467 passes with more than 1 waiting, 68 with more than 4, none with more than 16; 709 turn breaks.
+  - Rare paths: no card-read failure (forward, reverse, POL cache); 13 POL notes restarted at their own pitch.
+  - Voices: no slot on the stopping / waiting lists, no lone channel, no snapshot.
+  - Interval #13 (24 blocks, 0.0 s): a sound shorter than one 100 ms tick. Blocks open an interval when a voice
+    exists, but sounding time counts only the ticks that see something playing.
+
+## N2: the settings table (branch n2, off main at dcfdbbd; step 0: investigation, no code change)
+Base checked: same.sh -> same (N1), host tests pass.
+
+Decision (owner, 2026-12-14), replacing decision 3 of 2026-12-05 (one new settings file, older cards migrated): the
+settings stay in their separate files. N2 is the table and its engine only; the files keep their names, formats and
+sizes, and what N2 writes must be byte for byte what N1 writes. Why: nearly all the benefit is in the table. One
+file would cost more code (every old reader kept for the import, a new format on top; the writers it removes are
+~210 B), freeze what v2.30 sees at the day of the upgrade, leave a stale CHOP.BIN that v2.30's own check accepts
+(size, magic, checksum and fingerprint all pass on a file this code wrote), and put every setting behind one write.
+
+a. Today's paths, side by side (the spec the engine must reproduce).
+   - Load: the tick that finds vari_need_load set (it starts at 1: the first tick past the UI guard; load_stub
+     sets 2 after Roland's PAD_INFO load) reads VARISPD, CHROMA, MUTEGRP, PAN in that order, CHOP.BIN last and only
+     after Roland's own load. A load never writes and leaves every table "unchanged".
+
+     | File | Invalid when | Then | Per value |
+     |---|---|---|---|
+     | VARISPD | missing, short, other magic | all 0 | not range-checked; a pad whose fingerprint differs takes the speed of the first other pad stored with that fingerprint, else 0 (resync) |
+     | CHROMA | missing, short, other magic | all 0 | a bank goes off (source = 0; its channel, mode, fingerprint bytes stay) if the source is out of range or not in its bank, channel > 15, octave > 4, mode > 15, or another fingerprint (chr_check) |
+     | MUTEGRP, PAN | missing, short, other magic | all 0 | 0 if outside 0..10 / -50..+50, the pad is empty, or another fingerprint |
+     | CHOP | missing, short, other magic, checksum | no slot | chop_valid (chop's own) |
+
+   - Every tick after that, in this order: group and pan of a pad go to 0 if its fingerprint differs from the one
+     varispeed last saw; speed follows the sample (resync); chr_check; then the files due, in the order VARISPD,
+     CHROMA, MUTEGRP, PAN, and CHOP.BIN after them. A file is due 1 s after its table last changed, with the card
+     ready (10 ticks; CHOP.BIN 8 ticks after a bank was just chopped, so it is written first).
+   - Copy / exchange (Roland's workers, vari_xop): speed, group and pan are read before the job and written after
+     it, to the destination (both pads on exchange); the speed's fingerprint is set at once.
+   - A chopped bank: chop_tabs reads or writes the three values of its pads (the pads' own / the slices').
+   - Corners where the paths differ (all kept in N2 unless decided otherwise below):
+     1. speed follows a sample by fingerprint; group and pan only reset (they move through copy / exchange only);
+     2. speed is not range-checked at a load; group and pan are;
+     3. an empty pad keeps a stored speed; a group or pan on an empty pad loads as 0;
+     4. MUTEGRP / PAN take the fingerprints at the save; VARISPD and CHROMA keep theirs in the table;
+     5. a chromatic bank turned off by chr_check keeps its other three bytes;
+     6. VARISPD clears its timer after the write, the other three before it. A change made by the UI task while
+        VARISPD is being written is therefore not written until the next change (the others write it a second
+        later). Not visible in a single-threaded host test.
+b. The table and the engine (prototyped outside the repo to measure it; not tested for behaviour yet).
+   - One row per file, 24 B: path, the table in RAM (it starts with its magic), its unsaved-change timer, magic,
+     the bytes saved from the table, the stride of its per-pad values (0: not per pad), and a range lo..hi
+     (lo < hi: the file ends with the fingerprints taken at the save, and a value out of range or on another
+     sample loads as 0). Four rows: VARISPD, CHROMA, MUTEGRP, PAN (the order of loads and saves).
+   - The engine: st_file (one row's file read and checked as its row says, or written), the tick (the load of every
+     row; else the resets, resync, chr_check, and every row that is due), copy / exchange over the per-pad rows.
+     chop_tabs loops over the per-pad rows. Gone: vari_tick, vari_save, vari_xset, chr_load, chr_save, chr_tick,
+     tab_load, tab_save.
+   - Stays feature code: resync (corner 1), chr_check, pad_fp, chop's shadow and CHOP.BIN's load and save (it loads
+     only after Roland's own load, carries a checksum, is due by checksum and has the early write: as a row it would
+     need four flags of its own for three lines of chop_tick).
+   - A new per-pad setting afterwards (the envelope's attack and release as the example): a row and a path string
+     per file (24 + ~34 B), its RAM table, and its index in the per-pad list; the engine's code doesn't grow. By
+     hand today it would be ~150 B per setting (load, save, reset, copy / exchange, chop's shadow). One thing it
+     does not solve: CHOP.BIN stores 3 values per pad (real / cur [3][12]); a 4th changes CHOP.BIN's layout, which
+     is the envelope brief's question.
+c. Size, measured on the prototype with the build's flags (default and DIAG=1 alike):
+
+   | | Today | Prototype |
+   |---|---|---|
+   | vari_tick, vari_save, vari_xset, chr_load, chr_save, chr_tick, tab_load, tab_save | 896 | 0 |
+   | mute_tick (the tick) | 312 | 292 |
+   | vari_xop | 272 | 284 |
+   | chop_tabs | 116 | 120 |
+   | st_file | 0 | 268 |
+   | the table | 0 | 96 |
+   | **net** | | **-536 B** |
+
+   Settings code without chop: 2,104 -> ~1,570 B. RAM: unchanged (the same tables).
+d. "Byte-identical files" on the host: a new test with a mock card that holds all five files and logs every create
+   and write (tick number, path, bytes). Scenarios: no files; valid files; each file missing / short / wrong magic /
+   out-of-range values / other fingerprints; a change of each setting; changes of several in one tick; copy,
+   exchange, a failed job; delete and record over (a fingerprint change); a sample moved to another pad; a chopped
+   bank (chop, slice values, off); PAD_INFO reloaded; card not ready; a failing create. The log today's code
+   produces is recorded first (a golden file); the engine must reproduce it line for line. The existing tests that
+   call vari_tick / chr_tick / tab_load directly move to the tick entry.
+e. The build.
+   - Functions gone or changed in size sit before fixed items in two sections: mute_tick (-20) before chr_rseek
+     (audio path) in chrw; chop_tabs, chr_load, chr_tick, tab_save, vari_xset before the POL glue, the stubs and
+     the early functions in the vtable block. Left alone, those would shift.
+   - Proposed: in the default build the link script anchors every fixed item at its baseline address
+     (`. = offset;` before it: a gap if what precedes it shrank, a link error if it grew). The fixed items' addresses
+     go into src/tools/baseline.json, rewritten from N1 (object hashes dropped: the source changes).
+   - With every stub, early function and audio function anchored (as in N1), N2 changes no byte outside our own
+     areas against N1: all 57 patch sites keep their values. The price is gaps inside sections: ~20 B in chrw and
+     ~360 B in the vtable block (116, 108, 80, 48, 4 B; chop_tabs takes chr_load's place), usable again once the
+     packer learns to fill gaps. The alternative (only the audio path anchored) leaves ~140 B of gaps and frees
+     ~240 B at the vtable block's end, but stubs and early functions shift inside their areas and patch sites change
+     value, as in every feature build before N1.
+   - st_file (268 B) and vari_xop (284 B, no longer fits chopv's 272) get places from the packer.
+   - Check: the pinned audio functions' bytes in the linked image equal N1's (the tables they address don't move).
+f. The diagnostics build: fits (the same -536 B). The settings counters count the same events: VARISPD's write is
+   counted by file_io like the others (done / failed), a missing or invalid VARISPD / CHROMA by st_file.
+
+### N2, step 1: built (commits f385050 .. 73bfae8; untested on hardware)
+Owner's choices after step 0 (2026-12-14): VARISPD.BIN's timer restarts before the write, like the others' (corner 6
+unified: a change made during the write is no longer lost; no host test sees a difference); every fixed item
+anchored at its N1 address.
+- test_store (f385050): one session on the model card (now src/tests/mock_card.h, shared with test_chop), every file
+  written logged with its tick and a hash of its bytes, every table after each step; run_tests.sh diffs the log with
+  store_expected.txt, written by N1's code. Shown failing once (a save one tick early). Every later commit: the same
+  log.
+- The baseline is N1 (16c4713): src/tools/baseline.json holds the start of 26 fixed items (stub sections, the audio
+  path, chr_playmask, the early functions), the 14 pinned functions, the 57 patch sites and a SHA-256 of each of the 10
+  audio functions' bytes (their literal pools included). In the default build the packer puts an anchor
+  (". = offset;") before each fixed item. Shown: chr_vratio moved -> "audio path not as in the baseline: vari_fill";
+  chop_valid moved out of the vtable block without anchors -> chop_repoint and chr_page away; with them -> passes, a
+  gap.
+- The engine (3d912da, fc6c5ac, 5f4f1eb): st_rows (VARISPD, CHROMA, MUTEGRP, PAN, 24 B each), st_file, st_tick (the
+  one settings tick), st_xop (copy / exchange over the per-pad rows), chop_tabs over the same rows. Gone: vari_tick,
+  vari_save, vari_xset, chr_load, chr_save, chr_tick, tab_load, tab_save, and the recorder's diag_wr / DIAG_WR /
+  DIAG_SET_IF. Corners 1..5 kept as they were. Tests that called the old functions call st_tick / st_file.
+- The build on the way: a PLACEMENT naming a function no object has stops it; a data item may go into a code section
+  (the instruction check skips its extent). The packer's places for the new code are written into PLACEMENT
+  (fdb251b), so the layout tested is the committed one.
+- Size: the settings code 508 B smaller (code + read-only data 15,479 -> 14,971 B; DIAG=1 alike). RAM unchanged.
+- N2 against N1: 3,537 bytes differ, all inside our areas; every patch site, pinned function and audio byte as in N1.
+
+| Build (commit 73bfae8) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| N2 default | `e94ff321ed588e12dea7fead0712dbbf` | `d3287bf491086076aff283e27f162aa330bb7e6a27b3c67f3b2063d60073c516` | 16,963 |
+| N2 `DIAG=1` (identity 73bfae8) | `1602100401b8cf4039697af9fc8e409d` | `26b02e477de472a3d546dcdd33c25b3c9dbec175f0005305a90ef6463d899c80` | 17,742 |
+
+- Free, default build: 4,552 B (N1: 4,768), plus 724 B of gaps the anchors leave inside sections (312 B where
+  mute_tick was in chrw before chr_rseek, the rest in the vtable block where chr_load, chr_tick, tab_save, vari_xset
+  and chop_knob were): 5,276 B in all. Largest free pieces: 768, 420, 404, 336, 308, 288, 248, 220 B (N1: 768, 420,
+  404, 348, 336, 308, 292, 220). The gaps are usable once the packer learns to fill them, or by unpinning.
+- The diagnostics build on N2: fits (no anchors there); the packer moves vari_ev and chop_fits for the recorder.
+  Free 3,896 B. Heap RAM 3,696 of 4,096 B, as before.
+- same.sh: "unconfirmed" with N2's hash until the hardware OK.
+
+#### N2 hardware checklist (for the owner; the result goes here)
+Keep a backup of the card, and N1's file (out/n1/sp404sx_up.bin) at hand.
+
+On the N2 default build (out/n2/sp404sx_up.bin):
+1. Install it on a card set up on N1 (speeds, mute groups, pans, a chromatic bank in MON and one in POL, a chopped
+   bank): every setting as it was.
+2. Change some of each; power cycle: as set.
+3. Copy / exchange / delete / record over a pad with a speed, a group and a pan: as on N1.
+4. A chopped bank: chop, re-slice, change a slice's speed / group / pan, power cycle, chop off.
+5. A card with no settings files: everything at default; each file appears after its first change.
+6. The card back in N1: the settings as N2 left them, changes included. Then N2 again.
+7. The regression as for N1: varispeed (CTRL 3, PTN), the chromatic menu and keys (MON and POL), mute groups, pan,
+   chop mode, copy / exchange / delete, a pattern, resampling.
+8. The file comparison, once on N1 and once on N2, each time starting from the same card backup. Use pads that
+   hold samples on your card (the same pads both times) and an empty pad for the copy:
+   1. restore the card backup; install the build; boot;
+   2. pad A1: TIME/BPM page, CTRL 3 fully right (PTN); pad A2: CTRL 3 fully left (OFF);
+   3. pad A1: SHIFT + MARK, CTRL 1 to `M 3`; pad A2: `M10`;
+   4. pad A1: SHIFT + START/END/LEVEL, CTRL 3 fully left (`L50`); pad A3: fully right (`R50`);
+   5. pad B1: SHIFT + TIME/BPM (chromatic): CTRL 2 to `POL`, CTRL 3 octave fully right (+2);
+   6. copy pad A1 onto the empty pad;
+   7. exchange pads A2 and A3;
+   8. pad C1: SHIFT + MARK, CTRL 2 `EqL`, CTRL 3 `C 4`, REC; then slice C2: CTRL 3 fully right (PTN);
+   9. wait 5 s; power cycle; wait 5 s; power off;
+   10. copy VARISPD.BIN, CHROMA.BIN, MUTEGRP.BIN, PAN.BIN and CHOP.BIN from /ROLAND/SP-404SX/SMPL/ off the card.
+   Send me both sets: they should be equal, byte for byte.
+
+On the N2 DIAG=1 build (out/n2-diag/sp404sx_up.bin, identity 73bfae8):
+9. The diagnostics checklist (one test per interval, at least 4 s of silence between); compare its report with N1's
+   reference.
+10. By ear: the same as the default build.
+
+If a setting is lost or wrong, stop and note which and how; N1 is the fallback.
+
+#### N2 on hardware: the default build (owner, 2026-12-17)
+- "All seems good": the default build's checklist (items 1..7). N2 is the default build's baseline now (same.sh:
+  SHA-256 d3287bf491086076...). src/tools/baseline.json stays as written from N1: N2 keeps every fixed item, patch
+  site and audio byte of it.
+- The file comparison (item 8): skipped (owner's call); the host test (test_store) stands for it.
+- The N2 DIAG=1 run (build 73bfae8, format 2; owner): 99 s, 6 intervals, 60.2 s sounding, written 4 times. A light run:
+  one voice at a time (queue max 1, speed x channels max 1.47), 38 turn breaks. No card-read failure, no DIAG.BIN
+  write failure, no slot stuck, no lone channel, no snapshot. Not a test under the reference's load (N1's: 11
+  voices, queue max 9); N2 leaves the audio path's bytes as N1's (checked by the build) and its settings code runs in
+  the tick, so N1's reference stands.
+
+## N3: the dispatchers (branch n3, off main at 2d39bd9; step 0: investigation, no code change)
+Base checked: same.sh -> same (N2), host tests pass.
+
+Decisions (owner, 2026-12-17, on my recommendations): the plan's N3 split in two, N3 = the dispatchers (UI and tick
+hook points; the audio path's bytes stay N2's), N3b = the voice table (it rewrites vari_fill, pan_fill and the POL
+glue's chr_pv indexing: another kind of proof); scope: the chained hook points and the page entries beside them; the
+note path's single-feature hooks stay; size: not larger than today, else stop at step 0.
+
+a. The hook points in scope, as they are:
+
+   | Hook point | Today | Shape |
+   |---|---|---|
+   | TIME/BPM event (ev_stub) | pan_event -> vari_ev (chromatic: SHIFT + TIME/BPM, its menu, keys) -> vari_event | a chain: each returns 1 (taken) or 0 (Roland's), or calls the next |
+   | TIME/BPM display (disp_stub) | vari_display asks chr_menu first | a two-line chain inside one function |
+   | TIME/BPM enter / refresh (pan stubs) | pan_led: Roland's, then the pan menu's LEDs | one feature |
+   | Play page event (pev_stub) | mute_page_event (the mute group / chop menu) -> chr_page_event -> Roland's | a chain (the menu takes an event by returning 0 without calling Roland's) |
+   | Play page refresh (pref_stub) | mute_page_refresh -> chr_page_refresh -> Roland's, then the mute menu redrawn | a chain with a step after it |
+   | Play page enter (pen_stub) | chr_page_enter: Roland's, then chromatic's, pan's and the mute menu's state reset | one function, three features' state |
+   | Tick (tick_stub) | chop_tick (early, pinned): the guard, RAM clear, chop's load preparation, st_tick, CHOP.BIN, chop's work | chop's code runs before and after the settings tick |
+   | Copy / exchange (xcopy / xexch stubs) | chop_xop: refuses, or wraps the job (a slice copied: its file, two passes) around st_xop | chop wraps the settings code |
+
+   Only three are plain chains (TIME/BPM event, play page event, play page refresh). The tick and copy / exchange
+   are wrappers by nature (chop mode's work is around the settings', not before it), the display and the play page
+   enter are one function each.
+b. The dispatchers (prototyped outside the repo): tb_event (pan, chromatic, varispeed; each returns 1, 0 or NEXT),
+   play_event (the menu: taken or not; chromatic's want / show; Roland's), play_refresh (Roland's, C.ON, the mute
+   menu). Adding a feature to one of them afterwards: one line, plus its handler returning NEXT for what isn't its.
+d. Size, measured with the build's flags: tb_event +60, play_event +56, play_refresh +48; the features lose their
+   chain calls: pan_event -16, vari_ev -12, mute_page_event -28, chr_page_event -20, mute_page_refresh -48 (gone),
+   chr_page_refresh -12. Net **+28 B** (default and DIAG=1 alike). With tail calls allowed in them: +40 B (each tail
+   call copies an epilogue: why the size flags turn them off). The display and the play page enter as dispatchers
+   would only add more.
+   What they would buy, from the plan's "How each feature lands": of the eight features, only MFX on the effect
+   buttons joins an existing chained hook point (the play page event). The envelope joins the fill (audio path, N3b /
+   its own brief); every other feature brings new hook points (the pattern pages, the resampling page, the backup
+   and recorder filters), which get their own entry anyway (the two resampling features share one page: a dispatcher
+   there from the start).
+c, e, f not done: stopped here by the size rule.
+- Decision (owner, 2026-12-17, on my recommendation): no N3 build. A chain becomes a dispatcher in the brief of the
+  feature that joins it (the play page event with the MFX buttons). Next: N3b, the voice table.
+- Decision (owner, 2026-12-17, on my recommendation): no N3b (the voice table) either. Each per-voice table keeps
+  itself in step on its own (vari_vs and pan_gl notice a new note or a loop restart by the feeder's cursor in the
+  fill; chr_pv is set at a fresh voice start; chr_vpos by the reverse seek), and the envelope's level and phase fit
+  the same way, as one more 12-entry table set at a fresh voice start. One record per voice would rewrite vari_fill,
+  pan_fill and the POL glue without enabling anything; revisit it only when a feature needs several per-voice fields
+  to move together. The neutral builds end here (N1, N2); next: the features, Backups first.
+
+## Backups (branch backups, off main at 75d9e97; step 0: investigation, no code change)
+Base checked: same.sh -> same (N2), host tests pass. Owner's choices (2026-12-17): a backup with no settings files
+loads as defaults; a change not yet written is written before Backup Save; DIAG.BIN stays out of backups.
+Traced in the official image (the earlier BACKUP_FEASIBILITY note was never in the repo).
+
+a. Roland's backup, as it is:
+   - A backup is not a copied folder: Backup Save packs the files into container files /BKUP/BKUP<slot>/BKUP<nn>.bin
+     (0x0C0F49D0 "%s/BKUP%02d.bin", slots "/BKUP/BKUP%1X"); each entry carries the file's full path and its bytes,
+     the container ends in a 16-byte tag (XOR 0xFF: "ROLANDSYNARCNEXT" / "...CEND").
+   - Save 0x0C08135C (called through the literal 0x0C0C182C, loaded only at 0x0C0C160E, by the backup page's step
+     0x0C0C157C: UI task): the file list (0x0C081174: SMPL and PTN scanned, a file kept if the name filter passes,
+     subfolders skipped, full paths + sizes into 0x0C164FD4), their total against the card's free space
+     (0x0C0D2E44; too little: -1), /BKUP and the slot's folder made (0x0C0D28A8), the slot emptied, then packed. The
+     page deletes the old slot first (0x0C0825CC).
+   - Load 0x0C0821DC (literal 0x0C0C121C, loaded only at 0x0C0C11C0, page step 0x0C0C0FEC: UI task) -> the
+     extractor 0x0C081A50: the backup's containers checked (tag), a space check (0x0C081950: the files there now,
+     through the same scanner and filter, will make room), then **/ROLAND/SP-404SX/SMPL and PTN deleted whole**
+     (0x0C0818F4 -> 0x0C082790: every file and subfolder, unfiltered, then the folder) and made again, then every
+     entry written to "/" + its stored path (R_CREATE + write; no filter on the way back).
+   - Delete 0x0C0825CC: the slot's folder deleted whole. Factory restore (0x0C082414, FCTRY%02d.bin) goes through
+     the same extractor.
+   - Around Save and Load the page turns the tick loop off (0x0C0EF4AC) and back on (0x0C0EF4BC): our tick (and
+     Roland's PAD_INFO auto-save) don't run during them.
+b. The filter 0x0C08104C (one caller: the scanner, 0x0C081254; used by Save and by Load's space check only): passes
+   PAD_INFO.BIN and STPINFO.BIN (strcmp through its own literal 0x0C081138 = 0x0C0F2F4C, the only word in the image
+   with that value, loaded only at 0x0C081052 / 0x0C081062), 12-character "PTN*.BIN" / ".bin", and 12-character
+   names starting A..J ending .WAV / .wav / .AIF / .aif. Our names (VARISPD.BIN 11, CHROMA.BIN 10, MUTEGRP.BIN 11,
+   PAN.BIN 7, CHOP.BIN 8 characters) pass nothing.
+c. So today: Backup Save leaves the five files out; Backup Load deletes them with the SMPL folder (every setting
+   lost: the tick then finds no files and starts at defaults); Backup Delete: not concerned. A backup holds Roland's
+   files only, so after a Load nothing of ours comes back.
+d. The design: three literal hooks, UI task only, nothing early.
+   - bk_stub at 0x0C081138 (the filter's strcmp): bk_name(name, ref, strcmp): our five names compare equal (the
+     filter passes them as it passes PAD_INFO.BIN); anything else as Roland's strcmp. The names: st_rows' paths and
+     chop's, after "/ROLAND/SP-404SX/SMPL/" (no second list: a later row is in backups by itself). With them in the
+     list, Save packs them, Load's space check counts them, and Load writes them back from the backup's paths.
+   - bks_stub at 0x0C0C182C (Save) and bkl_stub at 0x0C0C121C (Load): bk_job runs one tick of ours (chop_tick with
+     ms = 1000: the 1 s wait counted as over, so every file with a change is written, CHOP.BIN included) before
+     Roland's job. The tick loop is off by then, so nothing runs beside it. Before Load it also leaves nothing pending
+     that the tick could write into the restored folder when it resumes.
+   - A backup with no settings files (stock, v2.30, older): Load deletes ours with the folder and writes none back:
+     every setting at default (choice 1), with no code of ours. DIAG.BIN is in /ROLAND/SP-404SX, outside SMPL: never
+     scanned, never deleted (choice 3).
+   - Compatibility: a backup made with this build, loaded on stock, writes our files into SMPL (stock ignores them;
+     v2.30 reads the four it knows and CHOP.BIN, in the formats it wrote them: its settings come back too).
+   - Open: whether Roland reloads PAD_INFO after a Load (our load_stub then re-reads the restored files). Not proven
+     from the code (the page's after-load calls go to the sequencer's objects); the hardware checklist shows it (the
+     settings as saved without a power cycle). If not, bkl_stub sets vari_need_load = 2 after the job (a few bytes).
+e. Chop mode: Save holds PAD_INFO.BIN and CHOP.BIN as written together (bk_job writes CHOP.BIN first if it changed);
+   Load restores both, and the reload places the slices as at power-on. Roland closes every pad's buffer before the
+   folder is deleted (its own pads' files are open too); the slices' buffers are Roland's buffers: to confirm on
+   hardware (a chopped bank in the checklist).
+f. Size (prototype, the build's flags): bk_name 80 B, bk_job 44 B; three ENTRY stubs and their literals ~48 B:
+   ~170 B. No RAM. Three new HOOKS rows (literal; stock values and loads as above; UI task). Host tests first: the
+   filter modelled with bk_name as its strcmp (our five names pass, Roland's names as before, DIAG.BIN and near
+   misses don't); bk_job on the model card (a pending change written before the job, CHOP.BIN first, nothing when
+   nothing is pending, nothing while a load is pending). Not testable on the host: Roland's packing, the folder
+   deletion, the page and the tick loop: the hardware checklist.
+g. The diagnostics build: fits (free 3,896 B).
+
+### Backups, test build A (commits e1306c1 .. bd1a2e7; untested on hardware)
+- feat/backup.c: bk_name (the backup filter's strcmp: our five files compare equal; 80 B) and bk_job (one tick of ours
+  with the 1 s wait counted as over, before Save / Load; 44 B). Three literal hooks (bk_stub 0x0C081138, bks_stub
+  0x0C0C182C, bkl_stub 0x0C0C121C), stubs in led; each row shown refusing a wrong image. test_backup: written first,
+  shown failing, then passing.
+- Found while testing: with every timer due at once, the tick writes the settings files, then CHOP.BIN (the normal
+  tick writes CHOP.BIN first after a chop only because its timer starts earlier). Kept (the window is a few ms, right
+  after a chop); stated in the code.
+- The patch-site check holds N2's 57 sites to their values and lists the new ones (into the baseline after the
+  hardware OK). Build A against N2: 185 bytes differ, all inside our areas or at the three new sites.
+- Not settled from the code: whether Roland reloads PAD_INFO after a Load (our load hook then re-reads the restored
+  files). The checklist shows it. A forced reload after Load was rejected: run before Roland's reload, chop's check
+  would turn a restored chopped bank off and write that.
+
+| Build (commit bd1a2e7) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Backups A default | `10cfa990d81da9b9896e941a6dd4eaad` | `0abffb69b39e37030a43ae337d6c86dfff84a6bf3bf4f5209a0d7d810fbc5119` | 17,148 |
+| Backups A `DIAG=1` (identity bd1a2e7) | `80d8fb750c0d0b4fb60c0dd144a708ae` | `536bea032822e11e15e753d223e96208a69184c1bd2467d9eaa83fd4a2f9658c` | 17,916 |
+
+- Free, default build: 4,368 B (N2: 4,552) plus 724 B of gaps; largest pieces 768, 420, 344, 336, 308 B.
+
+#### Backups hardware checklist (for the owner; the result goes here)
+First copy the whole card to a computer; keep N2's file (out/n2/sp404sx_up.bin) at hand. On build A
+(out/backups-a/sp404sx_up.bin):
+1. Set speeds, mute groups, pans, a chromatic bank (MON and one POL) and a chopped bank. Backup Save to a free slot.
+2. Change every one of those settings and delete a sample. Backup Load that slot: the samples and every setting as
+   saved, the chopped bank chopped, **without a power cycle** (if the settings only come back after one, tell me:
+   that is the open point).
+3. Load a backup made before this build (on N2 or v2.30; it has no settings files): samples as saved, every setting
+   at default, nothing odd.
+4. Change a setting and start Backup Save within a second: Load that backup later: the change is in it.
+5. Backup Delete a slot: gone, as on stock.
+6. Backup Save with the card nearly full: Roland's message, as on stock; the card unharmed.
+7. On N2 (or v2.30), load a backup made with build A: works as today (v2.30 also gets its settings back).
+8. The regression as for N2 (varispeed, chromatic MON / POL, mute, pan, chop, copy / exchange / delete, a pattern,
+   resampling).
+On the DIAG=1 build (out/backups-a-diag/sp404sx_up.bin, identity bd1a2e7): the diagnostics checklist, with a load
+test this time (POL chords), against N1's reference report.
+If a backup or a setting comes out wrong, stop and note which; N2 is the fallback, and the card copy.
+
+#### Backups on hardware: test build A (owner, 2026-12-17)
+- "Backup seems fine": the checklist's backup items pass. After a Backup Load the settings came back at once, without
+  a power cycle: Roland reloads PAD_INFO after a Load (the open point of step 0, settled), and load_stub re-reads the
+  restored files.
+- The DIAG=1 run: skipped (owner's call).
+- Build A is the default build's baseline (same.sh: 0abffb69b39e3703...). src/tools/baseline.json gains the three
+  backup patch sites and the stub section's address (.text.bkstubs), so later builds keep them.
+
+## Chromatic notes in patterns (branch ptnkeys, off main at 99f52c9; step 0: investigation, no code change)
+Base checked: same.sh -> same (Backups A), host tests pass. Owner's choices (2026-12-17): a recorded key is resolved
+when the pattern plays (the bank's source and octave then; bank off: the pads themselves); MIDI notes are recorded
+only when they fall on the bank's 12 keys (a spare field for any note: to look for, a follow-up); pattern and live
+notes as stock treats a pad (a note is its pitch, owned by its latest trigger).
+Traced in the official image.
+
+a. Recording.
+   - A pattern's note is MIDI-like: a note number and a channel value. 0x0C0F1610(channel, note) maps it to a pad:
+     channel 0, notes 47..106 -> pads 0..59; channel 1, 47..106 -> pads 60..119; anything else -1 (no pad).
+   - The recorder is fed by Roland's note handler 0x0C089330 itself (calls at 0x0C0893EC / 0x0C08942C, and seven
+     other places) through the tap 0x0C0B9E60(event): kind 3 (MIDI) and 6 (panel) are converted (0x0C0B9CD4) and,
+     while recording (0x0C13B280 == 1), given to 0x0C0B9248, which keeps an event only if the filter 0x0C0B8D2C says
+     1: the note mapped to a pad, and Roland's "has a sample" test 0x0C0903D4 through the filter's own literal
+     0x0C0B8E84 (the only load: 0x0C0B8D5C).
+   - So today: on the pattern record page chromatic keys are not chromatic at all (chr_page() is 0 there: the pads
+     play as stock), a key on an empty pad is not recorded (no sample), a key with a sample is recorded as its pad,
+     and a MIDI note on a chromatic bank's channel never reaches the recorder (chr_note takes it before Roland's
+     handler).
+b. Playback. The engine 0x0C0B2F78(event): a note off (byte 4 >= 128) is forwarded only if the pad's GATE is on
+   (R_GET(38, pad) through its own literal 0x0C0B31A8, the only load 0x0C0B2FA0); note ons always. The forwarder
+   0x0C0BBC28 makes a note event of kind 2, which comes through the note handler (our chr_note sees it) to Roland's
+   play request (chr_request: kind 2 is not resolved as a key today) and release (chr_release).
+c. MON / POL. With a pattern's key resolved like a panel key (chr_keydown: the bank's key state, the pending pitch;
+   chr_play tags the voice with the key pad + 1), the pattern's note and the live key of the same pad are the same
+   note with the same owner, as one pad is on stock: the later trigger restarts it and either release stops it
+   (GATE on). Different pitches: independent in POL, newest wins in MON. No new owner value is needed.
+d. The design.
+   - chr_note brackets Roland's handler for kind-2 events (a flag, as chr_st.sub for SUB PAD): inside it, keys are
+     resolved whatever page is shown (chr_ok), so chr_request, chr_play and chr_release treat the pattern's note as
+     the key it is. chr_request takes kind 2 for keys.
+   - The pattern record page counts as a page where keys play (chr_page), so what is recorded is what is heard.
+   - Two literal hooks: the recorder filter's "has a sample" (0x0C0B8E84): a key of a chromatic bank counts as
+     having one; the engine's GATE lookup (0x0C0B31A8): a key answers with its source's GATE (as HOLD's lookup does,
+     but whatever the page).
+   - MIDI: chr_note, for a note of a chromatic bank's channel that is one of its 12 keys, also gives the recorder's
+     tap 0x0C0B9E60 a MIDI event of that key's pad (a call to Roland's tap, not a hook).
+   - Nothing in the pattern but Roland's own events (the key pads): stock and v2.30 play such a pattern as pads.
+   - Estimate: ~200..250 B, one byte of state, two new patch sites. Runs in the note handler's task and the
+     sequencer engine's (reads tables only there).
+e. Still to settle in step 1 (trace or hardware): whether the engine or the note handler drops a kind-2 note on of an
+   empty pad before chr_request sees it; the converter's handling of the panel event on the record page; which pages
+   a pattern can play under (keys are resolved on all); HOLD and pattern notes; a bank both chopped and in a pattern.
+f. For the follow-up question "any MIDI note": the channel value is the spare field. Stock's map gives no pad for a
+   channel above 1 or a note outside 47..106, and playback then drops the event. A note of any pitch could be stored
+   as (note, a channel value of ours). Not proven: that stock's playback, quantize and pattern edits ignore such
+   events cleanly; needs its own trace and a stock hardware test before anything is built on it.
+
+### Chromatic notes in patterns, step 1: the panel keys (commit 4bdaed2; untested on hardware)
+- Traces asked for with step 1:
+  - Roland's note handler 0x0C089330 maps a kind-2 note to its pad and calls 0x0C0892AC(kind, pad, velocity): the
+    release request at velocity 0, else the play request, with no sample test before our hook (an empty key pad
+    reaches chr_request).
+  - Correction to step 0 a: the recorder's tap 0x0C0B9E60 is called by the note handler only for SUB PAD (0x0C0893EC /
+    0x0C08942C); presses and MIDI notes are tapped where they are made (the pad scan: 0x0C0F16DC, 0x0C0F18CA,
+    0x0C0F1B4C, 0x0C0F1C80, 0x0C0F1EF0, 0x0C0F228C; the MIDI receiver: 0x0C0F2568).
+  - The converter 0x0C0B9CD4 keeps a MIDI note's number and stores its channel minus the SP's (param 2), 0..15, with
+    bit 7 (panel: bit 6). A note on a chromatic bank's channel is therefore (note, channel 2..15) at the filter: no pad,
+    dropped.
+  - HOLD (0x0C0F1D50) acts on panel presses only: a pattern's notes don't pass it. A pattern's note on a latched key
+    is the key's note, as a pattern playing a latched pad on stock. Chopped banks: untouched (chop_shut isn't asked for
+    kind 2, as before).
+- Built: see the commit. A consequence of "resolved at playback": a pattern recorded before its bank was chromatic
+  plays through the bank's keys once it is (the source's own pad too: it is the key of its position), as the pads do
+  live.
+- MIDI recording, for the owner to decide:
+  1. the 12-key rule (decided 2026-12-17): the event must be rewritten into the key pad's before the recorder (a hook
+     at the MIDI receiver's tap call); the pattern holds only Roland's events.
+  2. any note: let the filter pass a note on a chromatic bank's channel as it is. The pattern then holds (note,
+     channel 2..15); playback resolves it as the MIDI note (any pitch, the bank found by channel). Stock's playback
+     drops such an event (the note handler's map gives no pad: read). Not traced: Roland's pattern edits (quantize,
+     erase, copy) on such events.
+
+### Chromatic notes in patterns, test build A (commits 4bdaed2 .. c6abc83; untested on hardware)
+- MIDI recording: option 2 (owner, 2026-12-17: any note, on condition of the trace). The trace: the map 0x0C0F1610
+  has five users, and each checks for "no pad" before using it (note handler: dropped; sequencer note off: forwarded
+  without the GATE lookup; playback dispatcher 0x0C0B8C0C: its per-pad table 0x0CDADEC0 only below 120; the
+  recorder's filter; the pad side). Limit: erasing by pad doesn't match such a note (no pad); erasing the pattern does.
+- Three hooks: ptnhas_stub 0x0C0B8E84, ptnmap_stub 0x0C0B8E80, ptnget_stub 0x0C0B31A8 (stubs in led). One byte of
+  state (chr_st.ptn). Space taken against Backups A: about 400 B (free 4,368 -> 4,076 B, and 104 B of the gaps,
+  724 -> 620 B); changed program bytes 17,148 -> 17,454. Build A against Backups A: 1,424 bytes differ, all inside our areas or at the three new sites.
+
+| Build (commit c6abc83) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns A default | `1b63dcfdaf5020f80245f8fb678ce8f2` | `b883948c8511bc4edbbcc2088d60b3321fb4bdece25a50a652b28fbe6fbc7757` | 17,454 |
+| Chromatic patterns A `DIAG=1` (identity c6abc83) | `0692abe5afb771afd9acf1795dcb6d3f` | `a4056b4fa0b677c871799c400b282744e6abd0d709a9b6e775e32d482088f993` | 18,329 |
+
+#### Chromatic patterns hardware checklist (for the owner; the result goes here)
+With a copy of the card and Backups A's file (out/backups-a/sp404sx_up.bin) at hand. On build A
+(out/ptnkeys-a/sp404sx_up.bin):
+1. A MON bank: record a pattern playing its keys (a melody, some keys on empty pads). The keys sound chromatic while
+   recording. Play it back: as played.
+2. A POL bank: record chords. Play back: as played.
+3. Note lengths: short and long notes, with GATE on and with GATE off at the source: as recorded (GATE off: each
+   note plays to its end).
+4. Over a playing pattern, play keys live, in the same bank (the same key too) and in another bank.
+5. While it plays: change the bank's octave, then its source, then turn chromatic off: the pattern follows (off: it
+   plays the pads themselves, empty ones silent). Turn it on again.
+6. MIDI: record notes on the bank's channel, inside and well outside the 12 keys' range (two octaves up and down).
+   Play back: every note at its pitch.
+7. Erase: hold-pad erase of a key's notes; erasing a whole pattern holding MIDI notes.
+8. Quantize / pattern length settings while recording keys and MIDI notes: nothing odd.
+9. Pattern chains, a tempo change, resampling a playing pattern, HOLD on a key while the pattern plays it.
+10. **On stock or v2.30** (or Backups A): play the patterns made above. Keys play as the pads themselves; the MIDI notes
+    are silent; nothing hangs or crashes. Edit and save one there, then play it on build A again.
+11. The regression as for Backups A.
+On the DIAG=1 build (out/ptnkeys-a-diag/sp404sx_up.bin, identity c6abc83): a POL pattern of chords at octave +2,
+looped a minute, with live notes over it; send me its DIAG.BIN (against N1's reference report).
+If a pattern plays wrong, or anything on stock misbehaves with these patterns, stop and note what.
+
+#### Chromatic patterns on hardware: test build A (owner, 2026-12-18)
+- "It looks to be working." Build A is superseded by the owner's refinements (build B), so it is not made the baseline.
+- Decided for build B: (1) the pad of the exact note lights, not the source (a note outside the octave shown: no pad);
+  (2) with chromatic mode off, a pattern still plays its recorded chromatic notes at pitch, the source pad lighting;
+  on again: as (1). So every chromatic note (keys too) is stored as pitch + bank, not as its key pad: recorded keys
+  are silent on stock / v2.30 (accepted), and an off bank remembers one source (bank-level memory; per-pad memory in
+  the velocity byte was set aside). (3) Changes to the source sample apply to all its notes: already so.
+- Chop mode's slices persisting in patterns after chop is off: left out (a slice needs a pad's preload buffer; set
+  aside until a card-read delay is measured).
+
+### Chromatic patterns, build B: investigation (no code change)
+- Pad lights. Roland lights a pad through 0x0C095348(pad, on): the pad's bank and index (0x0C0F167C), and if that bank
+  is the one shown (R_GET(53)), the LED (0x0C0BDCCC(index, on)); "off" also ends MARK's pad (0x0C131B98). Two callers,
+  each through a literal: play_pad 0x0C084974 at 0x0C084B2A (on, at a voice's start) and the voice stop 0x0C084400 at
+  0x0C0844DE (off). POL's own stop (chr_vstop, poly.c) already calls it itself. Design: both literals -> one stub ->
+  for a chromatic source with keys on, the key of the note starting / stopping (pitch less the bank's octave, 0..11,
+  else no pad) instead of the source; the lit key kept with the voice (chr_pv's spare byte; MON: per bank) so the off
+  finds it after an octave change. Keys off: Roland's call as it is (the source lights).
+- Storage. Every chromatic note as (note = pitch as a MIDI note, 60 = the source's own; channel = 2 + bank), which no
+  Roland reader takes for a pad. One hook at the recorder's input (the literal at 0x0C0B9A80, the only caller of
+  0x0C0B9248; the event there is the recorder's own 8-byte copy): a key pad's event and a chromatic channel's MIDI
+  note are rewritten. The filter's map hook stays (channel 2 + bank: the bank's source). Gone from build A: the
+  "has a sample" hook, the GATE lookup hook, the kind-2 bracket and chr_st.ptn (a pattern's pad notes are pads again,
+  as stock). Playback: chr_note, kind 2, channel 2..11: the bank's source at the note's pitch, as a MIDI note is
+  played. Limit: a MIDI note on a chromatic channel below the SP's own is dropped by Roland's converter before the
+  recorder (channel - own must be 0..15).
+- "Off" with memory. Off = a flag (mode bit 4) with the source kept; v2.30 and earlier builds read mode > 15 as an
+  invalid bank and turn it off, which is the same thing to them. With the flag: no keys, no MIDI channel (and it
+  isn't reserved), no C.ON, HOLD and the play mask as plain pads; chr_srcbank, the pitch and the voices as now, so a
+  pattern's notes play. A source whose sample changed (fingerprint) is forgotten as today; chopping the bank forgets
+  it.
+- The catch: POL's cache. A POL bank keeps its source's card pieces in the bank's other 11 head buffers (pol_step),
+  which is what makes chords of a long sample at a high pitch play cleanly (build E1). An off bank's pads play
+  again, so the cache is given back: a pattern's POL chords of a long sample at a high octave, in an off bank, are
+  back to the pre-E1 state (late or flammed notes). Short samples (no card pieces) and MON are not affected.
+- Decided (owner, 2026-12-18): the POL cache of an off bank: option A (while off, the cache keeps only the bank's
+  empty pads; pads holding samples are given back), as build C with its own load test. Build B: pad lights, the new
+  storage, off with memory, an off bank giving its whole cache back for now. A dedicated cache in Roland's heap
+  (needs a measurement of how full the heap gets) stays an idea.
+
+### Chromatic notes in patterns, test build B (commits 8f2f0c6, 6a8e61b, b08bfde; untested on hardware)
+- B1 storage: every chromatic note (keys and MIDI) as (60 + semitones, channel 2 + bank); hooks ptnrec_stub
+  0x0C0B9D44 (the recorder's input) and ptnmap_stub 0x0C0B8E80. A MIDI note on any other foreign channel is not
+  recorded (its stored channel could be a bank's). A pattern's pad notes are Roland's again. Build A's two other
+  hooks, its kind-2 bracket and chr_st.ptn are gone. Patterns recorded on build A don't carry over.
+- B2 off with memory: mode bit 4 (CHR_OFF), source / octave / MON-POL kept; no keys, MIDI channel, C.ON, play mask,
+  POL cache; a pattern's notes still play (Roland's per-kind page check 0x0C0BDD1C asked first); on again: what it
+  had. A changed sample or chopping the bank forgets it. v2.30 and earlier builds: mode > 15 = invalid = off.
+- B3 pad lights: padled_stub at Roland's two pad light calls (0x0C08452C, 0x0C084D2C); the keys of the notes sounding
+  at the octave shown; off banks: the source's pad (Roland's own). Synced also by the tick (a stolen voice makes no
+  light call: stale for up to 100 ms). Known: when another bank is shown and the chromatic bank shown again, Roland
+  redraws the pads from its own state (the source's pad) until the next note event.
+- Size: free 4,368 (Backups A) -> 3,096 B, gaps 724 -> 768 B; changed program bytes 17,148 -> 18,281. 20 B of heap
+  RAM (chr_lit, last in the block). The dump texts' request is chr_knob alone, the effects tables' without
+  chr_padkey (the menu functions grew). The packer moves 6 existing functions (not written into PLACEMENT yet).
+- Build B against Backups A: 7,752 bytes differ, all inside our areas or at the four new sites.
+
+| Build (commit b08bfde) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns B default | `702e8a128cc34828f67e9f43d112c7ec` | `14d036cc48b4753ab5d853fbb2b20a3fe9deaa64d94a9446154a02a33cc4e56e` | 18,281 |
+| Chromatic patterns B `DIAG=1` (identity b08bfde) | `4da4e46adec0ad2cac034912d5b5b866` | `4c61b090991ce6ad357e747e6bfa42a2b622e6df494cf0c37ac03cd6fffb60b0` | 19,118 |
+
+#### Chromatic patterns hardware checklist, build B (for the owner; the result goes here)
+With a copy of the card and Backups A's file at hand. On build B (out/ptnkeys-b/sp404sx_up.bin). Record new patterns
+(build A's don't carry over).
+1. Pad lights, live: in a MON and a POL bank, each key lights its own pad while its note sounds, not the source's;
+   chords light every key; a release darkens only its key. Change the octave (CTRL 3) under a held note.
+2. Pad lights, MIDI: notes inside the octave shown light their key; notes outside it sound and light nothing.
+3. Record a melody (MON) and chords (POL), with keys on empty pads; play back: as played, the keys lighting.
+4. MIDI recorded at any pitch (two octaves up and down): every note back at its pitch.
+5. Chromatic OFF (CTRL 2 left): the bank's pads are plain pads (play one); the pattern still plays its chromatic
+   notes at pitch, the source's pad lighting. The source's own pad pressed: its own pitch.
+6. ON again (SHIFT + TIME/BPM on the source, or CTRL 2): octave, MON / POL and channel as they were; lights as in 1.
+7. Power cycle with a bank off: still off, still remembered; the pattern still plays.
+8. While a pattern plays: change the octave, then the source's speed (varispeed) and its start point: every note
+   follows. Make another pad of the bank the source: the pattern plays that pad.
+9. A long sample in POL at octave +2, chromatic OFF, a pattern of chords: expected to flam (the cache is given back:
+   build C). Note how bad.
+10. Show another bank and come back while notes sound: note what the pads show.
+11. Erase, quantize, chains, tempo, resampling, HOLD, as for build A.
+12. On stock, v2.30 or Backups A: play these patterns: chromatic notes silent, pad notes as pads, nothing hangs. A
+    card with an off bank on v2.30 / Backups A: the bank is off there, nothing odd.
+13. The regression as for Backups A (chromatic MON / POL live, chop, mute, pan, varispeed, backups).
+On the DIAG=1 build (out/ptnkeys-b-diag/sp404sx_up.bin, identity b08bfde): a looped POL chord pattern at octave +2
+with live notes over it; send its DIAG.BIN.
+
+#### Chromatic patterns on hardware: test build B (owner, 2026-12-19)
+- The pad lights didn't work: any key lit only the source's pad; MIDI notes lit nothing.
+- Owner: revert "off with memory" for now: chromatic mode must be on for a pattern's chromatic notes to play.
+  (So build C of the earlier plan, the off bank's cache, is not needed.)
+
+### Chromatic notes in patterns, test build C (commit c0c34ea; untested on hardware)
+- Why the lights failed: the pages draw the pad lights from the playing pads' mask of the bank shown (0x0C085220:
+  R_GET(53) then the mask 0x0C085074), which five page functions (0x0C0C1C1C, 0x0C0C2DC0, 0x0C0C3514, 0x0C0C4240,
+  0x0C0D1150) reach through the wrapper 0x0C09031C and its one literal 0x0C090570. Roland's switch of one pad
+  (0x0C095348 -> 0x0C0BDCCC, which acts on the play and resampling pages only) is overdrawn by it. Build B hooked
+  only the switch.
+- Now: ledmask_stub at 0x0C090570: chr_ledmask gives, for a chromatic bank shown, the notes' keys in place of the
+  source's pad. padled_stub and the sync stay (the switch at a note's start and stop).
+- Off with memory (6a8e61b) reverted: off = no source; an off bank's pattern notes are dropped (silent; they don't
+  fall back to pads, being stored as pitches). Kept: the storage (pitch, channel 2 + bank; MIDI any pitch), keys on
+  the record page, Roland's per-kind page check before a pattern's note on.
+- Five new sites against Backups A: 0x0C0B9D44, 0x0C0B8E80, 0x0C08452C, 0x0C084D2C, 0x0C090570. Free 3,196 B, gaps
+  800 B.
+
+| Build (commit c0c34ea) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns C default | `c2a63560634080054d79fb7f6ff038c0` | `4e2185d83463fc56053caf925797da54ecf5f4f6c402aa2d7ce05c7e876c3551` | 18,180 |
+| Chromatic patterns C `DIAG=1` (identity c0c34ea) | `08d91fbaf520ef21226d9075852158c3` | `4b34faaaac45a80f281ee06782a986b59e2167e29f4e2274dbbfe24608a24cd7` | 19,028 |
+
+#### Chromatic patterns hardware checklist, build C (for the owner)
+On build C (out/ptnkeys-c/sp404sx_up.bin):
+1. Pad lights, live, MON and POL: each key lights its own pad, not the source's; chords; a release darkens its key;
+   the octave changed under a held note. On the play page and on the TIME/BPM page (note where they differ).
+2. Pad lights, MIDI: inside the octave shown: its key; outside: sounds, no pad.
+3. Pad lights from a pattern; with another bank shown and back.
+4. Record and play back keys (MON melody, POL chords, keys on empty pads) and MIDI notes at any pitch.
+5. Chromatic OFF: the pads are plain pads; the pattern's chromatic notes are silent. ON again (MON, octave 0, as a
+   fresh bank; set them again): the pattern plays.
+6. Changes to the source (speed, start point, another source pad) while a pattern plays.
+7. Erase, quantize, chains, tempo, resampling, HOLD; these patterns on stock / v2.30 / Backups A; the regression.
+On the DIAG=1 build (out/ptnkeys-c-diag/sp404sx_up.bin, identity c0c34ea): a looped POL chord pattern at octave +2
+with live notes over it; its DIAG.BIN.
+
+#### Chromatic patterns on hardware: test build C (owner, 2026-12-19)
+- "Everything looks good": the pad lights work (keys and MIDI). The rest of the checklist (stock / v2.30 with these
+  patterns, the regression, the DIAG run) skipped at the owner's call.
+- Build C is the default build's baseline (same.sh: 4e2185d83463fc56...); src/tools/baseline.json gains its five patch
+  sites and .text.ptnstubs. The packer's moves of this build are left to the packer (not written into PLACEMENT).
+- Not tested on hardware: these patterns on stock / v2.30 (read from the code only: such notes get no pad and are
+  dropped), and the load under POL pattern chords.
+
+### Chop slices in patterns, test build D (commit 039f40e; untested on hardware)
+Owner's request: chop mode as chromatic mode: with chop mode off, nothing recorded from it plays.
+- A slice's pad is recorded with its own note and channel 12 / 13 (the pad's 0 / 1 + 12; of the channel values 2..15
+  the forwarder keeps, 12..15 were free). Only pads that are slices when recorded; a chromatic key stays a chromatic
+  note; a pad above the slices and every other pad are untouched.
+- Playback (chr_note, kind 2): the pad is a slice now (chop_slot): the note goes to Roland as the pad's (channel
+  12 / 13 back to 0 / 1), so sound, lights and release are Roland's; not a slice (chop mode off, or re-chopped to
+  fewer): dropped, note on and note off (turning chop off or re-chopping stops the bank's pads itself).
+- The recorder's filter (chr_ptnmap): channel 12 / 13 counts as the pad of its note.
+- Resolved at playback: a re-chop plays the new slices. Patterns recorded before build D hold plain pad notes and play
+  as before (the pad's own sample after chop off). On stock / v2.30 / build C these notes get no pad and are silent.
+- No new patch site, no new RAM; the three pattern hooks of build C. Free 3,144 B, gaps 760 B.
+- Tests: test_chop.c ptn_tests (shown failing before the code: 11 checks), test_chroma.c's filter check.
+
+| Build (commit 039f40e) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns D default | `5f8893aa5232a5770b1edf050eb34033` | `b64d9343b5f703f23d5224538b799706a1b8fd6e0866558848212b9256e6fe8d` | 18,249 |
+| Chromatic patterns D `DIAG=1` (identity 039f40e) | `af6ccbcda019b85158e05fba79c50dd1` | `74ac198d81291b6bbe2633f18a8177a50cade34a61e8c4fb47f1d538f6f853df` | 19,130 |
+
+#### Chop slices in patterns hardware checklist, build D (for the owner)
+On build D (out/ptnkeys-d/sp404sx_up.bin):
+1. Chop a bank, record a pattern from its slices (pads and, if at hand, MIDI on the SP's channel): it plays back as
+   recorded, the slices' pads lighting.
+2. Chop mode off for that bank: the pattern's slice notes are silent; other pads in the same pattern still play.
+3. Chop it again with another count: the pattern plays the new slices; notes for pads above the last slice are silent.
+4. A pattern recorded on build C or earlier from slices: plays as before.
+5. Pattern erase of slice notes (whole pattern, and by holding the pad if that is used), quantize, chains.
+6. Chromatic patterns as on build C (one quick pass): keys, MIDI, lights.
+
+#### Chop slices in patterns on hardware: test build D (owner, 2026-12-19)
+- "This all works." Build D is the default build's baseline (same.sh: b64d9343b5f703f2...); src/tools/baseline.json is
+  unchanged (no new patch site, no fixed item moved).
+
+## Patterns while resampling
+
+Owner's request (2026-12-19; brief in the untracked docs/RESMP_PTN_PROMPT.md): with resampling armed, PATTERN SELECT
+opens the pattern select screen; a pattern chosen there starts, and the recording starts with it; the display stays
+on the pattern screen until PATTERN SELECT again, which goes back to the resampling screen, where REC ends the
+recording; patterns can be started and stopped and pads played while it records. Branch `resmp-ptn` off main
+(0bd59c6): same.sh "same" (build D), every host test passes.
+
+### Step 0: findings (official image, read only; nothing run on hardware)
+
+a. **The resampling page** (CPageReSmpling, object 0x0CDAFC0C, vtable 0x0C12F270: enter 0x0C0CAE04, leave
+   0x0C0CAF3C, event 0x0C0CAF40 -> buttons 0x0C0CA7C4, sampler message 0x0C0CAFFC; page +8 = state, 4 RDY, 5 REC).
+   - Buttons in states 3..5 (switch at 0x0C0CA950, ids 0..43): REC (32) in RDY / REC ends: stop the sampler, lights
+     off, R_SETPAGE(1). CANCEL (34) up to state 3 the same. Bank buttons, the effect buttons (41..43), REMAIN (35).
+     **PATTERN SELECT is button 22** (play page's table 0x0C0C4EF4: 22 -> R_SETPAGE(18)); on the resampling page it
+     falls to the default: ignored in every state.
+   - Arming stops a playing pattern in stock: the sampler's arm (0x0C090028) calls the pattern stop 0x0C0B9AA4.
+b. **Leaving the page.** The page's leave is an empty function: nothing is disarmed or stopped by a page change. The
+   recording lives in the sampler (0x0CC1CB88, state at +4 = 0x0CC1CB8C: 0 idle, 1 armed, 3 recording), not in the
+   page. The page's enter asks the sampler first (0x0C0901FC id 0): state not 0 -> it skips its whole set-up and only
+   redraws from page +8. So going away and coming back keeps the armed / recording state, by Roland's own code.
+   - The page manager (0x0C0BE890) asks the new page's method 6 before entering it: answer 1 or 2 -> pattern stop;
+     the resampling page answers 2 only in state 1, the pattern select page 3, the play page 0. So neither entering
+     the pattern screen nor coming back at RDY / REC stops a pattern.
+   - What is lost while another page is shown: the sampler's message (UI queue, message 0: "started" and "ended",
+     the latter also at the time limit or a full card) goes to the page shown. CPagePtnSel's message method
+     (0x0C0C9D18) handles 3 / 4 / 5 only, so RDY -> REC on the page and the end of a recording that ends by itself
+     would be missed.
+c. **The pattern select page** (CPagePtnSel, slot 18, vtable 0x0C12EFE0: event slot 0x0C12EFFC -> 0x0C0C9C9C ->
+   buttons 0x0C0C9850, message slot 0x0C12F00C). Pads 1..12: pattern = 12 x bank + pad; not playing -> select
+   (0x0C0B9BD4(2, n, 0)) and start (0x0C0B9AC0); playing another -> queued next; the playing one -> stop
+   (0x0C0B9AA4). PATTERN SELECT (22) -> R_SETPAGE(1). Other buttons leave for other pages: REC (32) -> pattern
+   record (19), 31 -> 20 / 21, REMAIN (35) -> 14, CANCEL (34), SHIFT + pads (the common picker 0x0C0BEE00), 30 -> 2.
+   A MIDI stop (method 3, 0x0C0C9CD0) presses 22 by itself.
+d. **What blocks a pattern today.** One check, three loads: "sampler idle" 0x0C08FD50 (1 only when the sampler's
+   state is 0), asked by the UI's pattern start (0x0C0B9AC0, literal 0x0C0B9D28) and by two start functions of the
+   sequencer (0x0C0B2760, 0x0C0B27A8, literal 0x0C0B2948). Nothing else found: the note handler gates only MIDI
+   (kind 3, 0x0C08FD70, which our gate2 hook already answers on the resampling page); pattern notes (kind 2) pass,
+   and Roland's per-page check (0x0C0BDD1C) allows them on the pattern page, the resampling page at RDY / REC and
+   the play page. On the pattern page it refuses panel notes (kind 6): pads choose patterns there, as stock.
+e. **The start.** Today the first note reaching the note handler starts an armed recording (0x0C08FDDC). For "the
+   recording starts with the pattern": call 0x0C08FDDC where the UI start is allowed, before the start is posted to
+   the sequencer. It runs in the UI task there, in the sample task today: to be shown on hardware (first test).
+f. **REC on the pattern screen** is pattern record, not the sampler's: left out as decided (the button is ignored
+   there while resampling). REC ends the recording from the resampling page only.
+g. **Load.** Not readable from the code: a pattern's voices, pads and the card writes at once. Stock already records
+   12 voices of pads; the pattern adds nothing new in kind. The DIAG build's load test decides.
+h. **Design.** A flag `rsp` (1 B, our RAM): set by PATTERN SELECT on the resampling page at RDY / REC, cleared when
+   the play page is entered (every end of resampling goes there).
+   - Resampling page event slot 0x0C12F28C -> stub: button 22 pressed at state 4 / 5: flag, R_SETPAGE(18); else
+     Roland's.
+   - Pattern page event slot 0x0C12EFFC -> stub: with the flag: 22 -> R_SETPAGE(5) (the resampling page, which
+     redraws); pads, bank buttons 25..29 and the knobs -> Roland's; every other button ignored. Without: Roland's.
+   - Pattern page message slot 0x0C12F00C -> stub: with the flag, message 0 goes to the resampling page's method
+     (0x0C0CAFFC on 0x0CDAFC0C), so RDY -> REC and a recording ending by itself are handled as on its own page.
+   - The two "sampler idle" literals 0x0C0B9D28 and 0x0C0B2948 -> stub: with the flag 1, else Roland's answer; the
+     UI one also starts an armed recording first.
+   - Five new patch sites (three vtable slots, two literals), one stub section, about 250..350 B of code; no audio
+     path change. Fits the 3,144 B free; the gap-filling packer is not needed for this.
+i. **Edge cases.**
+   - The destination pad: empty until the recording ends, so Roland's own has-sample check drops a pattern's note
+     for it. No code.
+   - REC ends the recording while a pattern plays: by the code read, nothing stops the pattern (the sampler's stop
+     doesn't, the play page answers 0): it keeps playing on the play page. To confirm on hardware; stopping it there
+     would be one call if wanted.
+   - The time limit or a full card while the pattern screen is shown: the forwarded message runs Roland's ending,
+     which goes to the play page.
+   - A MIDI stop on the pattern screen while resampling leaves for the play page with the sampler still armed or
+     recording: not covered by the design above. Either the MIDI method's slot is hooked too (a sixth site) or it is
+     left as a known limit; owner's call.
+   - Chains, tempo, HOLD, SUB PAD, chromatic notes and chop slices in the pattern: no difference expected from
+     playing them outside resampling; on the checklist.
+   - Sampling from the inputs: the flag is only ever set from the resampling page, so patterns stay blocked there.
+j. **Tests first** (host): a model of the page manager (page shown, R_SETPAGE), the sampler's state and the three
+   Roland methods; checks for each stub with and without the flag, the whitelist of buttons, the flag's life, the
+   message forwarding, the idle answer. Hardware only: whether the sequencer runs normally while the sampler is
+   armed, the start from the UI task, the load.
+k. **Diagnostics build:** fits (the recorder needs no change); the voices and stream counters under a POL chord
+   pattern with pads over it while recording.
+
+### Patterns while resampling, test build A (commit 3569367; untested on hardware)
+Owner's answers on Step 0: a playing pattern stops when the recording ends; the MIDI stop on the pattern page is
+covered. Plan approved.
+- Correction to Step 0 d: the second literal (0x0C0B2948) is not the sequencer's own start: its two loads are in
+  Roland's MIDI sync start / continue callbacks (0x0C0B2760 / 0x0C0B27A8, registered by the sync mode 0x0C0B27F8). With
+  an external clock, a MIDI start while resampling also starts the pattern (the first note then starts the recording).
+- feat/resmp.c, flag chr_st.rsp (one of the two spare bytes before chr_st.dirty: nothing moves; 0 in the image):
+  - rsp_rsmev (resampling page event slot 0x0C12F28C): PATTERN SELECT pressed at RDY / REC sets the flag and opens
+    the pattern page (slot 18); anything else Roland's.
+  - rsp_ptnev (pattern page event slot 0x0C12EFFC), with the flag: pads 1..12, bank buttons 25..29 and the knobs are
+    Roland's; PATTERN SELECT goes back to the resampling page (slot 5), setting its state to REC first if the sampler
+    is recording; every other button, and anything while SHIFT is held, is ignored.
+  - rsp_ptnmsg (pattern page message slot 0x0C12F00C), with the flag: the sampler's message 0 is ignored while it
+    records (the state is set on the way back) and, once the sampler is idle again (the time limit, a full card),
+    handed to the resampling page's own method, which ends the recording and goes to the play page.
+  - rsp_ptnmidi (pattern page MIDI start / stop slot 0x0C12F004), with the flag: nothing (Roland's goes to the play
+    page).
+  - rsp_start / rsp_idle ("sampler idle" literals 0x0C0B9D28 / 0x0C0B2948), with the flag: yes; the UI's start first
+    calls Roland's kick (0x0C08FDDC), so an armed recording starts with the pattern.
+  - chr_page_enter (play page enter, existing hook): with the flag, the flag goes and the pattern stops (every end of
+    resampling enters the play page).
+- Six new sites against build D. Cost about 490 B: free 2,656 B (was 3,144), gaps 736 B.
+- Tests: test_resmp.c (15 checks shown failing before the code); each of the six rows shown refusing a wrong image
+  (a slot holding something else, the code at a load changed, a second pointer to the method / check).
+
+| Build (commit 3569367) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Resample patterns A default | `9a0cb7708944912fc71216418caa448b` | `cf7e6060910fb2a82924366c2320c030a08316ecaafcb56e7c330b2e08174840` | 18,737 |
+| Resample patterns A `DIAG=1` (identity 3569367) | `066bd6d0c915056c2d52875152898f7d` | `a4805632772f9fc6b2ee5b3b71dd447b0fc398955d133b3ecd0f9ad7ec757fd5` | 19,618 |
+
+#### Patterns while resampling hardware checklist, build A (for the owner)
+With a copy of the card and build D's file at hand. On build A (out/resmp-a/sp404sx_up.bin), first the two unknowns:
+1. Arm resampling (RDY), PATTERN SELECT, choose a pattern: does it play, and does the display show the recording
+   started (REC) when you go back with PATTERN SELECT? If the pattern doesn't play, or the unit misbehaves, stop
+   here and tell me.
+2. REC: the recording ends, the pattern stops, the play page. Play the new sample: the pattern as heard, starting
+   with the pattern (a pattern with silence before its first note: the silence is in it), in time when looped.
+Then:
+3. While recording: on the pattern page, stop the pattern, start another, queue one; go back and play pads over it.
+4. On the pattern page while resampling: REC, CANCEL, REMAIN, the effect buttons and SHIFT + pads do nothing;
+   PATTERN SELECT goes back.
+5. Arm with a pattern playing: the pattern stops (stock). A pad first, then a pattern: the pad starts the recording.
+6. A pattern with chromatic notes (MON, POL chords) and chop slices; a pattern that plays the destination pad
+   (silent: the pad is empty until the end); an empty pattern.
+7. The time limit (a long recording) while the pattern page is shown: the recording ends and the play page shows.
+8. A MIDI stop (if you have a sequencer at hand) while on the pattern page resampling: the page stays.
+9. Resampling from pads only, sampling from the inputs, pattern mode outside resampling: as build D.
+On the DIAG=1 build (out/resmp-a-diag/sp404sx_up.bin, identity 3569367): a POL chord pattern with pads over it while
+recording; its DIAG.BIN.
+
+#### Patterns while resampling on hardware: test build A (owner, 2026-12-19)
+- PATTERN SELECT did nothing while armed; once a pad had started the recording it opened the pattern page and
+  patterns played (so patterns start and run while the sampler records).
+- Cause: Roland's resampling page arms at state 3 and records at 5; it never sets 4 (its display has a "RDY" text for
+  4, which misled the earlier note "3 ---, 4 RDY"). rsp_rsmev took only 4 and 5.
+
+### Patterns while resampling, test build B (commit e21be7f; untested on hardware)
+- rsp_rsmev takes PATTERN SELECT in page states 3..5. test_resmp models RDY as state 3 (shown failing first). Nothing
+  else changed; same six sites, same size.
+
+| Build (commit e21be7f) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Resample patterns B default | `8cb3f089e81c0b5d000096429c308402` | `3b98841d4c7c37513fc55935934c67c6a5018086eb365bcc69aaa7bd9437c594` | 18,738 |
+| Resample patterns B `DIAG=1` (identity e21be7f) | `8369712904305c2ea6328eaba67a8d15` | `f56703f037ef9154e921d71c41bbc618148f2fdc7e55bdfe80e517bd17124f61` | 19,616 |
+
+Hardware checklist: build A's, on out/resmp-b/sp404sx_up.bin (DIAG: out/resmp-b-diag, identity e21be7f). Item 1 is the
+one still open: arm, PATTERN SELECT at RDY, choose a pattern: does the recording start with it (REC when you go
+back), and does the sample begin with the pattern?
+
+#### Patterns while resampling on hardware: test build B (owner, 2026-12-19)
+- "That seems to work now": PATTERN SELECT at RDY opens the pattern page and a chosen pattern plays while resampling.
+  Which of the other checklist items were tried is not yet reported; build B is not the baseline yet.
+- Later the same day: "All of these look good from my testing": the whole checklist (the recorded sample in time,
+  starting / stopping / queuing patterns and pads while recording, the ignored buttons, chromatic / chop / destination
+  pad / empty patterns, the time limit, MIDI stop, the regression, the DIAG load run). Build B is the default build's
+  baseline (same.sh: 3b98841d4c7c3751...); src/tools/baseline.json gains its six patch sites and .text.rspstubs.
+
+## Release v2.40 prep (branch release-v240; untested on hardware)
+- Owner's call (2026-12-19): release on the code review so far (2 of 8 areas reported: build tools, release files;
+  nothing high or medium). The other six areas (audio, chromatic, settings, chop group, stubs, docs vs code) were
+  paused before reporting and are not covered.
+- Fixed from the review: `.text.rspstubs` named in PLACEMENT (it sat at 0x0C0CD888 only by coincidence) with
+  `vari_ev` before it, where the packer had put it; build.py refuses `python -O`, prints a failing tool's stderr,
+  flags DIAG=1 builds, needs every baseline.json section, takes the persistence / path literal ranges from symbols;
+  make_patch_data.py reads the release from the image's version text; placement_poc.py removed; stale comments; docs
+  (MIDI while resampling, recovery wording, bug report fields, the four unreleased features).
+- The release build differs from patterns-while-resampling build B in one byte: 0x0C0F115B, version tens digit
+  `3` -> `4`. SHA-256 `8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9`, MD5
+  `06601278a74da393b0ee936c904f51c4`. patch.py and the web patcher's core (run under JavaScriptCore; no Node here)
+  give the identical file.
+
+### v2.40 hardware test: two bugs, step 0 (official image, read only; no code change)
+Owner's report on the v2.40 release file (2026-12-19): (1) while resampling a `POL` bank plays one note at a time:
+a new key starts only once the previous one is released; normal pads play together while resampling (v2.30 too).
+(2) On the pattern page opened from resampling the bank buttons do nothing: the bank LED doesn't move and patterns
+come from the same bank whatever is pressed; on the resampling page the bank buttons work. DIAG.BIN of a pattern
+played and then resampled (build 6d1d294): no load (queue max 2, no card-read failure, no hang); at most 4 channels
+in playback, 2 while resampling (counted only at blocks there: Roland's 100 ms tick is off while sampling).
+
+a. **One POL note at a time while resampling.** play_pad 0x0C084974, after its first part (stop the pad's voices):
+   at 0x0C084A20 it reads a sampler mode word 0x0CC1CB6C through the getter 0x0C08F4F4 (literal 0x0C084A44); when
+   that is non-zero it asks 0x0C08464C(pad), which returns 0 if one of the 12 slots of this pad is in state 1 / 2
+   (playing), and then refuses the start (returns 0). Stock never meets it (its first part stopped the pad's voices),
+   except for a pad still sounding. playns_stub enters play_pad at 0x0C0849E2, after that stop on purpose (a POL
+   bank's notes are all voices of its source pad), so while sampling every note after the first is refused until the
+   one sounding stops (with GATE on, its key's release). The word is cleared by the sampler's reset 0x0C08FE20
+   (0x0C08F33C). Literal 0x0C084A44 has a second load, 0x0C084940 in 0x0C08492C (called by play_pad after the
+   start): with the mode 2 it walks the pad's slots and stores nothing: no effect.
+   Proposed fix: hook the literal 0x0C084A44 (two loads, both in play_pad's path) with smpmode_stub -> chr_smpmode:
+   0 while chr_play starts a POL note (a flag set only around R_PLAYNS), else Roland's getter. One new patch site.
+b. **Pattern banks while resampling.** The bank buttons (25..29) reach Roland's pattern page handler, which calls
+   the bank switch 0x0C0D0B10(bank) exactly as the resampling page does. The switch takes its current bank from
+   0x0C0D06E4: with the mode word 0x0CE327C8 (getter 0x0C0F1A34, setter 0x0C0F1A3C) at 1 the pattern side, else the
+   sample bank. The pattern page's pads choose 12 x R_GET(54) + pad (the pattern bank). Stock reaches the pattern
+   page in that mode (the sequencer's start / stop messages and the play page set it to 1: 0x0C0BEEB0, 0x0C0C3B00);
+   the resampling page's set-up sets 0 (0x0C0CA188, 0x0C0CAF08), and rsp_rsmev only changes the page, so on the
+   pattern page the bank buttons switch the sample bank (unseen there; the destination's bank) and the pattern bank
+   never moves. Not traced to the byte: where 0x0C0D0B10 writes 53 or 54 (the fix's test shows it).
+   Proposed fix: rsp_rsmev sets the mode word to 1 before opening the pattern page; going back (rsp_ptnev, PATTERN
+   SELECT) and at the end of resampling (chr_page_enter) it is set to 0 again, as the resampling page left it. No
+   new patch site. To check on hardware: the destination pad's bank is unchanged after banks are changed on the
+   pattern page.
+c. Tests first: test_poly (a POL chord while the sampler mode word is set: every note starts; the flag only around
+   a POL start; MON and normal pads unchanged), test_resmp (the mode word 1 on the pattern page, 0 back on the
+   resampling page and after the end). Then test build C: the resampling checklist plus POL chords by hand and from
+   a pattern while resampling, bank changes on the pattern page, the destination unchanged.
+
+### v2.40 test build C: POL chords and pattern banks while resampling (untested on hardware)
+- POL while sampling: smpmode_stub on play_pad's literal 0x0C084A44 (loads 0x0C084A20, 0x0C084940; the getter's
+  other pool word 0x0C08F4B8 stays Roland's) -> chr_smpmode(word, Roland's getter): 0 while chr_play starts a POL
+  note (chr_st.polst, a spare byte of chr_st: nothing moves), else Roland's answer. Stub section .text.smpstub and
+  chr_smpmode in chrd (768 B free before). The row refuses a changed instruction after a load, another literal value
+  and a third load (shown). test_poly: Roland's refusal modelled in play_pad's tail (through the hooked getter); a
+  chord, a MIDI note and a pattern note on top while sampling (shown failing first: 3 checks), Roland's answer
+  outside a POL start, normal pads, MON as before.
+- Pattern banks: rsp_rsmev sets Roland's pattern mode word (R_PTNMODE, 0x0C0F1A3C) to 1 before opening the pattern
+  page; rsp_ptnev sets 0 going back; chr_page_enter sets 0 before the play page's enter when resampling ends.
+  test_resmp: 3 checks shown failing first.
+- One new patch site (0x0C084A44). chr_play grew: the packer moved chr_holdclr, rsp_ptnev, chr_ledsync, chr_vstopk,
+  rsp_rsmev, chr_ledtick between pieces; fixed items, pinned functions and the audio path as in the baseline. Free
+  2,540 B (was 2,656), gaps 720 B. Against the v2.40 file: 1,042 bytes differ in 20 runs.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build C default | `803041382fec6ac0f75fa23cac2fe8aa` | `cd96b90493f84d1baac98fac8ede36f119fb62b8c01bcdaea191a0a7970db742` | 18,868 |
+
+#### v2.40 test build C hardware checklist (for the owner)
+With the v2.40 file (out/v240) at hand. On build C (out/v240-c/sp404sx_up.bin):
+1. POL by hand while resampling: at RDY a chord starts the recording with every note; at REC chords of 3..6 keys,
+   held and overlapping, all sound and are in the recording; GATE on: each release stops only its note.
+2. A pattern of POL chords and chop slices (your test pattern) resampled from the pattern page: every note in the
+   recording, as when the pattern plays outside resampling.
+3. Pattern page while resampling: the bank buttons change the pattern bank (LED moves, pads choose that bank's
+   patterns), A..J; back on the resampling page (PATTERN SELECT) the bank LED shows the destination's bank, and the
+   recording lands on the destination pad you chose.
+4. After REC ends: the play page's bank buttons and pattern mode as usual (PATTERN SELECT, choose / stop a pattern).
+5. The same pad pressed twice while resampling (normal pad): as v2.30 (Roland's).
+6. POL and MON outside resampling, normal pads, a pattern outside resampling: as v2.40.
+
+#### v2.40 test build C on hardware (owner, 2026-12-19)
+- POL chords while resampling: work. The test pattern (POL chords and slices) resampled: works.
+- The pattern page's bank buttons while resampling: still nothing (the LED stays, nothing else changes). So the
+  pattern mode word is not what holds them (step 0 b was incomplete). Stock changes pattern banks with a pattern
+  playing (owner), so it is the resampling state.
+- New: after starting a pattern and going back to the resampling page, the effect buttons do nothing until a pad is
+  pressed (the owner believes on the v2.40 file too). Read: effect-on 0x0C0D14CC takes the pattern path with the mode
+  word at 1, else acts on the current pad (parameter 52) and does nothing without one; play_pad's panel start sets
+  the mode 0 and the pad. Which of the two is off after coming back is not known.
+- Owner's wish: the effect buttons should work on the pattern page while resampling too (build D).
+- Read since, not the cause: the button -> page lookup 0x0C0BEC38 answers only with SHIFT held; the bank presses
+  reach 0x0C0D0B10 as on the resampling page; the "busy" test 0x0C0D177C (pattern playing / sampler not idle) has one
+  caller, not on this path.
+
+### Diagnostics format 3: the trace (commits 96d9b56, 82a8e32, 6a31f96; for the two open points)
+- struct diag_tr, 16 B, the last 22 kept (diag_file 1,492 B; 32 x 24 B overflowed the 4 KB heap block by 392 B):
+  taken by resmp.c's hooks at a button press while resampling with patterns: PATTERN SELECT in (1) and back (5), a
+  pad or bank press on the pattern page before / after Roland's handler (2 / 3), a swallowed press (4), a press on
+  the resampling page afterwards before / after (6 / 7), the play page entered (8). Each: the pattern mode word,
+  system settings 1 / 11 / 23, parameters 52 / 53 / 54, the word 0x0CDAFDCC, the sampler's and the page's state,
+  the words 0x0CDAF944 / 48, the bytes at 0x0C138D2C. diag.py reads formats 1 to 3.
+- Only in DIAG=1 builds: the default build is test build C byte for byte (cd96b90493f84d1b..., rebuilt and compared).
+- Test build: out/v240-c-trace/sp404sx_up.bin, identity 6a31f96, SHA-256
+  5db6e96cce35aedb6993d8e7bd50de2927c1933744ee7b31185f45487949a980, MD5 f911179aeaea35b39ea6e0ce9390f5ac.
+- The run (short: 22 entries): arm resampling (RDY); PATTERN SELECT; a bank button other than the one lit, then a
+  second one; a pad (a pattern starts); PATTERN SELECT back; an effect button; a pad; the same effect button; REC.
+  Then wait 5 s in silence, power off, DIAG.BIN.
+
+#### The trace on hardware (owner, 2026-12-19; build 6a31f96)
+60 presses, the last 22 kept (all on the resampling page after coming back, and the end). They settle the button ids:
+the owner's "effect button" was id 28 and MFX id 30 (system setting 1, effect on, toggled 1 <-> 0 with each press of
+28; setting 23, the effect chosen, went 3 -> 5 with MFX). So ids 25..29 are the five effect buttons, 30 MFX, and the
+bank buttons are 15..19 (Roland's tables: the resampling page and the pattern page send 15..19 to the bank select
+0x0C0D04E4(id - 15), 25..29 to the effect select 0x0C0D0B10, which step 0 b read as the bank switch).
+- Banks: rsp_ptnev swallowed 15..19 (and let 25..29 through as "banks"). Roland's bank select takes its bank from the
+  page shown (0x0C0D0260: the page's method +68), the pattern bank (parameter 54) on the pattern page: no sampler
+  check in it.
+- Effects: effect on 0x0C0D14CC acts on the pattern with the pattern mode word at 1, else on the current pad
+  (parameter 52: the trace shows 59 at the end, 48 after a pad). The resampling page's set-up sets the mode 0 and its
+  current pad is the destination (empty): an effect turned on there acts on a pad that plays nothing, until a pad is
+  played. Build C made it so on the way back too (R_PTNMODE(0)).
+
+### v2.40 test build D: pattern banks, effects on the pattern while resampling (untested on hardware)
+- rsp_ptnev, while resampling: pads (1..12), banks (15..19) and the effect buttons (25..29) are Roland's; MFX (30)
+  and everything else ignored, as before (MFX opens another page from there; not traced). BTN_BANK / BTN_FX in
+  roland.h. Pattern mode: on when PATTERN SELECT opens the pattern page (build C), kept on the way back (build C's
+  R_PTNMODE(0) there removed), off when resampling ends (chr_page_enter). A pad played turns it off (Roland's).
+- test_resmp: banks through, effects through, MFX ignored, the mode kept going back (2 shown failing first);
+  test_diag's bank press uses id 16. diag.py labels banks A..E, effects 1..5, MFX.
+- No new patch site (C's 0x0C084A44 only). Against C: 567 bytes in 12 runs (rsp_ptnev 4 B shorter; the packer
+  placed the same six functions differently). Free 2,544 B.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build D default | `0d3c455c4bb9c2977abfcaf2e79d4fc5` | `3d25854b6690875a74b0173911042a79a615d00e302ad02f1d996fa20212bd89` | 18,872 |
+
+#### v2.40 test build D hardware checklist (for the owner)
+On build D (out/v240-d/sp404sx_up.bin):
+1. Resampling, pattern page: the bank buttons change the pattern bank (LED moves; pads choose that bank's patterns),
+   A..E and F..J (a second press). Back on the resampling page: the recording lands on the destination pad chosen.
+2. Effects: on the pattern page while resampling, an effect button turns its effect on and it is heard on the
+   pattern (and is in the recording). Back on the resampling page, the same without a pad played first.
+3. A pad played over the pattern: effects then act on that pad, as on stock.
+4. MFX on the pattern page while resampling: ignored; on the resampling page: as before.
+5. After REC: the play page's effects and pattern mode as usual.
+6. Build C's checklist items 1, 2, 4..6 once more (POL chords and the test pattern while resampling, and outside it).
+
+#### v2.40 test build D on hardware (owner, 2026-12-19)
+"Everything seems to work as it should": pattern banks and effects on the pattern page while resampling, effects back
+on the resampling page, POL and the test pattern. The owner asked for MFX on the pattern page too.
+
+### v2.40 test build E: MFX on the pattern page while resampling (untested on hardware)
+- Read: on the pattern page MFX (30) not with button 44 held opens slot 2, CPageMFXSelect (object 0x0CDAFA08, vtable
+  0x0C12DC64); its button handler takes MFX's release to the page manager's back switch 0x0C0BE90C (the page before).
+  The page manager stops the pattern (0x0C0B9AA4) and the pads only when it enters a page of class 1 / 2 (method
+  +60); CPageMFXSelect is class 3, as is the pattern page: the pattern plays on both ways. The resampling page opens
+  the same page (the trace: MFX pressed mid-recording there, back with the recording running).
+- rsp_ptnev keeps 25..30 (was 25..29). Known, as on stock from the resampling page: a recording that ends by itself
+  while MFX is held sends its message to CPageMFXSelect (ignored); back on the pattern page and the resampling page
+  it shows RDY, idle; REC goes to the play page.
+- test_resmp: MFX Roland's, still resampling (shown failing first). Against D: 2 bytes (rsp_ptnev's bound 29 -> 30
+  and its button mask word); no new patch site.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build E default | `ddeb7bd9fafc864d2f84f572d38fb215` | `465e3efbd725f9cbe4cbaecf949ea7d0aa3d7c54086bd1a53f8450c9615b6703` | 18,872 |
+
+#### v2.40 test build E hardware checklist (for the owner)
+On build E (out/v240-e/sp404sx_up.bin):
+1. Resampling, pattern page, a pattern playing, at RDY and while recording: hold MFX, choose an effect, release:
+   back on the pattern page, the pattern still playing, the recording still running; the effect is the one chosen.
+2. Build D's checklist once more, quickly: banks, effects, PATTERN SELECT back, REC.
+
+#### v2.40 test build E on hardware (owner, 2026-12-19)
+"It works good" (MFX on the pattern page while resampling). The owner asked for two more things in v2.40 (test build
+F): CANCEL doing nothing in the pan menu, and the external input while resampling, as on the SP-303.
+
+### Pan menu: CANCEL (commit 30ae96f; untested on hardware)
+pan_event takes a CANCEL press in the pan menu (alone or with SHIFT) and does nothing: the menu stays, the pan as
+dialled. Before, it closed the menu and Roland's CANCEL opened its START/END/LEVEL view. test_pan: 3 checks shown
+failing first.
+
+## EXT SOURCE while resampling, step 0 (official image, read only; nothing run on hardware)
+Owner (2026-12-19): today the EXT SOURCE light goes out and the input is silent when resampling starts, and the button
+does nothing at RDY / REC. Wanted, as on the SP-303: EXT SOURCE usable while resampling (toggled at RDY and REC), the
+input heard and recorded with the pads and patterns, through the effect if one is on; on before resampling, it stays
+on; the recording starts as now (a pad, a MIDI note, a pattern), not by the input signal.
+
+a. **EXT SOURCE is a pad-like source, note 46.** Its handler 0x0C0F194C(object 0x0CE327C8, kind, pressed), reached
+   through 0x0C0F1A10(kind, pressed) from the panel layer (0x0C0F1714: kind 6), from a note event 46 (0x0C0F1920:
+   kind 2, so patterns hold it) and from 0x0C0F26C2. The object: +0 a word set to 1 by a panel press (the word
+   resmp.c calls "pattern mode": see e), +4, +8 the kind that holds the input on (-1: off).
+   - Press: refused when 0x0C08FD60() is 1; for a panel press also when the page refuses kind 6 (0x0C0BDD28: the
+     pattern page does, class 3; the resampling page at RDY / REC doesn't, class 0); then the HOLD layer's latch
+     handling; then +8 = kind, the input on: 0x0C0AAFA8(1).
+   - Release: +8 = -1, 0x0C0AAFA8(0). 0x0C0F1A20 forces it off (+8 = -1, 0x0C0AAFA8(0)): from the HOLD layer's
+     release-all 0x0C0F1B28 (a latched EXT SOURCE) and from 0x0C0F2278. 0x0C0F1A64: off when a pattern held it.
+b. **The refusal is "the sampler's source is resampling".** 0x0C08FD60 returns 1 when the word 0x0CC1CB90 is 1. The
+   sampler's set-up 0x0C090054(sampler, 3, source) stores the source there: 0 sampling (system setting 4 = 1, input
+   on: 0x0C0AAFA8(1)), 1 resampling (setting 4 = 2, input off: 0x0C0AAFA8(0)); the sampler's reset stores -1. The
+   handler loads the check through its own literal 0x0C0F1ABC, at 0x0C0F1996 only (0x0C08FD60's other user,
+   0x0C08F378, has its own pool word 0x0C08F4B0).
+c. **Two separate DSP switches.** 0x0C0AAFA8(on) -> 0x0C0AB4A8(system object 0x0CDAA010, on): kept at +894, sent to
+   the DSP driver (0x0C0A5FE4 on 0x0CDA9564). The record source is another setting (+904, 0x0C0AB53C -> 0x0C0A5F0C,
+   with a mute around the change). Nothing in the input switch reads the record source. Whether the DSP adds the
+   input before the point a resample records is in the DSP's own program: not readable here. Hardware decides.
+d. **Design, in two steps (the first answers c with the least code).**
+   - F1: the literal 0x0C0F1ABC -> a stub answering 0: an EXT SOURCE press is taken while resampling, as outside it.
+     Held or latched with HOLD as on stock; release and the forced offs are Roland's. One new patch site, a few
+     bytes. The panel press reaches the handler whatever page is shown (the panel layer), so RDY and REC both; on
+     the pattern page a panel press stays refused (Roland's page rule, as on stock in pattern mode).
+   - F2, only if F1 records the input: "on before resampling stays on": the resampling set-up's own input off
+     (0x0C090054's literal 0x0C09012C, loads 0x0C09010C / 0x0C09011E) kept from turning off an input that
+     EXT SOURCE holds on, and the HOLD release-all's off at arming if it is what drops a latched one (to trace).
+   - Open: an EXT SOURCE press at RDY passes Roland's note path, which starts an armed recording at every event:
+     probably it starts the recording, as a pad does (to see on hardware; the owner's rule is about the signal).
+e. **A name to correct.** The word 0x0CE327C8 that builds C..E set through R_PTNMODE is this object's first word: a
+   panel press of EXT SOURCE sets it, a pad played clears it (play_pad), and the effect select / effect on take the
+   other target with it at 1 (system setting 11) instead of the current pad's. Whether that target is "EXT SOURCE",
+   "the pattern" or both is not settled by the code read so far; on hardware (build D) effects are heard on the
+   pattern with it at 1. The name stays until that is known; F1's checklist has the effect on the input.
+
+### v2.40 test build F: EXT SOURCE while resampling (step F1), pan menu CANCEL (untested on hardware)
+- Owner's answers on step 0: F1 approved; an EXT SOURCE press at RDY must not start the recording.
+- Read for that: Roland's kick of an armed sampler 0x0C08FDDC has one caller, the note handler (0x0C08933C). The
+  panel's EXT SOURCE (button 13) goes from the panel loop 0x0C0F26A8 to the pattern recorder (0x0C0B9ED0 ->
+  0x0C0B9A6C) and straight to the handler (0x0C0F1A10, kind 6): no note handler, no kick (the HOLD helpers
+  0x0C0F224C / 0x0C0F2260 only set and test a flag). The resampling page ignores button 13 at RDY / REC. So the panel
+  press needs nothing for it. MIDI note 46 on the unit's channel (0x0C0F16D0) does pass the note handler: it would
+  start an armed recording, as any note does (stock behaviour kept in F1; asked).
+- extok_stub (`rts; mov #0,r0`, section .text.smpstub, chrd) on the handler's literal 0x0C0F1ABC (load 0x0C0F1996):
+  the "source is resampling" refusal answered no. No C, no RAM read (the panel task is not traced). The row refuses a
+  changed instruction after the load, another literal value and a second load (shown).
+- With the pan menu change (30ae96f): against E, 433 bytes in 12 runs (pan_event 4 B longer: the UI code after it in
+  fxtab moves; the stub in chrd; the literal). Patch sites new against the baseline: 0x0C084A44 (C), 0x0C0F1ABC.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build F default | `a8f51c3584ddc8a1c1a398c53b79bcfd` | `181387f662740e3162670e7327f6d98fde6180b40d7b87d821008506314ee946` | 18,885 |
+
+#### v2.40 test build F hardware checklist (for the owner)
+On build F (out/v240-f/sp404sx_up.bin), with something playing into the input (line or mic):
+1. Resampling at RDY: hold EXT SOURCE: is the input heard? Does the recording stay at RDY (it must not start)?
+   Then start it with a pad: hold EXT SOURCE at REC: heard, and in the recording when played back?
+2. The same with HOLD latching EXT SOURCE, and with an effect on: does the effect apply to the input?
+3. A pattern resampled with EXT SOURCE held over it (back on the resampling page).
+4. Outside resampling: EXT SOURCE, sampling from the input, as before.
+5. Pan menu: CANCEL (and SHIFT + CANCEL) does nothing, the pan as set; the other buttons as before.
+6. Build E's checklist once more, quickly (POL chords, banks, effects, MFX while resampling).
+If the input is heard but not in the recording, the DSP records before the input joins: F2 is then not possible this
+way (tell me what you heard).
+
+#### v2.40 test build F on hardware (owner, 2026-12-19)
+EXT SOURCE works while resampling (heard and recorded; "behaves well"), but its light stays off. The owner wants MIDI
+EXT SOURCE to leave RDY alone too.
+
+### v2.40 test build G: the EXT SOURCE light while resampling, MIDI EXT SOURCE at RDY (untested on hardware)
+- Read: LED 61 (button 13's, Roland's button -> LED table 0x0C138B74) is drawn by the pages from the input state:
+  0x0C0D1098 (lit when 0x0C0F1A58 answers 1), called by the play page, the pattern page and CPageMFXSelect; never by
+  the resampling page, and the EXT SOURCE handler doesn't light it. The handler runs in the MIDI / panel input task
+  (entry 0x0C0F2810, early: DEV_NOTES "N1" b), which never calls R_LED in Roland (the LED driver 0x0C0ADEF8 writes
+  bits of a shared image): so the light is drawn in the UI task instead. Page refresh (vtable +52) is periodic: the
+  UI loop calls the page shown's refresh every other pass (0x0C0D1A4E -> 0x0C0BEA64).
+- rsmref_stub on the resampling page's refresh slot 0x0C12F2A4 (Roland's 0x0C0CB158, only that pointer): Roland's,
+  then R_LED(61, 0x0C0F1A58() == 1). Covers every way the input turns on and off. (A first version hooked the input
+  switch's literal 0x0C0F1AD4: dropped before building, for the task reason above.)
+- MIDI EXT SOURCE: chr_note takes a MIDI note 46 on the unit's channel while resampling (RDY / REC, the pattern page
+  with chr_st.rsp) and does nothing: Roland's MIDI path 0x0C0F16D0 has switched the input itself; its note handler
+  would only kick the armed sampler. Other notes, other channels, other pages: as before.
+- Tests: test_resmp (the light after Roland's refresh, on / off / another answer), test_chroma (MIDI note 46: no
+  note handler, no kick at RDY, REC, the pattern page; Roland's otherwise: 6 shown failing first). The row refuses
+  another slot value and a second pointer to the refresh (shown).
+- New patch site 0x0C12F2A4. Against F: 751 bytes in 12 runs (chr_note longer in the vtable block, the code after it
+  moves; rsp_refresh placed in bdpool; chop_erase, chop_cpath, chr_holdclr moved). Free 2,424 B.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build G default | `a9f098950ac68b33f6b734cac51d7d61` | `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84` | 19,001 |
+
+#### v2.40 test build G hardware checklist (for the owner)
+On build G (out/v240-g/sp404sx_up.bin), with something playing into the input:
+1. Resampling, RDY and REC: EXT SOURCE held, and latched with HOLD: lit while the input is on, dark when it goes off.
+2. On the pattern page while resampling, and with MFX held: the light as the input is.
+3. MIDI EXT SOURCE (note 46 on the unit's channel) at RDY: the input heard, the light on, the recording not started;
+   a pad then starts it. MIDI EXT SOURCE outside resampling: as before.
+4. Build F's checklist once more, quickly (pan CANCEL; EXT SOURCE recorded; outside resampling as before).
+
+#### v2.40 test build G on hardware (owner, 2026-12-20)
+"The light works now." Owner's call: step F2 (EXT SOURCE on before resampling stays on) left out of v2.40 (one press
+at RDY does the same; it would touch Roland's sampler set-up shared with sampling from the input). Release from G.
+
+## Release v2.40 (2026-12-20)
+- Release file = test build G byte for byte (rebuilt from cb455f5 and compared): SHA-256
+  `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84`, MD5 `a9f098950ac68b33f6b734cac51d7d61`, 19,001
+  program bytes changed. docs/extrafirmware-patch.js regenerated (615 runs); patch.py and the web patcher's core
+  (patcher-core.js under JavaScriptCore; no Node here) give the identical file; patch.py refuses the patched file.
+- baseline.json: G's patch sites 0x0C084A44, 0x0C0F1ABC, 0x0C12F2A4 and .text.smpstub (0x0C0CE0A0); same.sh's
+  default hash is G's ("same" verified). Every host test passes.
+- Docs: CHANGELOG, README, INSTALL, STATUS, USER_GUIDE, TROUBLESHOOTING and the web page updated for builds C..G.
+
+## POL notes share one velocity: step 0 (official image, read only; branch pol-velocity off main a711118)
+Owner (2026-12-20, before publishing v2.40): in a POL bank, a new note at another velocity changes every sounding
+note to that velocity, at once (a jump), from the pads and from MIDI. v2.40 is held for the fix.
+
+a. **Cause (Roland's design, there since POL build B).** The voice start 0x0C093FB8 stores the velocity in the pad's
+   head buffer +1 (0x0C094010; noted in POL's step 0, readers not traced then). Its one reader is 0x0C092A88(player,
+   &level, &velocity, &mode): the pad's level through the table 0x0C0F6538 and HEADBUF(pad) + 1, raw. It is called
+   (bsr, two sites: 0x0C0933B4, 0x0C09341E) from the audio mixer 0x0C093000 (a callback: pool words 0x0C09320C,
+   0x0C0F6528), which mixes 32 samples a pass as sample x level x velocity >> 17 (per-voice arrays at +192 / +240 of
+   its state) and refreshes every voice's level / velocity / mode from its pad after each pass. So the velocity is
+   per pad, read every 32 samples: every voice of a POL source takes the newest note's velocity within a millisecond.
+   test_poly passed because it models the slots' velocity (+20: only the steal reads it), not the mixer.
+b. **No hook in the mixer.** The read is a bsr (no literal; no area of ours in bsr range), inside the audio callback.
+c. **Design: the velocity in our own per-voice stage.** pan_fill runs once a block for every voice, knows the voice
+   and already recognises a POL note's voice (chr_pv[v]: pad and key set). So:
+   - chr_play starts a POL note with velocity 127 (R_PLAYNS): the pad's velocity byte stays 127 while the bank plays
+     POL notes, whatever is played, so Roland's mixer scales none of them.
+   - The note's own velocity goes with its tag: chr_st.tvel (a spare byte, +44), copied by chr_vstart into
+     chr_pv[v]'s spare byte at the fresh start, before the first blocks are made (as the pitch and key are).
+   - pan_fill scales a POL voice's frames by (velocity + 1) / 128 (unity at 127; Roland's is velocity / 127, linear:
+     within 1 %): folded into the two glide levels for two-channel voices, a plain scale of L for a one-channel
+     voice. A voice with no POL tag (every other pad, MON banks): exactly as now.
+   - MON banks keep Roland's velocity (one voice: nothing to share).
+d. **What it touches.** pan_fill and chr_vstart (hand assembly, .text.polstart) are in the pinned audio path: their
+   bytes change, so the baseline's audio hashes for them change with this build, deliberately. The bit-exact host
+   tests (test_resampler, test_stream, test_pan, test_stress) must stay as they are for every voice without a POL
+   tag. Known difference: Roland's steal picks its victim by the slots' velocity band (+20); POL notes all read 127
+   there now, so among POL notes the oldest goes first whatever its velocity (before: the quietest band first).
+
+### POL notes' own velocity, test build H (untested on hardware)
+Owner approved the step 0 design. Read further first: Roland's mixer 0x0C093000 multiplies sample x level (+192) x
+velocity (+240) >> 17, the velocity the raw byte 0x0C092A88 copies: linear, so vel / 127 per voice reproduces it.
+- POL starts at 127 (chr_play -> R_PLAYNS(kind, pad, 127)); the note's velocity in chr_tvel (one byte at the end of
+  the heap RAM block, .ledram: chr_st is image data with no spare byte left, 52 B, and chr_tab after it is addressed
+  by the audio path's chr_rseek; a first try with a chr_st field grew it to 56 B and moved chr_tab: caught by the
+  audio-bytes check, and chr_st's size is now a static assert); chr_vstart (C reference and .text.polstart) copies it
+  into chr_pv[v].vel at the fresh start (0 for every other start), restarts keep it.
+- pol_fill (new, in chrd, the audio pragma region): the fill stubs' literal .Lc_fill now points at it: pan_fill as
+  before, then a POL voice's frames x vel x 258 >> 15 (L for a one-channel voice, L and R for two); 127 and voices
+  without a POL velocity: nothing. pan_fill itself is unchanged (it is pinned and full: inline it was 116 B too many).
+- Audio path: only .text.polstart's bytes changed (3 instructions, 1 literal), its address kept: baseline.json's
+  audio hash for it updated, every other audio item as in the baseline (chr_rseek included).
+- Tests: test_poly (Roland's per-pad velocity byte modelled as the voice start writes it): a chord at 40 / 100 / 127
+  keeps the byte at 127 and each note at its own (exact frames for the own-pitch note), a later block of the first
+  note unchanged by the louder ones, the same key after an octave change, MIDI, 127 bit for bit, MON and a normal pad
+  Roland's, a panned mono source as two channels (both sides): 5 shown failing first. Two older checks corrected to
+  the new design (Roland's slot holds 127; a POL block = the MON block x 100 / 127). Every bit-exact audio test passes
+  unchanged (test_resampler, test_stream, test_pan, test_stress).
+- Known: Roland's voice steal picks the oldest note of the lowest velocity band (slot +20); POL notes all read 127.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build H default | `0ab9511dae59eb460e4f9f278a970ddc` | `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757` | 19,233 |
+
+#### v2.40 test build H hardware checklist (for the owner)
+On build H (out/v240-h/sp404sx_up.bin):
+1. A POL bank: hold a soft note, then play a hard one, and the reverse: no jump; each note keeps its own loudness.
+   From the pads and from MIDI; chords of 3..6 notes at mixed velocities.
+2. Loudness: a note at a given velocity sounds as loud in POL as the same note in MON (switch CTRL 2 and compare).
+3. A stereo source and a panned mono source in POL: velocity and pan both right.
+4. Varispeed and octaves on a POL bank; a loop source; GATE releases.
+5. MON banks, normal pads, chop slices, patterns: as before (velocity as stock).
+6. Resampling a POL chord (build G's resampling checks once, quickly).
+
+#### v2.40 test build H on hardware (owner, 2026-12-20)
+"Velocity is good now." Reported with it: a dense pattern that plays in full loses voices when resampled.
+
+### Voices while resampling: stock leaves 4 channels (read only; no change)
+Arming a resample (the command at 0x0C0891F4: the sampler mode word 0x0CC1CB6C = 2, then 0x0C0841A4) sets up the
+destination pad (R_GET 47; 1 or 2 channels by setting 49) and starts the recording through 0x0C084EE8(6, pad, level):
+it asks the slot counter 0x0C084634 for 8 free slots (lack = 8 - (list 0 + list 8)), steals for them (0x0C0846E0),
+then 0x0C084E1C(kind, pad, 8, channels) takes the recording's own 1 or 2 slots from list 4 (to list 5, then 6) and
+moves up to 8 slots from the free list 0 to list 10 (state 6, the destination's pad) for the recording's time. So of
+the 12 slots 4 are left: 4 mono or 2 stereo voices; a further start steals. Plain playback has 12. (The diagnostics
+run of build 6a31f96 shows it: at most 4 channels while resampling.) The 8 is a constant in two instructions
+(0x0C084EFE `mov #8,r4`, 0x0C084F16 `mov #8,r6`). Owner's call: left as stock and documented for v2.40; reserving
+fewer would be an experiment of its own (the mixer, the 5-block ring per start and the card writes share the time).
+
+## Release v2.40, from test build H (2026-12-20; replaces the release from G, which was never pushed)
+- Release file = test build H byte for byte (rebuilt from 275b61f and compared): SHA-256
+  `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757`, MD5 `0ab9511dae59eb460e4f9f278a970ddc`, 19,233
+  program bytes changed. docs/extrafirmware-patch.js regenerated (613 runs); patch.py and the web patcher's core give
+  the identical file; patch.py refuses the patched file; same.sh "same" on H's hash; every host test passes.
+- baseline.json: no new patch site or stub section against G; the audio hash of .text.polstart is H's (build H).
+- Docs: each POL note its own velocity; 4 voice channels while resampling (user guide, troubleshooting, changelog).
+- The local tag v2.40 moved from a711118 (G) to this release's merge.
+
+#### v2.40: final review of the published documents (2026-12-20)
+- origin/main held two commits made on GitHub after v2.30 (GitHub Sponsors: .github/FUNDING.yml, a line in the web
+  page's footer) that local main did not: merged (f300179), both footer lines kept. A push would have been refused.
+- Corrected: "POL chords record with every note" (README, CHANGELOG, the page: within the 4 voice channels while
+  resampling); "up to 12 voices" for POL (12 notes of a mono sample, 6 of a stereo or panned mono one); STATUS no
+  longer lists per-note velocity under the early POL builds (true since build H); the MIDI note that doesn't start a
+  recording at RDY (EXT SOURCE's); TROUBLESHOOTING's CTRL 2 wording (MON or POL); the guide's overview names EXT SOURCE
+  while resampling; DEVELOPMENT's hand-written hook table, source layout and test list brought up to the code.
+- Docs only: the firmware file, the patch data and the SHA-256 (961e76b0...) are unchanged; the local tag v2.40
+  moved to this commit.
+
+## A pattern's one-shot chromatic note outlives the pattern (v2.41; branch ptnstop off main at 6dbbc8c)
+User report (SP-404SX, v2.40, web patcher): a pattern playing a chromatic source with GATE off; the pattern stopped
+with its pad: the chromatic note played on at its pitch, the other pads stopped. Reproduced by the owner on v2.40.
+a. **Stock's pattern stop**, read in the official image. The sequencer's state machine 0x0C0BB3B8 ends a pattern
+   through 0x0C0BB374(n): n 0 / 2 nothing; 3..5 (its states of the pattern record page) the stop of every pad
+   (0x0C090520 -> command 0, 0x0C083EC8, any kind); else (1: a playing pattern stopped or ended) command 8 with kind 2
+   (0x0C08FE04): only the pads the pattern started. The note-off pass 0x0C0B307C sends an off for
+   every note the sequencer holds, which ends only GATE-on pads (the engine forwards an off only with GATE on).
+   Command 8: the handler 0x0C088D40 calls 0x0C083F3C(kind) through its literal 0x0C088D70 (loaded at 0x0C088D4A
+   only): every slot with a pad (+12 not -1) and that kind (+16) stops its whole pad (0x0C084B74 =
+   0x0C084400(pad, 1)), then the stopping lists' upkeep 0x0C084B8C. Slot +16 is written by the allocator from
+   play_pad's kind and read only there (the voice code's other +16 accesses are stores).
+b. **The cause.** chr_note played a pattern's chromatic note with R_PLAYREQ(REQOBJ, K_MIDI, ...): its voice is kind 3,
+   so command 8 never matches it; with GATE on the pattern's note off still ended it (hence only one-shot). Chop
+   slices go to Roland's handler as kind-2 pad notes: not affected. Roland's play request and play_pad use the kind
+   only for that tag and for panel starts (kind 6: the current pad), so kind 2 changes nothing else.
+c. **Owner's answers.** Match stock: a note played again by hand is the hand's and survives the stop. In POL only
+   the pattern's notes stop (Roland's stop takes the whole source pad, which would end the keys' and MIDI notes too).
+   A v2.41 test build on its own.
+d. **The change.** chr_note passes the event's own kind (2 pattern, 3 MIDI; read once into a local: written as ev[1]
+   at the call chr_note grew 4 B and its area had none left). chr_kstop on the literal 0x0C088D70 (kstop_stub,
+   .text.kstopstub; sample task, as Roland's): for each playing slot of the kind whose pad is a POL source, that voice
+   only (chr_vstopk: Roland's per-slot steps reset the slot's pad to -1, so Roland's loop no longer sees it; a stereo
+   voice's second slot the same), then Roland's 0x0C083F3C for the rest. MON: Roland's as is (one voice: the note).
+   One new patch site, 124 B + 32 B stub; the packer moved 34 functions to place them. Free 2,064 B (was 2,424 at G).
+e. **Tests.** test_chroma: a pattern's chromatic note is requested as kind 2, a MIDI note as kind 3 (failed first).
+   test_poly: slots carry their kind; Roland's 0x0C083F3C modelled (whole pad per slot); POL one-shot: a pattern's
+   note, a key and a MIDI note at once, the pattern's stop ends only its note (key light dark, the others lit); a
+   pattern's plain pad stops and a hand-played pad doesn't; a pattern's note played again by hand survives; a stop of
+   another kind leaves it; MON: the pattern's note stops, a key played over it survives. With chr_kstop reduced to
+   Roland's call, three POL checks fail. All host tests pass.
+f. **Byte check** against v2.40 (rebuilt from 6dbbc8c, SHA-256 961e76b0... as released): 1,166 bytes differ; the 171
+   of them that v2.40 left stock are the new literal and free pieces the packer filled (bdbc8, be258, be510, f11a0,
+   0x0C0CED88.., the vtable block); build.py's area check passes.
+g. **The diagnostics build** first failed build.py's "pointers into the reused test page method" check: its packer
+   put kstop_stub inside cf568, and the check didn't exempt hook sites. Now a planned hook site may point there when
+   it holds its own stub's address (as the vtable-block check already allowed); commit 756b326. The default build is
+   unchanged by it (same MD5). same.sh still holds v2.40's hash (H) until the owner confirms A.
+
+| Build (commits c6fd4be, 756b326) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.41 test build A default | `da17aa6fb83ebec1c61d5d4ba80552d7` | `4f744cbe5d943e492d667676021a9b2ea7a52ad941e09cc9af7ee12d29c584f9` | 19,389 |
+| v2.41 test build A DIAG (identity 756b326) | `995b7177dc9c497bfb37c397189eced5` | `3d6c13cfbf9a8d77acf1b7528c4b5d2c86168ec6bc903212bb2012d21cae82d9` | 20,797 |
+
+#### v2.41 test build A hardware checklist (for the owner)
+On build A (out/ptnstop-a/sp404sx_up.bin; DIAG: out/ptnstop-a-diag). The version screen still shows 2.40 (it changes at the release).
+1. On v2.40 first: a pattern with a chromatic one-shot source (GATE off), MON and POL; stop the pattern with its pad:
+   the note plays on (the report).
+2. On A, the same patterns: the note stops with the pattern, MON and POL. Also when the pattern ends by itself (no
+   loop) and when REC ends a resampling recording with the pattern.
+3. GATE on: as before (the note stops with the pattern).
+4. POL: hold or play one-shot keys and a MIDI note on the bank's channel while the pattern plays, stop the pattern:
+   only the pattern's notes stop; the key lights follow.
+5. A key played by hand at the pitch the pattern is playing, then stop the pattern: your note plays on (MON and POL).
+6. Plain pads and chop slices in the pattern stop as before; pads played by hand over the pattern play on.
+7. A loop source (GATE off, LOOP on) in a pattern: it stops with the pattern too.
+
+#### v2.41 test build A on hardware (owner, 2026-12-21)
+"This works from testing." Baseline = A: baseline.json gains the site 0x0C088D70 and .text.kstopstub (0x0C0F11A0);
+same.sh holds A's hash (4f744cbe...) and says "same".
+
+## Release v2.41, from test build A (2026-12-21)
+- Release file = test build A with the version text 2.41 (VERSION_TEXT ones digit `add #42`, 0x702A; baseline.json's
+  version site with it): the unpacked image differs from A only at 0x0C0F1143. SHA-256
+  `cda27cfce5a5618bf2249c8e3dcb73a1442b263eb6b5994bec50c23620020fd5`, MD5 `8ccfb65cc0cb1f31991acc56008e3598`, 19,389
+  program bytes changed. Owner's check on hardware: version screen `2.41` and a pattern stop ("all checks pass").
+- docs/extrafirmware-patch.js regenerated (617 runs); patch.py gives the identical file and refuses the patched one;
+  the web patcher's core under JavaScriptCore (Node here is broken: a missing ICU library) accepts the official file,
+  gives the identical file, recognises a patched one and refuses a modified input. same.sh "same" on the release
+  hash; every host test passes.
+- Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
+  template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.

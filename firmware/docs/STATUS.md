@@ -1,33 +1,51 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v3.00 is the build the owner tested on the SP-404A,
-byte for byte. Release v2.30 = chop test build B (which includes the
+What has been confirmed on hardware, and what hasn't yet. Release v2.41 = v2.41 test build A plus the `2.41` version
+screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
+includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
+fixes of test builds C .. H). Release v2.30 = chop test build B (which includes the
 pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
 mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test build v2.11-issue1b plus the `2.12`
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
-## 404Next v3.00 (sample browser, with preview)
+## v2.41 (a pattern's chromatic notes stop with it)
 
-Confirmed on hardware (the owner's SP-404A, 2026-12-11, following the step-by-step test with its test library,
-[`docs/plans/hardware-test-3.00.md`](../../docs/plans/hardware-test-3.00.md)); everything worked:
-- installing, and the version screen `3.00`;
-- everything from v2.30 still working;
-- opening and leaving the browser, listing and paging, a long list (more than 120 files), `ENP`, what is listed
-  and what is refused (`UnS`);
-- preview: every format of the test library, stopped by its pad, by another file's pad and by CANCEL, kept
-  playing while REC's destination is chosen; dry with an effect on; a long file playing without gaps while pads
-  play; its level matching a pad's;
-- loading a file onto an empty pad, a large file (tens of seconds), replacing a pad's sample (`rEP`, with its pan
-  and speed reset), a protected bank (`Prt`), and the loaded pads still playing after a power cycle.
+Confirmed on hardware:
+- Test build A: a pattern's chromatic notes stop when the pattern stops, also one-shot (GATE off), `MON` and `POL`;
+  on a `POL` bank, keys and MIDI notes played over the pattern play on; the user report reproduced on v2.40 first.
+- The release file (test build A plus the version screen `2.41`): version screen and a pattern stop checked.
 
-In the emulator, the flash gate passes on the release with every stock session and the browser's own
-(`firmware/tests/scripts/`): opening and leaving, listing and paging, loading onto an empty pad (which then plays
-the file, also after a power cycle), replacing a pad (`rEP`), a protected bank (`Prt`), an unsupported file
-(`UnS`), pattern mode refusing it, preview (a file played exactly as a pad plays it; stopped by its pad, by
-another file's pad, by CANCEL and by a load; WAV and AIFF, 8 to 24 bits, mono and stereo, 22.05 and 48 kHz), and
-the version screen `3.00`.
+## v2.40 (polyphonic chromatic mode, patterns, Backups)
+
+Confirmed on hardware:
+- Polyphonic chromatic mode (test builds A0 … F, E3b): CTRL 2 `OFF` / `MON` / `POL`; chords from pads and MIDI with
+  note ownership and releases, HOLD, MIDI over latched keys, 12 notes then a 13th; SUB PAD
+  replaying the last pad pitch; the 11-pad cache (pads silent while `POL`, back after `MON` / `OFF`, power cycles,
+  delete / copy / exchange on them, sampling into an empty one); chords of long mono and stereo samples at octave +2
+  forwards and in reverse with no flam; releases on time under load; chop and `POL` excluding each other.
+- Backups (test build A): Backup Save / Load / Delete with the settings files; settings back after a Load without a
+  power cycle.
+- Chromatic notes in patterns (test builds A, C): recording and playing keys, chords and MIDI notes; each key lighting
+  its own pad live, from MIDI and from patterns. Chop slices in patterns (test build D): playback, silent with chop
+  mode off, a re-chop playing the new slices, older patterns as before, erase / quantize / chains.
+- Patterns while resampling (test build B): PATTERN SELECT at `RDY`, the recording starting with the pattern and in
+  time, starting / stopping / queuing patterns and playing pads while recording, the ignored buttons, chromatic /
+  chop / destination-pad / empty patterns, the time limit, a MIDI stop, the regression, the diagnostics load run.
+- `POL` chords while resampling, by hand and from a pattern (test build C).
+- The pattern page while resampling (test builds D, E): bank buttons, effect buttons (effects on the pattern, also
+  back on the resampling page), MFX held and released with the pattern playing and the recording running.
+- EXT SOURCE while resampling (test builds F, G): heard and recorded, its light, not starting the recording; the pan
+  menu's CANCEL doing nothing.
+- Each `POL` note its own velocity (test build H): "velocity is good now".
+- The release file itself is test build H byte for byte (version screen `2.40`). Stock, read in the image and heard:
+  4 voice channels play while resampling (8 of the 12 slots are reserved for the recording).
+
+Not yet seen on hardware:
+- Patterns with chromatic notes or slices on stock / v2.30 (from the code: those notes are silent).
+- Known issue, not solved: a `POL` note that kept sounding once under heavy load (octave +2, reverse, long stereo
+  source; DEV_NOTES "Stuck POL note"); not reproduced since. CTRL 2 `OFF` ends it.
 
 ## v2.30 (chop mode, pan glide, chromatic CTRL 2 OFF)
 
