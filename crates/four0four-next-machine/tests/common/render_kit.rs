@@ -62,8 +62,8 @@ pub fn fingerprint(r: &[u8]) -> u8 {
 
 /// A pad of the kit: its sound, then what its record and the fork's files say of it.
 #[derive(Clone)]
-pub struct Sound {
-    pub pad: &'static str,
+pub struct Sound<'a> {
+    pub pad: &'a str,
     pub audio: Audio,
     pub gate: bool,
     pub looped: bool,
@@ -76,8 +76,8 @@ pub struct Sound {
     pub pan: i8,
 }
 
-impl Sound {
-    pub fn new(pad: &'static str, audio: Audio) -> Sound {
+impl<'a> Sound<'a> {
+    pub fn new(pad: &'a str, audio: Audio) -> Sound<'a> {
         Sound {
             pad,
             audio,
@@ -95,8 +95,17 @@ impl Sound {
 
 /// A card with these sounds, and patterns A1, A2 … of these bars and hits (as a session writes them).
 pub fn card(build: &Build, sounds: &[Sound], patterns: &[(u16, &[&str])]) -> Card {
-    let mut card =
-        format_card(&build.update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
+    card_of(build, DEFAULT_SIZE, sounds, patterns)
+}
+
+/// The same, of this size.
+pub fn card_of(
+    build: &Build,
+    size: u64,
+    sounds: &[Sound],
+    patterns: &[(u16, &[&str])],
+) -> Card {
+    let mut card = format_card(&build.update, Card::formatted_on_pc(size).unwrap()).unwrap();
     build.install(&mut card);
     let mut pads = Pads::open(&mut card).unwrap();
     for s in sounds {
@@ -146,6 +155,13 @@ pub fn card(build: &Build, sounds: &[Sound], patterns: &[(u16, &[&str])]) -> Car
         card.write_file(&path, &p.encode().unwrap()).unwrap();
     }
     card
+}
+
+/// Pattern `n` of bank A as these records, end and trailer included: for the notes a session's codec doesn't know.
+pub fn put_records(card: &mut Card, n: u8, records: &[[u8; 8]]) {
+    card.create_dir("/ROLAND/SP-404SX/PTN").unwrap();
+    let path = pattern_path(PadId::new('A', n).unwrap());
+    card.write_file(&path, &records.concat()).unwrap();
 }
 
 /// On the Play page, effects off, the sequencer at [`BPM`].
@@ -315,4 +331,52 @@ pub fn alike(v: &[Frame], w: &[Frame], n: usize) -> usize {
     (0..n)
         .find(|&i| v.get(i).is_none_or(|f| w.get(i) != Some(f)))
         .unwrap_or(n)
+}
+
+/// Pad A1 cut into `n` slices, from the menu of pad `on`.
+pub fn chop(m: &mut Machine, on: &str, n: u8) {
+    press(m, &[on]);
+    holding(m, "FUNC", &["MARK"]);
+    for to in [700, 1000] {
+        m.bus.knob(1, to);
+        wait(m, ms(200)).unwrap();
+    }
+    m.bus.knob(2, 1023);
+    wait(m, ms(200)).unwrap();
+    let mut to = 0;
+    loop {
+        m.bus.knob(2, to);
+        wait(m, ms(100)).unwrap();
+        if display(m).reads(&format!("C{n:2}")) {
+            break;
+        }
+        to += 20;
+        assert!(to < 1024, "no {n} slices: {}", display(m));
+    }
+    press(m, &["REC"]);
+    wait(m, ms(2500)).unwrap();
+}
+
+/// Bytes free in 1.07's heap, whose allocator counts them by 8.
+pub fn heap_free(m: &Machine) -> u32 {
+    m.bus.peek(0x0C13_DE34, 4).unwrap() * 8
+}
+
+/// The names in the samples' folder.
+pub fn smpl(m: &mut Machine) -> Vec<String> {
+    let list = contents(m).list("ROLAND/SP-404SX/SMPL").unwrap();
+    list.into_iter().map(|(name, _)| name).collect()
+}
+
+/// Nothing of a render that didn't finish: no file of the pad's, no temporary one, an empty record.
+#[track_caller]
+pub fn nothing_on(m: &mut Machine, to: &str) {
+    let names = smpl(m);
+    let file = format!("{}00000{:02}.", &to[..1], to[1..].parse::<u32>().unwrap());
+    assert!(
+        !names.iter().any(|n| n.starts_with(&file) || n.contains("RENDER")),
+        "{names:?}"
+    );
+    let r = record(m, to);
+    assert_eq!(&r[..16], &[0, 0, 2, 0].repeat(4), "{r:?}");
 }

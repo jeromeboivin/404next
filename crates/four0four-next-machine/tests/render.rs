@@ -10,7 +10,7 @@ use render_kit::*;
 
 /// A pad of each kind, a hit of each on its beat, and time for it to end before the next: 1.07 starts a note at the
 /// first block after a millisecond's interrupt, so two notes are never exactly as far apart twice.
-fn kinds() -> Vec<Sound> {
+fn kinds() -> Vec<Sound<'static>> {
     let s = |pad, seed: u32, channels| {
         Sound::new(pad, sound(seed, 200.0 * f64::from(seed), 0.3, channels, 9000.0))
     };
@@ -208,4 +208,61 @@ fn a_sound_cut_short_is_cut_where_1_07_cuts_it() {
             assert_eq!(most, Some(n), "{to}, beat {beat}");
         }
     }
+}
+
+/// The notes the fork adds to a pattern: the slices of a chopped pad, and chromatic notes, one at a time and in chords.
+#[test]
+fn slices_and_chromatic_notes_are_rendered() {
+    let Some(build) = build() else { return };
+    let sounds = [
+        Sound::new("A1", sound(40, 300.0, 1.6, 2, 9000.0)),
+        Sound::new("C1", sound(41, 500.0, 0.3, 1, 6000.0)),
+        Sound::new("D1", sound(42, 500.0, 0.3, 1, 6000.0)),
+    ];
+    let mut card = card(build, &sounds, &[]);
+    let info = card
+        .read_file("ROLAND/SP-404SX/SMPL/PAD_INFO.BIN")
+        .unwrap();
+    // Banks C and D chromatic, mono and polyphonic: the source's pad, the MIDI channel, the mode, the fingerprint.
+    let mut chroma = [b"CHR1".as_slice(), &[0; 40]].concat();
+    for (bank, mode) in [(2usize, 2u8), (3, 10)] {
+        let source = bank * 12;
+        let entry = [source as u8 + 1, bank as u8, mode, fingerprint(&info[source * 32..][..32])];
+        chroma[4 + bank * 4..][..4].copy_from_slice(&entry);
+    }
+    card.write_file("ROLAND/SP-404SX/SMPL/CHROMA.BIN", &chroma)
+        .unwrap();
+    put_records(
+        &mut card,
+        1,
+        &[
+            [96, 48, 0x4C, 0, 127, 64, 0, 90],  // slice A2
+            [96, 50, 0x4C, 0, 127, 64, 0, 90],  // slice A4
+            [96, 55, 0x44, 0, 127, 64, 0, 60],  // bank C, five semitones down
+            [96, 67, 0x44, 0, 127, 64, 0, 60],  // and seven up
+            [0, 60, 0x45, 0, 127, 64, 0, 60],   // bank D: a chord
+            [96, 64, 0x45, 0, 127, 64, 0, 60],
+            [96, 64, 0x45, 0, 127, 64, 0, 60],  // each of its notes alone
+            [96, 60, 0x45, 0, 127, 64, 0, 60],
+            [96, 0x80, 0, 0, 0, 0, 0, 0],
+            [0, 0x8C, 0, 0, 0, 0, 0, 0],
+            [0, 2, 0, 0, 0, 0, 0, 0],
+        ],
+    );
+    let mut m = power(build, card);
+    chop(&mut m, "1", 4);
+    let p = played(&mut m, 1, 4.6);
+    let r = rendered(&mut m, 1, 1, "B1");
+    assert_eq!(r.len(), 8 * BEAT);
+    let start = first(&p, 0);
+    for beat in [0, 1, 2, 3, 5, 6] {
+        let a = first(&r, (beat * BEAT).saturating_sub(400));
+        let c = first(&p, start + (beat * BEAT).saturating_sub(400));
+        assert!(a.abs_diff(beat * BEAT) < 40, "beat {beat} at {a}");
+        assert_eq!(alike(&r[a..], &p[c..], 8000), 8000, "beat {beat}");
+    }
+    let chord = first(&r, 4 * BEAT - 400) / 32 * 32;
+    let alone = [6, 5].map(|beat| first(&r, beat * BEAT - 400) / 32 * 32);
+    let sum = |i: usize| [0, 1].map(|c| r[alone[0] + i][c] + r[alone[1] + i][c]);
+    assert!((0..8000).all(|i| r[chord + i] == sum(i)), "the chord");
 }

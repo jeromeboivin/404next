@@ -233,16 +233,22 @@ __attribute__((used, noinline)) static void rd_mix(void *voices, int n) {
 
 /* ------------------------------------------------------------------ a step */
 
-/* A task's own flags, where it waits when it has nothing to do: halfword 4 is the task waiting, word 1 the bits set. */
+/* A task's own flags, where it waits: byte 9 is the task waiting, word 1 the bits set. */
 static unsigned char *flag_of(int task) {
     unsigned i = ((unsigned *)0x0CDB24D4)[task];
     unsigned id = *(unsigned *)(0x0C138E2C + 24 * i + 8);
     return ((unsigned char **)0x0CDB0898)[id];
 }
+/* Nothing to do: each waits for any of its work (the bits it waits for are word 6 of what its task block points to). One
+   that has asked the card for something waits there too, for the answer alone, bit 15: it isn't done. Without that a note
+   whose file is still being opened starts late, by the card's time: the 20 ms the render probe was late on an SP-404A. */
 static int idle(void) {
-    int i;
-    for (i = 0; i < 3; i++)
-        if (!*(volatile unsigned short *)(rd.flag[i] + 8) || *(volatile unsigned *)(rd.flag[i] + 4)) return 0;
+    int i, t;
+    for (i = 0; i < 3; i++) {
+        t = *(volatile unsigned char *)(rd.flag[i] + 9);
+        if (!t || *(volatile unsigned *)(rd.flag[i] + 4)) return 0;
+        if ((*(volatile unsigned * volatile * volatile *)(0x0CDB0D28 + 4 * t))[0][6] == 0x8000) return 0;
+    }
     return 1;
 }
 /* Until the sequencer and the sample task have done all there is to do. They run at once: this waits for the card. */
@@ -669,6 +675,7 @@ static int rd_refresh(void *page) {
         rd.run = RN_FADE;
     } else if (rd.run == RN_END) {
         finish();
+        if (rd.err && !R_CARDOK()) rd.err = t_ejc;      /* known at last: it went during a write */
         rd.stage = rd.err || rd.cancel ? ST_DEST : ST_PTN;
         if (rd.quit) { rd_close(); return 0; }
         if (rd.err) say(rd.err);
