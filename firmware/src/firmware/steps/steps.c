@@ -378,7 +378,8 @@ static void st_tick(int ms) {
     st.busy = 1;
     if (w == 1) {
         st_read();
-        st.smp = st.s.n ? st.s.h[0].p : R_PGET(P_BANK, 0) * 12;
+        st.smp = se_first(&st.s);
+        if (st.smp < 0) st.smp = R_PGET(P_BANK, 0) * 12;
         st.sbank = (int)se_div((unsigned)st.smp, 12);
         st.stage = 2;
     } else {

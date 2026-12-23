@@ -8,6 +8,10 @@
    byte 4 the velocity, byte 5 the release velocity (64), bytes 6-7 the length. After the end record comes one whose
    first two bytes are the length in bars.
 
+   A note naming no pad is kept as it was read, and written back: EXTRAfirmware 2.40 and later record chromatic notes
+   and chop slices on channels 2 to 13 (byte 2). It belongs to no sample: only what shows, clears or moves the hits of
+   every sample touches it.
+
    Steps are spans of ticks [t, t + step): a step holds a pad when a hit of the pad starts in it, so hits off the
    grid are kept and found by the step they fall in. No division by a variable: the SP-404 build has no libgcc. */
 #ifndef STEPS_H
@@ -20,6 +24,7 @@
 #define SE_END    0x8C
 #define SE_NOTE   47             /* pad 1 of banks A and F */
 #define SE_VEL    127
+#define SE_OTHER  255            /* a hit's p when its note names no pad: x0, x1 are then its bytes 1 and 2 */
 
 struct se_hit { unsigned short t, len; unsigned char p, v, x0, x1; } __attribute__((aligned(4)));
 struct se { struct se_hit *h; int n, max, bars; };
@@ -71,6 +76,13 @@ static int se_count(const struct se *s, int p, unsigned t0, unsigned t1) {
     int i, c = 0;
     for (i = se_at(s, t0); i < s->n && s->h[i].t < t1; i++) if (p < 0 || s->h[i].p == p) c++;
     return c;
+}
+
+/* The pad of the first hit that has one, -1 when none does. */
+static int se_first(const struct se *s) {
+    int i;
+    for (i = 0; i < s->n; i++) if (s->h[i].p != SE_OTHER) return s->h[i].p;
+    return -1;
 }
 
 static void se_clear(struct se *s, int p, unsigned t0, unsigned t1) {
@@ -129,6 +141,7 @@ static void se_write(const struct se *s, se_putfn put, void *c) {
         r[0] = (unsigned char)(gap > 255 ? 255 : gap);
         r[1] = (unsigned char)(SE_NOTE + (p >= 60 ? p - 60 : p));
         r[2] = (unsigned char)(0x40 | (p >= 60));
+        if (p == SE_OTHER) { r[1] = s->h[i].x0; r[2] = s->h[i].x1; }
         r[3] = 0; r[4] = s->h[i].v; r[5] = 0x40;
         r[6] = (unsigned char)(s->h[i].len >> 8); r[7] = (unsigned char)s->h[i].len;
         put(r, c);
@@ -141,7 +154,7 @@ static void se_write(const struct se *s, se_putfn put, void *c) {
 }
 
 /* Reading, a record at a time into an empty list: 1 once the trailer gave the length, -1 when the list is full or
-   the length is not 1..99, else 0. Records naming no pad are skipped. */
+   the length is not 1..99, else 0. A note naming no pad is kept as it is (SE_OTHER). */
 struct se_rd { unsigned t; int end; };
 static int se_read(struct se *s, struct se_rd *d, const unsigned char *r) {
     int note = r[1] - SE_NOTE, ch = r[2] & 15, i;
@@ -150,10 +163,12 @@ static int se_read(struct se *s, struct se_rd *d, const unsigned char *r) {
         return s->bars >= 1 && s->bars <= SE_BARS ? 1 : -1;
     }
     if (r[1] == SE_END) { d->end = 1; return 0; }
-    if (note >= 0 && note < 60 && ch < 2 && d->t < 0x10000u) {
-        i = se_add(s, d->t, ch * 60 + note, r[6] << 8 | r[7]);
+    if (r[1] < SE_REST && d->t < 0x10000u) {
+        int pad = note >= 0 && note < 60 && ch < 2;
+        i = se_add(s, d->t, pad ? ch * 60 + note : SE_OTHER, r[6] << 8 | r[7]);
         if (i < 0) return -1;
         s->h[i].v = r[4] && r[4] < 128 ? r[4] : SE_VEL;
+        if (!pad) { s->h[i].x0 = r[1]; s->h[i].x1 = r[2]; }
     }
     d->t += r[0];
     return 0;

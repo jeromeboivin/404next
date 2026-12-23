@@ -513,6 +513,9 @@ again from the top.
   to the menu, and once more closes it. In pattern mode the pattern plays from its pad as any other.
 - **SHIFT + CANCEL** goes back to the pattern pads without saving.
 - A pattern saved with no steps left is deleted: its pad shows as empty.
+- Chromatic notes and chop slices recorded in a pattern by EXTRAfirmware 2.40 or later belong to no sample here. They are
+  kept when the pattern is saved, though 404Next doesn't play them. HOLD shows their steps; only what clears every sample
+  removes them, and swing moves them with the rest.
 
 While step entry is open, the pads choose steps and play nothing, except with SUB PAD held. MIDI notes and the
 pattern still play.

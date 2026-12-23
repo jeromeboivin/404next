@@ -107,6 +107,44 @@ static void test_file(void) {
     CHECK(res == -1);
 }
 
+/* Notes that name no pad: chromatic notes (channels 2 to 11) and chop slices (12, 13) of EXTRAfirmware 2.40 and later.
+   Step entry can't edit them as steps, and must not lose them. */
+static void test_other_notes(void) {
+    static const unsigned char in[][8] = {
+        { 24, 64, 0x42, 0, 90, 64, 0, 24 },         /* bank A's chromatic note, from the pads, first in the pattern */
+        { 24, 47, 0x40, 0, 100, 64, 0, 24 },        /* A1 */
+        { 0, 48, 0x4C, 0, 80, 64, 1, 4 },           /* A2 as a slice, with another note at the same tick */
+        { 200, 127, 0x8B, 0, 1, 64, 0, 24 },        /* bank J's chromatic note, by MIDI (bit 7) */
+        { 136, 20, 0x40, 0, 70, 64, 0, 24 },        /* a pad's channel, a note below the pads */
+        { 0, SE_END, 0, 0, 0, 0, 0, 0 },
+        { 0, 1, 0, 0, 0, 0, 0, 0 },
+    };
+    struct se s = pat(0);
+    struct se_rd d = { 0, 0 };
+    int i, res = 0;
+    for (i = 0; i < 7 && !res; i++) res = se_read(&s, &d, in[i]);
+    CHECK(res == 1 && s.n == 5 && s.bars == 1);
+    CHECK(se_first(&s) == 0);                       /* the first pad, not the note before it */
+    flen = 0;
+    se_write(&s, put, 0);
+    CHECK(flen == 7 * 8 && !memcmp(file, in, sizeof in));       /* unchanged: written back as it was */
+    /* they belong to no sample, and show among all of them */
+    CHECK(se_count(&s, 0, 0, 384) == 1 && se_count(&s, 1, 0, 384) == 0 && se_count(&s, -1, 0, 24) == 1);
+    /* editing a sample's steps leaves them alone, also in the same step */
+    CHECK(se_put(&s, 0, 0, 24, 0, 1) == 0 && s.n == 6);
+    se_tie(&s, 0, 0, 24, 96);
+    se_clear(&s, 0, 0, 384);
+    CHECK(s.n == 4 && se_first(&s) == -1);
+    flen = 0;
+    se_write(&s, put, 0);
+    CHECK(file[0] == 48 && !memcmp(file + 1, in[0] + 1, 7) && !memcmp(file + 8, in[2], 4 * 8));
+    /* clearing every sample clears them too */
+    se_clear(&s, -1, 0, 48);
+    CHECK(s.n == 3);
+    se_clear(&s, -1, 0, 384);
+    CHECK(s.n == 0);
+}
+
 static void test_path(void) {
     char p[40];
     se_path(p, 0);   CHECK(!strcmp(p, "/ROLAND/SP-404SX/PTN/PTN00001.BIN"));
@@ -115,7 +153,7 @@ static void test_path(void) {
 }
 
 int main(void) {
-    test_div(); test_list(); test_steps(); test_swing(); test_file(); test_path();
+    test_div(); test_list(); test_steps(); test_swing(); test_file(); test_other_notes(); test_path();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

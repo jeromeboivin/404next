@@ -121,6 +121,8 @@ half a second later, from the top.
 - **[SHIFT] + [CANCEL]** leaves **without saving**.
 - A pattern saved with no steps is deleted.
 - Steps are entered at full velocity.
+- Chromatic notes and slices recorded with EXTRAfirmware 2.40 or later are kept in the pattern. 404Next does not play
+  them. [HOLD] shows their steps, and clearing for every sample removes them.
 
 | Display | Meaning |
 |---|---|
