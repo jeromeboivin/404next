@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Prototype, coming in 3.01.** Not in a released version yet. It has been played on one SP-404A. **Exchanging sounds
+> **Prototype, coming in 3.10.** Not in a released version yet. It has been played on one SP-404A. **Exchanging sounds
 > with a real PO-32 has not been tried.** Details may change.
 
 A drum machine that makes its own sounds, after the Teenage Engineering PO-32: 16 sounds, 16 patterns of 16 steps,

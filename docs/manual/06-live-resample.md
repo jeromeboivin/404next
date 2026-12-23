@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Coming in 3.01.** Not in a released version yet. The method was tried on an SP-404A in a test build. The finished
+> **Coming in 3.10.** Not in a released version yet. The method was tried on an SP-404A in a test build. The finished
 > version has not been fully tried on the machine.
 
 Resample while a pattern plays. The pattern keeps playing and you keep hearing it while you choose the pad, while you

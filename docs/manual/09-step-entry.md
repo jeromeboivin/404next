@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Coming in 3.01.** Not in a released version yet. It works in the emulator but **has not been tried on the machine**.
+> **Coming in 3.10.** Not in a released version yet. It works in the emulator but **has not been tried on the machine**.
 
 Write a pattern one step at a time: choose a sample, then light the steps where it plays. The result is a normal
 pattern that you can play, keep and record over in real time.

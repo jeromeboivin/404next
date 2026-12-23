@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Coming in 3.01.** In version 3.00, [SHIFT] + [SUB PAD] opens the sample browser directly.
+> **Coming in 3.10.** In version 3.00, [SHIFT] + [SUB PAD] opens the sample browser directly.
 
 The sample browser, step entry, the sidechain and the drums are all opened from one menu.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (3.01)
+## Unreleased (3.10)
 
 - **A menu for the features on the card:** SHIFT + SUB PAD now opens a menu instead of the sample browser. CTRL 1 chooses
   (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums), REC enters, CANCEL comes back to the menu,

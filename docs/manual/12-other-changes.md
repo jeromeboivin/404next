@@ -25,6 +25,10 @@
 
 The settings go with the card. They are saved about a second after you change them.
 
+**NOTE:** Roland's **Backup Save** does not include these files. **Backup Load** erases the first five: speeds,
+chromatic banks, mute groups, chopped banks and pans go back to their defaults. Before a Backup Load, copy the whole
+card to a computer. Version 3.10 is planned to include the settings in backups.
+
 ## Limits
 
 - Varispeed works on 12 voices, the most the sampler plays.

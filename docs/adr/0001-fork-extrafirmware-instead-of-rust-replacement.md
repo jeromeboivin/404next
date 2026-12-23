@@ -10,7 +10,7 @@ The project began as a "pure Rust open-source replacement firmware" for the SP-4
 ## Considered Options
 
 - **Full Rust replacement:** rejected for the reasons above.
-- **Contribute directly to EXTRAfirmware:** not chosen. This is a hard fork: we take the code once and diverge freely, with no commitment to merge upstream changes.
+- **Contribute directly to EXTRAfirmware:** not chosen. This is a hard fork: we take the code once and diverge freely, with no commitment to merge upstream changes. (2026-12-23: we move our base to their v2.41, once, see [ADR 0010](0010-move-our-base-to-extrafirmware-2.41.md); there is still no commitment to follow them.)
 - **Independent patcher written from scratch:** rejected, as it would duplicate tested work on the image format, hooks and code space.
 
 ## Consequences

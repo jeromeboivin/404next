@@ -657,6 +657,9 @@ to keep a set; delete it to go back to the first sounds and patterns.
   each pad's saved speed is matched to its sample by a short fingerprint. Very rarely (about 1 in 255) a
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
+- **Before a Backup Load, copy the whole card to a computer.** Roland's Backup Save leaves the settings of 404Next
+  out, and Backup Load erases those on the card: speeds, chromatic banks, mute groups, chopped banks and pans go back to
+  their defaults. The files in `/404NEXT` (the sidechain's settings, the drums) are neither saved nor erased.
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
 - Step entry enters every step at full velocity, and keeps no swing setting of its own: swing is kept in where the
   steps fall, so a pattern opened again starts at `S50` and a new swing moves only the steps on the straight
