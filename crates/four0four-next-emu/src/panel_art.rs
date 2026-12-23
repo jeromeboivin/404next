@@ -19,6 +19,26 @@ const FONTS: [&[u8]; 2] = [
 /// Fills that have a lit variant (`url(#cap)` lit is `url(#cap-lit)`).
 const LIT: [&str; 5] = ["cap", "capdark", "round", "pad", "padrim"];
 
+/// A control's box, in SVG units or pixels.
+#[derive(Clone, Copy)]
+pub struct Box2 {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Box2 {
+    pub fn expand(self, by: f32) -> Box2 {
+        Box2 {
+            x: self.x - by,
+            y: self.y - by,
+            w: self.w + 2.0 * by,
+            h: self.h + 2.0 * by,
+        }
+    }
+}
+
 pub struct Art {
     normal: usvg::Tree,
     lit: usvg::Tree,
@@ -72,6 +92,24 @@ impl Art {
         Some(r)
     }
 
+    /// The plain or lit render at `[w, h]` pixels, for the screenshots.
+    pub fn pixmap(&self, lit: bool, [w, h]: [u32; 2]) -> tiny_skia::Pixmap {
+        pixmap(
+            if lit { &self.lit } else { &self.normal },
+            [w as usize, h as usize],
+        )
+    }
+
+    /// The box of the element with this id, as [`Box2`].
+    pub fn box2(&mut self, id: &str) -> Option<Box2> {
+        self.rect(id).map(|r| Box2 {
+            x: r.min.x,
+            y: r.min.y,
+            w: r.width(),
+            h: r.height(),
+        })
+    }
+
     /// The plain and lit renders at `pixels` (width, height), made again when the size changes.
     pub fn textures(
         &mut self,
@@ -95,13 +133,18 @@ impl Art {
 }
 
 fn render(tree: &usvg::Tree, [w, h]: [usize; 2]) -> ColorImage {
+    let p = pixmap(tree, [w, h]);
+    ColorImage::from_rgba_premultiplied([p.width() as usize, p.height() as usize], p.data())
+}
+
+fn pixmap(tree: &usvg::Tree, [w, h]: [usize; 2]) -> tiny_skia::Pixmap {
     let (w, h) = (w.max(1), h.max(1));
     let mut pixmap = tiny_skia::Pixmap::new(w as u32, h as u32).expect("non-zero size");
     let size = tree.size();
     let transform =
         tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     resvg::render(tree, transform, &mut pixmap.as_mut());
-    ColorImage::from_rgba_premultiplied([w, h], pixmap.data())
+    pixmap
 }
 
 /// The id of a panel button in the drawing: `btn-` and its name in lower case, with each run of

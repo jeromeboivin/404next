@@ -1,0 +1,38 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/02-chromatic-mode.toml
+name = "manual: chromatic mode"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { tap = "1" },
+  { hold = "FUNC" },
+  { tap = "TIME/BPM" },
+  { release = "FUNC" },
+  { expect_blinking = ["TIME/BPM"] },
+  { screenshot = "chromatic-menu", mark = ["FUNC", "TIME/BPM"] },
+  { turn = "CTRL 1", to = 300 },
+  { screenshot = "chromatic-channel", mark = ["CTRL 1"], crop = "display" },
+  { turn = "CTRL 2", to = 800 },
+  { screenshot = "chromatic-mono", mark = ["CTRL 2"], crop = "display" },
+  { turn = "CTRL 3", to = 800 },
+  { screenshot = "chromatic-octave", mark = ["CTRL 3"], crop = "display" },
+  { turn = "CTRL 3", to = 512 },
+  { tap = "TIME/BPM" },
+  { tap = "5" },
+  { expect_display = "C.on" },
+  { screenshot = "chromatic-playing", mark = ["5"] },
+  { hold = "FUNC" },
+  { hold = "TIME/BPM" },
+  { tap = "CANCEL" },
+  { release = "TIME/BPM" },
+  { release = "FUNC" },
+  { screenshot = "chromatic-off", mark = ["FUNC", "TIME/BPM", "CANCEL"], crop = "buttons" },
+]
+
+[sounds.loop]
+tone = 220.0
+seconds = 2.0
+
+[pads]
+A1 = "loop"

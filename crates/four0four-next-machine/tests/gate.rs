@@ -133,7 +133,7 @@ until_display = "EMP"
 within = "200ms"
 "#;
     let s = Script::parse("wrong.toml", text).unwrap();
-    let result = script::run_all(&stock, &[s]);
+    let result = script::run_all(&stock, &[s], None);
     let [Err(why)] = &result[..] else {
         panic!("{result:?}")
     };

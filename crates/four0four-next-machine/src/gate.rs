@@ -156,7 +156,7 @@ pub fn run(build: &[u8], stock: &[u8], scripts: &[Script]) -> Report {
 
     // 3–5 here, and the scripts on the other cores.
     let (update, sessions) = std::thread::scope(|s| {
-        let sessions = s.spawn(|| boots.then(|| script::run_all(build, scripts)));
+        let sessions = s.spawn(|| boots.then(|| script::run_all(build, scripts, None)));
         (update_checks(build, stock), sessions.join())
     });
     report.checks.extend(update.checks);

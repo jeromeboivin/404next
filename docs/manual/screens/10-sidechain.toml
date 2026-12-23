@@ -1,0 +1,72 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/10-sidechain.toml
+name = "manual: the sidechain"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { until_display = "Lib", within = "1s" },
+  { turn = "CTRL 1", to = 700 },
+  { until_display = "SdC", within = "2s" },
+  { screenshot = "sidechain-menu", mark = ["CTRL 1", "REC"] },
+  { tap = "REC" },
+  { expect_display = "S.oF" },
+  { screenshot = "sidechain-off" },
+  { tap = "1" },
+  { screenshot = "sidechain-key", mark = ["1"] },
+  { tap = "3" },
+  { tap = "3" },
+  { expect_blinking = ["3"] },
+  { screenshot = "sidechain-alone", mark = ["3"] },
+  { tap = "REC" },
+  { expect_display = "S.on" },
+  { expect_lit = ["REC"] },
+  { screenshot = "sidechain-on", mark = ["REC"] },
+  { turn = "CTRL 1", to = 600 },
+  { until_display = "151", within = "2s" },
+  { screenshot = "sidechain-threshold", mark = ["CTRL 1"], crop = "display" },
+  { turn = "CTRL 2", to = 260 },
+  { until_display = " 62", within = "2s" },
+  { screenshot = "sidechain-ratio", mark = ["CTRL 2"], crop = "display" },
+  { turn = "CTRL 3", to = 600 },
+  { until_display = "151", within = "2s" },
+  { screenshot = "sidechain-release", mark = ["CTRL 3"], crop = "display" },
+  { hold = "FUNC" },
+  { turn = "CTRL 3", to = 700 },
+  { screenshot = "sidechain-gain", mark = ["FUNC", "CTRL 3"] },
+  { release = "FUNC" },
+  { wait = "1.5s" },
+  { tap = "CANCEL" },
+  { tap = "CANCEL" },
+  { wait = "500ms" },
+  { tap = "2" },
+  { wait = "200ms" },
+  { tap = "1" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { tap = "REC" },
+  { wait = "200ms" },
+  { screenshot = "sidechain-ducking" },
+]
+
+[sounds.pad]
+tone = 220.0
+seconds = 8.0
+amplitude = 16000
+
+[sounds.kick]
+noise = true
+seconds = 6.0
+amplitude = 16000
+
+[pads]
+A1 = "kick"
+A2 = "pad"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"

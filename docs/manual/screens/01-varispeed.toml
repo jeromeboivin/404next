@@ -1,0 +1,29 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/01-varispeed.toml
+name = "manual: varispeed"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { tap = "1" },
+  { tap = "TIME/BPM" },
+  { expect_lit = ["TIME/BPM"] },
+  { screenshot = "varispeed-page", mark = ["TIME/BPM", "CTRL 3"] },
+  { turn = "CTRL 3", to = 700 },
+  { screenshot = "varispeed-faster", mark = ["CTRL 3"], crop = "display" },
+  { turn = "CTRL 3", to = 250 },
+  { screenshot = "varispeed-slower", mark = ["CTRL 3"], crop = "display" },
+  { turn = "CTRL 3", to = 0 },
+  { expect_display = "oFF" },
+  { screenshot = "varispeed-off", mark = ["CTRL 3"], crop = "display" },
+  { turn = "CTRL 3", to = 1023 },
+  { expect_display = "Ptn" },
+  { screenshot = "varispeed-ptn", mark = ["CTRL 3"], crop = "display" },
+]
+
+[sounds.loop]
+tone = 220.0
+seconds = 2.0
+
+[pads]
+A1 = "loop"

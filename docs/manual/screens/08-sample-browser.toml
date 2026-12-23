@@ -1,0 +1,66 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/08-sample-browser.toml
+name = "manual: the sample browser"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { until_display = "Lib", within = "1s" },
+  { screenshot = "browser-menu", mark = ["CTRL 1", "REC"] },
+  { tap = "REC" },
+  { until_display = "F 1", within = "2s" },
+  { screenshot = "browser-folders", mark = ["1", "2", "3"] },
+  { tap = "2" },
+  { wait = "200ms" },
+  { screenshot = "browser-folder-selected", mark = ["2"] },
+  { tap = "2" },
+  { until_display = "P 1", within = "2s" },
+  { screenshot = "browser-files" },
+  { tap = "2" },
+  { wait = "200ms" },
+  { expect_blinking = ["REC"] },
+  { screenshot = "browser-file-selected", mark = ["2", "REC"] },
+  { tap = "REC" },
+  { expect_display = "A--" },
+  { screenshot = "browser-destination", mark = ["BANK A/F"] },
+  { tap = "1" },
+  { expect_display = "A 1" },
+  { screenshot = "browser-pad-chosen", mark = ["1", "REC"] },
+  { tap = "REC" },
+  { until_display = "P 1", within = "5s" },
+  { tap = "1" },
+  { wait = "100ms" },
+  { tap = "REC" },
+  { tap = "1" },
+  { tap = "REC" },
+  { expect_display = "rEP" },
+  { screenshot = "browser-replace", mark = ["REC"] },
+  { tap = "CANCEL" },
+  { tap = "CANCEL" },
+  { until_display = "P 1", within = "2s" },
+  { tap = "CANCEL" },
+  { until_display = "F 1", within = "2s" },
+  { tap = "CANCEL" },
+  { until_display = "Lib", within = "2s" },
+]
+
+[sounds.kick]
+tone = 80.0
+seconds = 0.4
+
+[sounds.snare]
+noise = true
+seconds = 0.3
+
+[files]
+"/LIBRARY/BASS/SUB C.WAV" = "kick"
+"/LIBRARY/DRUMS/KICK 01.WAV" = "kick"
+"/LIBRARY/DRUMS/SNARE 01.WAV" = "snare"
+"/LIBRARY/DRUMS/HAT 01.WAV" = "snare"
+"/LIBRARY/VOCALS/HEY.WAV" = "kick"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
