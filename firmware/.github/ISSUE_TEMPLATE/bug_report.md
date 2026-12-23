@@ -5,7 +5,7 @@ labels: bug
 ---
 
 **Unit:** SP-404SX / SP-404A
-**Release:** (e.g. 2.41)
+**Release:** (e.g. 3.00)
 **Made with:** web patcher / patch.py
 
 **What I did:**

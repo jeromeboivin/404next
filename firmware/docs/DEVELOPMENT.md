@@ -4,7 +4,7 @@
 
 The SP-404SX runs a Renesas SH-2A (big-endian). Roland's update file `sp404sx_up.bin` is an LZSS-compressed
 program image (757,748 bytes, loaded at `0x0C080000`) with a 16-bit checksum and a version tag; the
-SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image and hooks a few places:
+SP-404SX's own updater copies it to flash. 404Next (EXTRAfirmware v2.41 and our changes) adds code to that image and hooks a few places:
 
 | Area | What |
 |---|---|
@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.41` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `3.10` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -46,9 +46,10 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Backup name filter's strcmp literal (`0x0C081138`), Backup Save / Load literals (`0x0C0C182C`, `0x0C0C121C`) | Backups: the settings files are part of Roland's backups; unsaved changes are written before a Save / Load |
 | Pattern recorder's input and note-to-pad literals (`0x0C0B9D44`, `0x0C0B8E80`) | Patterns record chromatic notes as pitches and chop slices as slices |
 | Pad light literals (`0x0C08452C`, `0x0C084D2C`), the pages' playing-pads literal (`0x0C090570`) | Chromatic mode: each key lights its own pad, not the source's |
-| CPageReSmpling event slot (`0x0C12F28C`), CPagePtnSel event / MIDI / message slots (`0x0C12EFFC`, `0x0C12F004`, `0x0C12F00C`), "sampler idle" literals (`0x0C0B9D28`, `0x0C0B2948`) | Patterns while resampling: PATTERN SELECT at `RDY` / `REC` opens the pattern page; a pattern starts while the sampler runs, and starts an armed recording |
+| CPageReSmpling event slot (`0x0C12F28C`), CPagePtnSel event / MIDI / message slots (`0x0C12EFFC`, `0x0C12F004`, `0x0C12F00C`), "sampler idle" literals (`0x0C0B9D28`, `0x0C0B2948`) | Another pattern while resampling: PATTERN SELECT opens the pattern page; a pattern starts while the sampler runs. Unlike upstream's, the pattern plays on when the play page is entered (`chr_page_enter`) |
 | `play_pad`'s sampler mode literal (`0x0C084A44`) | Chromatic poly while resampling: Roland's refusal of a pad that already has a voice is not applied to a `POL` note |
 | EXT SOURCE handler's "source is resampling" literal (`0x0C0F1ABC`), CPageReSmpling refresh slot (`0x0C12F2A4`) | EXT SOURCE while resampling: its press is taken; its light drawn on the resampling page |
+| Record start's reservation counts, the arm's sequencer stop, the note handler's standby drop, the resample page's final REC call and its "may this event sound?" method (`LIVE_RESAMPLE`) | Live resample (3.10): 12 voices, the pattern plays on and is heard, recording at the final REC; 16 halfwords in place, no code |
 
 `src/tools/build.py` documents every patch site; `docs/DEV_NOTES.md` has the reverse-engineering log.
 
@@ -71,9 +72,9 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save literal 2 | move | `0x0c089e82` | `0xd4af` | `0xd407` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | test mode gate | insn | `0x0c0d1852` | `6483 6303 2338 890a` | `0xe300` | core | the UI start's gate, after its wait for event 0x8000: a constant instead of a register |
 | version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
-| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7034` | core | digits of a text: no code of ours runs |
-| version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
-| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce34c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
+| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
+| version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7032` | core | digits of a text: no code of ours runs |
+| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce54c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
 | TIME/BPM LED range | insn | `0x0c0cbf0c` | `e406 3346 8b09` | `0xe407` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | TIME/BPM refresh range | insn | `0x0c0cc0e6` | `5381 e402 73fb 3346 890e` | `0xe403` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | pad copy worker | literal | `0x0c088bf8` | `0x0c087a64` | `xcopy_stub` | vari | file task, on a copy the UI starts |
@@ -130,16 +131,20 @@ Dockerfile                    Linux build environment (SH cross compiler, Python
 patch.py                      user patcher (Python, no packages)
 docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
-docs/extrafirmware-patch.js   release patch data (generated)
+docs/patch-data.js            release patch data (generated), with the hash of BROWSER.BIN
 src/firmware/                 extra.c (the one C file compiled: includes the rest in order), roland.h (Roland's
                               addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
 src/firmware/core/            tick.c, store.c (the settings table: files, load, save, copy / exchange), voice.c, audio.c (fills, resampler, pan gain),
                               pages.c (hooked page entries), ui.c
 src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup, resmp, diag (.c; their state in .h)
+src/firmware/ext.c, ext.h     our loader: SHIFT + SUB PAD loads /404NEXT/BROWSER.BIN from the card
+src/firmware/browser/         the menu, the plugins' host and the sample browser (BROWSER.BIN)
+src/firmware/sidechain/, steps/, drums/   the plugins (.PLG), with plugin.h and plugin.ld
+src/firmware/probe/           the pattern render's measuring build (`build.py --probe`), never a release
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
-src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build
+src/tools/make_patch_data.py  writes docs/patch-data.js from a build
 src/tools/check_web_patch.js  runs the web patcher's code in Node and compares results
 src/tools/check_web_page.js   optional browser test of the page (Playwright)
 src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code finder; need capstone)
@@ -175,6 +180,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40 and v2.41 with GCC 13.3.0 /
+binutils 2.42 built from source on macOS, 404Next v3.00 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -213,6 +219,16 @@ out/diag/sp404sx_up.bin` adds a recorder that writes `/ROLAND/SP-404SX/DIAG.BIN`
 intervals between silences); `python3 src/tools/diag.py DIAG.BIN [--csv]` decodes it. See "Diagnostics" in
 `docs/DEV_NOTES.md`.
 
+## Plugins
+
+The features loaded from the card are plugins behind one host (`../../docs/adr/0009-plugins-on-the-card.md`). To add one: write
+`src/firmware/<name>/<name>.c` with `PLUGIN(...)` from `plugin.h`, give it a place in `PLUGINS` in `src/tools/build.py`
+and the same in `slots` in `browser/host.c`, a `PG_` page, and its place and name in the menu (`m_order` and
+`m_name` in `browser/host.c`). The build checks the two lists of places agree. Only the drums
+use floating point, through `dr_fp` in `drums/drums.c`: read the comment there first.
+
+`../scripts/play-firmware.sh` builds everything and opens it in the emulator's window.
+
 ## Tests
 
 ```
@@ -233,23 +249,29 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 
 ## Releasing
 
-1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`.
-2. Test the file on hardware.
-3. `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it reads the release from
-   the build's version-text instructions; set the new version in build.py's `VERSION_TEXT` and the version site in
-   `baseline.json`).
-4. Run the three checks above (and `node src/tools/check_web_page.js official/sp404sx_up.bin` if Playwright
-   is installed).
+1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`. It also writes the
+   card's files, `out/BROWSER.BIN` and the plugins `out/*.PLG`.
+2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware.
+3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
+   `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
+   the card's files' hashes; set the new version in build.py's `VERSION_TEXT` and the version site in
+   `baseline.json` before the build); `../scripts/reproduce-release.sh` checks all the files against the data. With Node
+   installed it also runs `check_web_patch.js` against the build, and with Playwright `check_web_page.js`.
+4. Run the host tests above (`reproduce-release.sh` already compares `patch.py` and, with Node, the web patcher
+   with the build).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and
    the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
-6. Commit and tag (`git tag -a vX.YZ`).
+6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN` and the `.PLG` files attached (they are
+   only this project's code; never attach `sp404sx_up.bin`).
 
 Never commit `sp404sx_up.bin` files (stock or built): they are Roland's code. `.gitignore` excludes them.
 
 ## GitHub Pages
 
-Live at <https://good-scoop-labs.github.io/sp-404sx-extrafirmware/>.
+Planned at <https://jeromeboivin.github.io/404next/> (upstream's page, which makes upstream's releases, is
+<https://good-scoop-labs.github.io/sp-404sx-extrafirmware/>).
 
-Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/docs`. The page links back to
+Settings → Pages → Source: *GitHub Actions*; then run the *Web patcher* workflow
+(`.github/workflows/pages.yml`) from the Actions tab: it publishes `firmware/docs`. The page links back to
 the repository automatically when served from `<user>.github.io/<repo>/`.

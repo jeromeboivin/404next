@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SP-404SX/A EXTRAfirmware</title>
-<meta name="description" content="Make the SP-404SX/A EXTRAfirmware update file from Roland's official SP-404SX System Update 1.07, in your browser.">
+<title>404Next</title>
+<meta name="description" content="Make the 404Next update file for the Roland SP-404SX and SP-404A from Roland's official SP-404SX System Update 1.07, in your browser.">
 <style>
   :root {
     --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1b; --muted: #5d5b55; --line: #d9d6cf; --drop: #fbfaf7;
@@ -56,14 +56,20 @@
     background: var(--accent); color: var(--accent-ink); cursor: pointer; }
   button:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
   .muted { color: var(--muted); font-size: .9rem; }
+  figure { margin: 10px 0; }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  figure.side { float: right; width: 200px; margin: 4px 0 10px 16px; }
+  figcaption { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+  .clear { clear: both; }
+  @media (max-width: 520px) { figure.side { float: none; width: 60%; margin: 10px auto; } }
   footer { margin-top: 26px; color: var(--muted); font-size: .85rem; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>SP-404SX/A EXTRAfirmware</h1>
-    <p>Tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI, mono or chords), chop mode (equal slices across a bank's pads), mute groups, per-pad pan, chromatic notes and slices in patterns, resampling of patterns, and settings kept in Roland's backups, on the Roland SP-404SX and SP-404A (same firmware, works the same on both).</p>
+    <h1>404Next</h1>
+    <p>A sample browser that plays files from the card and loads them onto any pad, tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI, mono or chords), chop mode (equal slices across a bank&rsquo;s pads), mute groups, per-pad pan, chromatic notes and slices in patterns, resampling while a pattern plays, and settings kept in Roland&rsquo;s backups, on the Roland SP-404SX and SP-404A (same firmware, works the same on both). Built on EXTRAfirmware.</p>
     <span class="badge" id="badge">Release &hellip;</span>
   </header>
 
@@ -76,7 +82,7 @@
   </section>
 
   <section>
-    <h2><span class="n">2</span>Make the EXTRAfirmware file</h2>
+    <h2><span class="n">2</span>Make the 404Next file</h2>
     <label class="drop" id="drop">
       <input type="file" id="file" accept=".bin">
       <strong>Drop <code>sp404sx_up.bin</code> here</strong>
@@ -95,13 +101,30 @@
       <li>The display shows <code>UPd</code> and then <code>Fin</code> after about ten seconds. Never power off while it says <code>UPd</code>.</li>
       <li>Power off, take out the card and delete <code>sp404sx_up.bin</code> from it on your computer (otherwise it updates again at every power-on), then put the card back in the SP-404SX/A.</li>
     </ol>
-    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>2.41</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>3.10</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+  </section>
+
+  <section>
+    <h2><span class="n">4</span>Add the sample browser</h2>
+    <p>Download <code>BROWSER.BIN</code> from the <a href="https://github.com/jeromeboivin/404next/releases" rel="noopener">release page</a> and copy it into a folder named <code>404NEXT</code> at the root of the card: <code>/404NEXT/BROWSER.BIN</code>. Do this on every card you want to browse. Put your WAV and AIFF files in folders inside a <code>LIBRARY</code> folder at the root of the card.</p>
   </section>
 
   <section>
     <h2>What it adds</h2>
 
-    <h3>Varispeed</h3>
+    <h3>Sample browser</h3>
+    <figure class="side">
+      <img src="images/sample-browser.png" width="541" height="977" alt="The sample browser in 404Next's emulator: the display shows P.1 and the pads of seven files are lit">
+      <figcaption>The sample browser, in the emulator: a folder&rsquo;s first page (<code>P&nbsp;1</code>), one lit pad per file.</figcaption>
+    </figure>
+    <ul>
+      <li>Press <strong>SHIFT&nbsp;+&nbsp;SUB&nbsp;PAD</strong> (FUNC on the SP-404SX) on the main screen: the pads show the folders in <code>/LIBRARY</code>, then a folder&rsquo;s files, 12 to a page, each name scrolling on the display. The bank buttons choose the page, CTRL&nbsp;1 the group of 120.</li>
+      <li>A file&rsquo;s pad plays the file once, as it is on the card; the same pad again or CANCEL stops it, another file&rsquo;s pad plays that one instead.</li>
+      <li>Press a file&rsquo;s pad, REC, the destination pad, REC: the file is converted onto the pad as Roland&rsquo;s import does it, and stays in the library. A pad that has a sample asks for one more REC (<code>rEP</code>); protected banks are refused with <code>Prt</code>.</li>
+      <li>Any WAV or AIFF file Roland&rsquo;s import accepts. While the browser is open the pads choose files and play no pad samples; MIDI still plays.</li>
+    </ul>
+
+    <h3 class="clear">Varispeed</h3>
     <ul>
       <li><strong>CTRL&nbsp;3 on the TIME/BPM page</strong> sets each pad&rsquo;s speed, tape style (pitch and tempo together): fully left OFF, then &minus;12 to +7 semitones (centre = normal), fully right <strong>PTN</strong> to follow the pattern tempo live (0.25&times; to 4&times;).</li>
       <li>The display shows the BPM you hear. CTRL&nbsp;1 and CTRL&nbsp;2 also show their value &times; the pad&rsquo;s speed.</li>
@@ -114,15 +137,15 @@
       <li>CTRL&nbsp;1 sets the bank&rsquo;s MIDI channel (free channels only; middle&nbsp;C = its own pitch), CTRL&nbsp;2 turns it <code>OFF</code> (left third) or on: <code>MON</code> (one note at a time) or <code>POL</code> (chords: up to 12 notes of a mono sample, 6 of a stereo one), CTRL&nbsp;3 the pads&rsquo; octave (&minus;2 to +2). Several banks at once, each with its own sample and channel.</li>
       <li><code>POL</code>: pads and MIDI play chords. The bank&rsquo;s other 11 pads hold a cache of the source (silent while the bank is <code>POL</code>), so chords of long samples start together even two octaves up.</li>
       <li>HOLD latches every key, MARK keeps the note&rsquo;s pitch, varispeed moves the whole keyboard. Each key lights its own pad.</li>
-      <li>Works while resampling, so you can record melodies: at <code>RDY</code> / <code>REC</code> the pads and MIDI notes play, and the first note starts the recording.</li>
+      <li>Works while resampling, so you can record melodies and chords from the pads and MIDI.</li>
       <li>Turn it off with CTRL&nbsp;2 to <code>OFF</code>, or hold SHIFT&nbsp;+&nbsp;TIME/BPM and press CANCEL.</li>
     </ul>
 
     <h3>Patterns</h3>
     <ul>
       <li>Patterns record chromatic notes as pitches (pads, chords, MIDI on the bank&rsquo;s channel) and chop slices as slices, and play them on the bank as it is at playback. While chromatic or chop mode is off on that bank, those notes are silent.</li>
-      <li><strong>Resample a pattern:</strong> at <code>RDY</code> on the resampling screen, press PATTERN SELECT and choose a pattern: the recording starts with it. Banks, effects and MFX work on that screen too. PATTERN SELECT goes back (play pads over it), REC ends the recording and stops the pattern.</li>
-      <li><strong>EXT SOURCE while resampling</strong> (as on the SP-303): at <code>RDY</code> / <code>REC</code> the input is heard and recorded with the pads and patterns, and its button lights. <code>POL</code> chords play there too. As with Roland&rsquo;s firmware, 4 voice channels play while resampling (4 mono or 2 stereo voices).</li>
+      <li><strong>Resample while a pattern plays:</strong> it plays on, and is heard, while you choose the destination, through the recording and after it. The final REC records at once. While it records, PATTERN SELECT opens the patterns to change to another one, and goes back.</li>
+      <li><strong>EXT SOURCE while resampling</strong> (as on the SP-303): once it records, the input is heard and recorded with the pads and patterns, and its button lights. All 12 voices play while resampling, <code>POL</code> chords among them (Roland&rsquo;s firmware: 4 mono or 2 stereo).</li>
     </ul>
 
     <h3>Chop mode</h3>
@@ -153,25 +176,36 @@
     <ul>
       <li>Speeds, chromatic banks, chopped banks, mute groups and pans are saved on the card (<code>VARISPD.BIN</code>, <code>CHROMA.BIN</code>, <code>CHOP.BIN</code>, <code>MUTEGRP.BIN</code>, <code>PAN.BIN</code>) and come back at power-on.</li>
       <li>Speeds, mute groups and pans follow the sample: copy and exchange take them along; deleting, recording over or importing onto a pad resets them. A chromatic bank turns off if its source sample is deleted, recorded over or moved away.</li>
-      <li>Roland&rsquo;s Backup Save / Load include these files, so a Backup Load brings the settings back with the samples (a backup made before v2.40 loads with default settings).</li>
+      <li>Roland&rsquo;s Backup Save / Load include these files, so a Backup Load brings the settings back with the samples (a backup made with 3.00 or Roland&rsquo;s firmware loads with default settings). The files in <code>/404NEXT</code> are not in backups.</li>
       <li>Pads at normal speed / OFF, with no mute group and at pan C play bit-for-bit as with Roland&rsquo;s firmware.</li>
       <li>Roland&rsquo;s factory hardware-test mode is removed to make room. Nothing else changes.</li>
     </ul>
   </section>
 
+  <section>
+    <h2>The emulator</h2>
+    <p>Every 404Next build runs first in an emulator of the whole SP-404SX/A, written in Rust, which plays it with sound and replays scripted sessions before a build touches hardware. Its debugger shows the CPU registers, the code with breakpoints, a trace and the memory, next to the live panel.</p>
+    <figure>
+      <img src="images/debugger.png" width="1000" height="633" alt="The emulator's debugger: toolbar, live front panel with the sample browser open, MIDI and audio status; the code panes are blanked out">
+      <figcaption>The debugger, running 404Next with the sample browser open. The registers, code and memory panes are blanked out here: Roland&rsquo;s code is never published.</figcaption>
+    </figure>
+    <p>See the <a href="https://github.com/jeromeboivin/404next/blob/main/docs/DEVELOPERS.md#emulator" rel="noopener">repository</a> to build and run it; you need Roland&rsquo;s update file.</p>
+  </section>
+
   <footer>
     <p>Unofficial. Not affiliated with or endorsed by Roland. Use at your own risk. Installing Roland&rsquo;s original update the same way puts the stock firmware back; never power off during the update.</p>
     <p id="repo"></p>
-    <p>If you find EXTRAfirmware useful, you can support its development via <a href="https://github.com/sponsors/good-scoop-labs" rel="noopener">GitHub Sponsors</a>.</p>
+    <p>Roland, SP-404SX and SP-404A are trademarks or registered trademarks of Roland Corporation, used here only to say which machines 404Next runs on.</p>
+    <p>404Next is built on <a href="https://github.com/good-scoop-labs/sp-404sx-extrafirmware" rel="noopener">EXTRAfirmware</a> by good-scoop-labs, which you can support via <a href="https://github.com/sponsors/good-scoop-labs" rel="noopener">GitHub Sponsors</a>.</p>
   </footer>
 </main>
 
-<script src="extrafirmware-patch.js"></script>
+<script src="patch-data.js"></script>
 <script src="patcher-core.js"></script>
 <script>
 (function () {
   'use strict';
-  var data = window.EXTRAFIRMWARE_PATCH, core = window.ExtraPatcher;
+  var data = window.PATCH_DATA, core = window.ExtraPatcher;
   var input = document.getElementById('file'), drop = document.getElementById('drop');
   var status = document.getElementById('status'), dl = document.getElementById('dl');
   var result = null;

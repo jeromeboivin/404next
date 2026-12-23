@@ -1,5 +1,64 @@
 # Changelog
 
+## Unreleased (3.10)
+
+The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emulator so far. The version screen shows
+`3.10`.
+
+- **From EXTRAfirmware 2.40 and 2.41** (their entries are below):
+  - **Chords** on a chromatic bank: CTRL 2 `POL` in its menu, up to 12 notes of a mono sample, 6 of a stereo one, each at
+    its own velocity.
+  - **Patterns record chromatic notes and chop slices** and play them on the bank. The notes stop with the pattern.
+  - **Backup Save and Load keep the settings:** speeds, chromatic banks, chopped banks, mute groups and pans. The
+    sidechain's settings and the drums, in `/404NEXT`, are not in backups yet, and a Load leaves them as they are.
+  - **EXT SOURCE while resampling**, and **PATTERN SELECT while resampling** to change to another pattern.
+  - Chromatic keys light their own pad, SUB PAD on a chromatic bank replays the last pitch, CANCEL does nothing in the
+    pan menu.
+  - Known issue: rarely, under heavy `POL` load, a note can keep sounding; CTRL 2 `OFF` in the chromatic menu ends it.
+- **What differs from theirs while resampling:** 12 voices play, not 4, chords included; the pattern plays on when the
+  recording starts and when it ends; the final REC records at once, so there is no wait at `RDY`. Starting a recording
+  together with a pattern is not there yet.
+- **A menu for the features on the card:** SHIFT + SUB PAD now opens a menu instead of the sample browser. CTRL 1 chooses
+  (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums), REC enters, CANCEL comes back to the menu,
+  and CANCEL there closes it. It opens in pattern mode too, on step entry, once it has been opened since power-on.
+- **Drums** (prototype, played on one SP-404A; the exchange with a real PO-32 is untried): `drU` in the menu. A drum synth and sequencer after the
+  PO-32's: 16 sounds, 16 patterns, chains, 16 effects, pitch and morph knobs, on the 12 pads and BANK A–D. Bounces to a
+  pad, follows the SP-404's patterns, and exchanges sounds and patterns with a PO-32 by audio, both ways. See the user
+  guide.
+- **Plugins:** the sidechain, step entry and the drums are files of their own next to `BROWSER.BIN` in `/404NEXT`:
+  `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`. One left out takes only its feature away. They run in 128 KB of Roland's free
+  memory instead of 16, so the update file and `BROWSER.BIN` must be of the same release: 3.00's don't mix with these.
+
+- **Live resample:** RESAMPLE with a pattern playing. The pattern plays on and is heard while you choose the
+  destination (pads holding a sample stay silent there), through the recording and after it. The final REC records
+  at once, wherever the pattern is (1.07 stopped the pattern, and waited for the next pad or note). All 12 voices play
+  while recording (1.07: 4 mono or 2 stereo); line-in sampling gets the 12 voices too, and still stops the pattern.
+  With nothing playing, a resample also records from its final REC, as sampling does.
+
+## v3.00
+
+The first release as **404Next** (built on EXTRAfirmware v2.30, whose changes are listed below). The version screen
+shows `3.00`. Output `sp404sx_up.bin` SHA-256
+`49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`; the sample browser's file `BROWSER.BIN`
+(a release asset) SHA-256 `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.
+
+- **Sample browser:** **SHIFT + SUB PAD** (FUNC on the SP-404SX) on the main screen, in sample mode, lists the folders
+  in `/LIBRARY` on the card, then a folder's WAV and AIFF files, 12 to a page on the pads, in the import's order. The
+  bank buttons choose one of ten pages (pressed again: pages 6 to 10, the LED blinking), CTRL 1 the group of 120
+  (`G 1` … `G99`). A pad scrolls its item's name once; a folder's pad pressed again opens it. CANCEL goes back, and
+  closes the browser from the folders. `ENP` for an empty library or folder; a card without `/LIBRARY` gets one.
+  While it is open the pads play no pad samples; MIDI still plays.
+- **Preview:** a file's pad also plays the file once, dry, at a pad's default level: any WAV or AIFF the browser lists
+  (8, 16 or 24-bit, mono or stereo, any rate, converted to 44.1 kHz as it plays). The same pad again, another file's
+  pad (which plays that file instead), CANCEL or a load stops it; it keeps playing while REC's destination is chosen.
+  A file it can't read shows `UnS`. No pad is used.
+- **Loading:** a file's pad (REC blinks), REC, the destination bank and pad (`A--` … `J12`; as when sampling, free pads blink),
+  REC. Roland's own import conversion writes the pad, with the import's default settings, and the file stays in the
+  library. A pad that has a sample asks once more (`rEP`, REC blinking); CANCEL steps back. A protected bank shows
+  `Prt`; the import's `UnS`, `FUL` and `EJC` show as with the import. A replaced pad's speed, mute group and pan reset,
+  as after an import.
+- **The browser's code is a file on the card**, `/404NEXT/BROWSER.BIN`, read the first time SHIFT + SUB PAD is
+  pressed; without it the combination does nothing. It runs in 16 KB taken from Roland's free memory (heap).
 ## v2.41
 
 A fix. The version screen shows `2.41`. Output `sp404sx_up.bin` SHA-256

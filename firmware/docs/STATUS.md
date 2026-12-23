@@ -1,6 +1,7 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.41 = v2.41 test build A plus the `2.41` version
+What has been confirmed on hardware, and what hasn't yet. Release v3.00 is the build the owner tested on the SP-404A,
+byte for byte. EXTRAfirmware's releases, tested by its authors: v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
 includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
 fixes of test builds C .. H). Release v2.30 = chop test build B (which includes the
@@ -9,6 +10,40 @@ mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test bu
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## 404Next v3.10 (in preparation: the move to EXTRAfirmware v2.41)
+
+**Nothing of it has run on hardware yet**; the full test comes at the end of 3.10
+([`docs/plans/v3.10-milestone.md`](../../docs/plans/v3.10-milestone.md)). What the sections of v2.41 and v2.40 below confirm was
+seen by upstream, on their builds: the code around it is now ours, and resampling differs (12 voices, the pattern plays
+on, the final REC records at once).
+
+In the emulator, the flash gate passes with every session (`tests/scripts/`, `firmware/tests/scripts/`), among them new ones
+for chords, 12 voices and 12 notes while resampling, another pattern chosen while resampling, EXT SOURCE, and the settings
+through a Backup Save and Load. Rust tests (`crates/four0four-next-machine/tests/new_base.rs`) cover chromatic notes and
+slices in patterns, the sound of EXT SOURCE in a resample, and a backup made by 1.07, which loads with every setting at its
+default.
+
+## 404Next v3.00 (sample browser, with preview)
+
+Confirmed on hardware (the owner's SP-404A, 2026-12-11, following the step-by-step test with its test library,
+[`docs/plans/hardware-test-3.00.md`](../../docs/plans/hardware-test-3.00.md)); everything worked:
+- installing, and the version screen `3.00`;
+- everything from v2.30 still working;
+- opening and leaving the browser, listing and paging, a long list (more than 120 files), `ENP`, what is listed
+  and what is refused (`UnS`);
+- preview: every format of the test library, stopped by its pad, by another file's pad and by CANCEL, kept
+  playing while REC's destination is chosen; dry with an effect on; a long file playing without gaps while pads
+  play; its level matching a pad's;
+- loading a file onto an empty pad, a large file (tens of seconds), replacing a pad's sample (`rEP`, with its pan
+  and speed reset), a protected bank (`Prt`), and the loaded pads still playing after a power cycle.
+
+In the emulator, the flash gate passes on the release with every stock session and the browser's own
+(`firmware/tests/scripts/`): opening and leaving, listing and paging, loading onto an empty pad (which then plays
+the file, also after a power cycle), replacing a pad (`rEP`), a protected bank (`Prt`), an unsupported file
+(`UnS`), pattern mode refusing it, preview (a file played exactly as a pad plays it; stopped by its pad, by
+another file's pad, by CANCEL and by a load; WAV and AIFF, 8 to 24 bits, mono and stereo, 22.05 and 48 kHz), and
+the version screen `3.00`.
 
 ## v2.41 (a pattern's chromatic notes stop with it)
 

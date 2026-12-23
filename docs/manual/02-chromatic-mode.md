@@ -38,6 +38,19 @@ The display shows `C.ON` when you select a chromatic bank and after each key you
 To change the settings later, press a pad of the bank and press [SHIFT] + [TIME/BPM]. The pad you pressed becomes the
 sample the keyboard plays.
 
+## Playing chords
+
+> **Coming in 3.10.** Not in a released version yet. It works in the emulator but **has not been tried on the machine** by
+> us.
+
+Turn [CTRL 2] to its right third: the display shows `POL`. The bank now plays chords, from the pads and over MIDI: up to 12
+notes of a mono sample, 6 of a stereo one. Each note keeps its own velocity.
+
+- **NOTE:** About a second after you choose `POL`, the samples on the bank's other 11 pads go silent, also in patterns.
+  Their memory is used for the chords. They come back about a second after you choose `MON` or `OFF`.
+- A bank cannot be `POL` and chopped at the same time.
+- Rarely, when very many notes play, one can keep sounding. Set [CTRL 2] to `OFF` to stop it.
+
 ## Turning it off
 
 1. Hold **[SHIFT] + [TIME/BPM]**.
@@ -56,12 +69,14 @@ The octave setting applies to the pads only.
 
 - Gate, loop, reverse, Time Modify, level and effects come from the sample's pad.
 - [HOLD] works on every pad of the bank.
-- One note at a time: a new note cuts the previous one.
+- With `MON`, one note at a time: a new note cuts the previous one.
 - [CTRL 3] varispeed on the source pad moves the whole keyboard.
 - Several banks can be chromatic at the same time, each with its own sample, channel and octave.
 - **Recording a melody:** use [RESAMPLE]. Choose the destination as usual. Once the display shows `RDY` or `REC`, the
-  pads play notes again, and MIDI notes play too.
-- Patterns record pads, not notes.
+  pads play notes again, and MIDI notes play too. (From 3.10 the recording starts at once, without `RDY`.)
+- In version 3.00, patterns record pads, not notes.
+- **Coming in 3.10:** patterns record the notes you play on the pads and over MIDI, chords too. They are silent while the
+  bank is not chromatic, and stop with the pattern. Each key lights its own pad, and [SUB PAD] plays the last note again.
 
 The settings are saved on the card. If the sample is deleted, replaced or recorded over, the bank stops being
 chromatic.

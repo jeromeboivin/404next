@@ -3380,3 +3380,26 @@ same.sh holds A's hash (4f744cbe...) and says "same".
   hash; every host test passes.
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
+
+## Live resample (3.10)
+
+Traced in the emulator on branch `proto/resample-voices` (tests `proto_resample.rs`), and tried on the SP-404A
+with a binary-patched 3.00 (build A: 11 voices at once through Vinyl Sim and a distortion, no dropouts).
+- Voices: the record start 0x0C0841A4 (mode byte 0x0C17530E = 2) calls the reservation 0x0C084EE8 (only caller, literal
+  0x0C0842BC), which computes the excess over 8 parked voices (0x0C084634, count at 0x0C084EFE), steals it (0x0C0846E0)
+  and parks 8 voices in list 10 (0x0C084E1C, count at 0x0C084F16). Shared with line-in sampling. Counts 0: 12 voices.
+- The recorder's armed block 0x0CC1CB88 (+4 state: 1 armed, 3 recording; +8 -1 after arming, 1 on the resample page,
+  0 for line-in; +16 destination chosen; +20 "start on the first event"). The sample task serves requests stored at
+  0x0C131C3C by request(n) 0x0C0929D4: 1 arms (0x0C090028, which also stops the sequencer through 0x0C0B9AA4 at
+  0x0C09003A), 2 starts (0x0C08FD98: armed, +8 not -1 and a destination -> state 3, start message, record start),
+  3 runs 0x0C08FE5C (not traced). Line-in's final REC calls
+  request(2). The resample page's final REC (state 3 at 0x0C0CA9D8) instead calls set_param(7, 1) (0x0C090054), which
+  sets +20; then the note handler's first call 0x0C08FDDC starts on the next event, a pad or a pattern note (even on an
+  empty pad). Sound alone never starts it. 3.10 calls request(2) there instead (the page's literal 0x0C0CAB40).
+- Muting: the note handler 0x0C089330 drops every event while the mode byte is 1 (standby, set by 0x0C084074), unless
+  0x0C08FDDC started a recording. Then it asks the page shown (0x0C0BEB60 -> vtable +60) whether the event's kind
+  may sound: pattern notes are kind 2, pads kind 6; answer 0 all, 1 only kind 6, 2 none, 3 all but kind 6. The resample
+  page (0x0C0CB170) answered 2 in state 1 (choosing) and 0 otherwise; 3.10 answers 3 in states 1 and 2 and drops
+  the standby check (bra at 0x0C08934C). Line-in's page (vtable 0x0C12F4F4) stops the pattern itself at its first REC
+  and keeps its pads silent in standby.
+- Space: every code area of the image is full in 3.00, so all of it is in place (16 halfwords, `LIVE_RESAMPLE`).

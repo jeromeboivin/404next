@@ -42,8 +42,9 @@ Hold [MARK] while you turn the power on. The display shows the version, such as 
 
 Back up your SD card before you try a new version: copy the whole card to a computer.
 
-**NOTE:** Do not rely on the sampler's own Backup Save and Backup Load. Backup Save leaves out the 404Next settings, and
-Backup Load erases the ones on the card: see [Settings saved on the card](12-other-changes.md#settings-saved-on-the-card).
+**NOTE:** In version 3.00, do not rely on the sampler's own Backup Save and Backup Load: Backup Save leaves out the
+404Next settings, and Backup Load erases the ones on the card. Version 3.10 keeps most of them: see
+[Backups](12-other-changes.md#backups).
 
 To go back to Roland's software, first turn chop mode off on every
 bank (see [Chop mode](04-chop-mode.md)), then install Roland's original update file.

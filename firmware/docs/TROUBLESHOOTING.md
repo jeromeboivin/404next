@@ -7,7 +7,7 @@ Use `sp404sx_up.bin` straight from Roland's `sp404_sys_v107.zip`, not a renamed,
 Its SHA-256 is `be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e`. A file made by an older
 EXTRAfirmware release is refused with this message too: always start from Roland's file.
 
-**"This file is already SP-404SX/A EXTRAfirmware."**
+**"This file is already 404Next."**
 You dropped a file the patcher already made. You can install it as it is.
 
 **The web page does nothing.** Use a current browser with JavaScript enabled. Or use `python3 patch.py`,
@@ -29,13 +29,27 @@ display shows `UPd`: an interrupted update may not be recoverable from the card.
 **It updates again at every power-on.** Delete `sp404sx_up.bin` from the card after `Fin`.
 
 **Going back to an older version or stock.** Turn chop mode off on every chopped bank first (CTRL 2 `OFF` and
-REC in the SHIFT + MARK menu of one of its slices). Older EXTRAfirmware doesn't know about chop mode and would play
+REC in the SHIFT + MARK menu of one of its slices). EXTRAfirmware before v2.30 doesn't know about chop mode and would play
 the bank's own samples with the slices' speeds, mute groups and pans. See [INSTALL.md](INSTALL.md).
 
 ## Using it
 
+**SHIFT + SUB PAD does nothing.** The card needs the browser's file at `/404NEXT/BROWSER.BIN`, from the release
+page, on the card in the slot (see [INSTALL.md](INSTALL.md), "Add the sample browser"). It opens the features menu from the
+main screen: with SELECT lit (pattern mode) only once it has been opened in sample mode since power-on, and on
+another page not at all.
+
+**The menu doesn't show a feature** (`StP`, `SdC` or `drU`, with CTRL 1). Its file is missing from `/404NEXT` on the card, or is of another release: `SIDECHN.PLG`, `STEPS.PLG`,
+`DRUMS.PLG`. Copy them all from the same release as `BROWSER.BIN`, then switch the SP-404 off and on.
+
+**The browser shows `ENP`.** The library is empty: put folders of WAV or AIFF files inside `/LIBRARY` at the root of
+the card. Files directly in `/LIBRARY`, folders inside folders, hidden files and other file types are not listed.
+
+**A loaded file shows `UnS`.** The SP-404SX/A can't read its format (the same files its import refuses), or its
+folder and file names are longer than 117 characters together: shorten them.
+
 **Turning CTRL 3 does nothing.** Make sure you are on the TIME/BPM page with a pad selected, and check
-that EXTRAfirmware is installed (see [INSTALL.md](INSTALL.md), "Check it").
+that 404Next is installed (see [INSTALL.md](INSTALL.md), "Check it").
 
 **A pad's speed was reset.** Moving CTRL 2 resets varispeed (as it resets Time Modify). Deleting,
 recording, resampling or importing onto a pad also resets it.
@@ -90,18 +104,18 @@ chromatic menu (SHIFT + TIME/BPM) and turn CTRL 2 to `OFF`; please open an issue
 **A pattern's chromatic notes or slices are silent.** They play only while the bank is chromatic (or chopped).
 Turn chromatic mode or chop mode back on. On an older version or stock they are always silent.
 
-**A pattern (or a chord) loses notes when I resample it.** While resampling the SP-404SX/A plays only 4 voice
-channels (4 mono or 2 stereo voices), as with Roland's firmware; a further note takes the place of an older one.
-Plain playback has all 12. Use mono samples, fewer notes at once, or resample in layers.
+**A pattern (or a chord) loses notes when I resample it.** All 12 voices play while resampling, as in plain playback; a
+further note takes the place of an older one. A stereo sample, or a panned mono one in a chord, takes two.
 
 **EXT SOURCE was on, then resampling switched it off.** Starting resampling switches the input off. Turn EXT SOURCE on
-again at `RDY`; it doesn't start the recording.
+again once it records.
 
-**PATTERN SELECT does nothing while resampling.** It works at `RDY` and `REC` on the resampling screen, not while
-choosing the destination pad or sampling from the inputs.
+**PATTERN SELECT does nothing while resampling.** It works once the recording has started, not while choosing the
+destination pad or sampling from the inputs. To record a pattern, start it before RESAMPLE.
 
-**Settings came back at their defaults after a Backup Load.** The backup was made before v2.40, which didn't save
-the settings files in backups. Backups made with v2.40 or later include them.
+**Settings came back at their defaults after a Backup Load.** The backup was made with 3.00 or Roland's
+firmware, which leave the settings files out, or it was loaded on 3.00, which erases them. Backups saved and loaded with 3.10
+keep them. The sidechain's settings and the drums, in `/404NEXT`, are never in a backup.
 
 **Pads in a mute group don't cut each other.** Both pads must show the same group (`M 1` … `M10`) in their
 SHIFT + MARK menu; `OFF` is no group.
@@ -120,4 +134,4 @@ was playing.
 
 ## Reporting a problem
 
-Open an issue with: SP-404SX or SP-404A, release (v2.41, shown at power-on with MARK held), what you did, what you expected and what happened.
+Open an issue with: SP-404SX or SP-404A, release (such as v3.00, shown at power-on with MARK held), what you did, what you expected and what happened.

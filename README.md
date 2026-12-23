@@ -50,7 +50,9 @@ exchange it. Pads you leave alone sound exactly as they do on Roland's firmware.
 by **good-scoop-labs**. They did the hard part: working out how the sampler's firmware thinks, finding room
 inside it, and adding varispeed, chromatic mode, chop mode, mute groups and pan, each one checked on real
 hardware and sounding bit-for-bit like stock when switched off. That is amazing work, and every feature above
-except the sample browser is theirs. 404Next started from their v2.30 and adds the sample browser on top.
+except the sample browser is theirs. 404Next 3.00 is their v2.30 with the sample browser on top. The next version, 3.10, moves to
+their v2.41, which brings chords, chromatic notes and slices in patterns, and settings kept in Roland's backups
+([what comes from where](firmware/FORK.md)).
 
 If you enjoy these features, go give their repository a star, and support them through
 [GitHub Sponsors](https://github.com/sponsors/good-scoop-labs).
