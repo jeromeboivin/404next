@@ -2,7 +2,7 @@
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
 both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds nine things, each with its own controls;
-everything else works as with Roland's firmware:
+everything else works as with Roland's firmware. The last four are in one [menu](#the-features-menu):
 
 | Feature | How to open it | Control |
 |---|---|---|
@@ -11,10 +11,10 @@ everything else works as with Roland's firmware:
 | [Mute groups](#mute-groups) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 1 |
 | [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
-| [Sample browser](#sample-browser) | **SHIFT + SUB PAD** on the main screen | Pads, bank buttons, CTRL 1, REC, CANCEL |
-| [Step entry](#step-entry) | **SHIFT + SUB PAD**, then **PATTERN SELECT** | Pads (steps), CTRL 1–3, REC, CANCEL |
-| [Drums](#drums) | **SHIFT + SUB PAD**, twice | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
-| [Sidechain](#sidechain) | **SHIFT + SUB PAD**, then **SUB PAD** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
+| [Sample browser](#sample-browser) | **SHIFT + SUB PAD**, CTRL 1 to `Lib`, **REC** | Pads, bank buttons, CTRL 1, REC, CANCEL |
+| [Step entry](#step-entry) | **SHIFT + SUB PAD**, CTRL 1 to `StP`, **REC** | Pads (steps), CTRL 1–3, REC, CANCEL |
+| [Drums](#drums) | **SHIFT + SUB PAD**, CTRL 1 to `drU`, **REC** | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
+| [Sidechain](#sidechain) | **SHIFT + SUB PAD**, CTRL 1 to `SdC`, **REC** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
 
 Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`, sidechain off) play bit-for-bit as stock.
 
@@ -281,6 +281,37 @@ Pans are saved on the card in `/ROLAND/SP-404SX/SMPL/PAN.BIN`, about a second af
 power-on. Like the speeds, a pan follows the **sample**: **copy** gives the new pad the same pan, **exchange** swaps
 them with the samples, and **deleting, recording over or importing** onto a pad sets it back to `C`.
 
+## The features menu
+
+The sample browser, step entry, the sidechain and the drums are reached from one menu:
+
+1. Press **SHIFT + SUB PAD**. The display shows a feature and REC blinks.
+2. Turn **CTRL 1** to choose the feature:
+
+   | Display | Feature |
+   |---|---|
+   | `Lib` | [Sample browser](#sample-browser) (your library) |
+   | `StP` | [Step entry](#step-entry) |
+   | `SdC` | [Sidechain](#sidechain) |
+   | `drU` | [Drums](#drums) |
+
+3. Press **REC** to enter it. From then on REC, CTRL 1 and the pads do what that feature says.
+4. Press **CANCEL** to leave it: you are back in the menu, on the same feature. Inside a feature with several screens,
+   CANCEL goes back one screen at a time, and to the menu from the first one.
+5. Press **CANCEL** in the menu to close it: the SP-404 is back to normal, in the mode you came from.
+
+- **SHIFT + SUB PAD** inside a feature goes straight back to the menu, from any of its screens (step entry saves the
+  pattern first). It waits while a file loads or a pad is written.
+- The menu opens on the feature you used last (the browser after power-on). In pattern mode (SELECT lit) it opens on
+  step entry.
+- **In pattern mode** the menu opens only once it has been opened in sample mode since power-on. Before that,
+  SHIFT + SUB PAD does nothing there.
+- The menu lists the features whose files are on the card, in the `404NEXT` folder: `BROWSER.BIN` (the menu itself and
+  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`. Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
+- In the menu the pads play their samples as usual.
+- Leaving a feature doesn't stop its sound: the sidechain and the drums work on in the menu and after it closes.
+  A pattern that step entry plays stops.
+
 ## Sample browser
 
 The sample browser lets you listen to the WAV and AIFF files of a library on the card and load them onto any pad,
@@ -301,7 +332,7 @@ file stays on the card.
 
 ### Browsing
 
-1. On the main screen, in sample mode (SELECT dark), press **SHIFT + SUB PAD**. The pads show the library's
+1. Press **SHIFT + SUB PAD**, turn CTRL 1 to `Lib` and press **REC**. The pads show the library's
    folders, 12 to a page: a lit pad has a folder. The display shows the page, `F 1`.
 2. Press a folder's pad: it blinks and its name scrolls once across the display. Press it again to open the folder.
    The pads now show its files and the display shows `P 1`.
@@ -311,7 +342,7 @@ file stays on the card.
   a bank button gives its second page (6 to 10), its LED blinking, as for banks F to J.
 - **More than 120 items.** CTRL 1 chooses the group of 120: the display shows `G 1`, `G 2`… for a second.
 - **`ENP`** means the library or the folder is empty.
-- **CANCEL** goes back from a folder's files to the folders, and closes the browser from the folders.
+- **CANCEL** goes back from a folder's files to the folders, and from the folders to the menu.
 - While the browser is open, the pads choose items and play no pad samples. MIDI notes still play.
 - The display shows names as best its three digits can: letters approximated, other characters as spaces.
 
@@ -362,9 +393,8 @@ with the same four settings, but you choose pads instead of buses. The card need
 
 ### Opening it
 
-On the main screen, press **SHIFT + SUB PAD** (the browser opens), then **SUB PAD**. SUB PAD lights and the
-display shows `S.oF` (off) or `S.on`. SUB PAD again goes back to the browser; **CANCEL** closes. Next time, SHIFT +
-SUB PAD opens the page you left (the browser after power-on).
+Press **SHIFT + SUB PAD**, turn CTRL 1 to `SdC` and press **REC**. The display shows `S.oF` (off) or `S.on`.
+**CANCEL** goes back to the [menu](#the-features-menu).
 
 ### Choosing the keys
 
@@ -382,7 +412,7 @@ still play, so you can set it up while a pattern runs. Several pads can be keys:
 
 ### Turning it on, and the settings
 
-**REC** turns the sidechain on and off: REC lit is on.
+**REC** turns the sidechain on and off: REC lit is on. (The REC that entered the page changes nothing.)
 
 | Control | Setting | Range |
 |---|---|---|
@@ -399,13 +429,13 @@ by ear. A release in time with the tempo gives the classic pump.
 
 ### Saving
 
-The settings and roles are saved on the card in `/404NEXT/SIDECHN.BIN`, half a second after your last change
-(while the extension is open), and come back after a power cycle.
+The settings and roles are saved on the card in `/404NEXT/SIDECHN.BIN`, half a second after your last change,
+and come back after a power cycle.
 
 ### How it differs from the MkII
 
-- **It starts when you first open the extension.** After power-on, nothing is turned down until you open the
-  browser or the sidechain page once with SHIFT + SUB PAD. From then on it works until power-off, closed or not.
+- **It starts when you first open the menu.** After power-on, nothing is turned down until you open the
+  menu once with SHIFT + SUB PAD. From then on it works until power-off, the menu closed or not.
 - **It acts before the effects.** The MkII turns its target bus down after that bus's effect; here the target pads
   are turned down before the effect, so a delay's or reverb's tail is not ducked, and the keys are heard as the pads
   play, before any effect.
@@ -424,14 +454,12 @@ The card needs `/404NEXT/BROWSER.BIN` (see Setting up the card above) and, next 
 
 ### Opening it
 
-- **From pattern mode** (SELECT lit): press **SHIFT + SUB PAD**. This works once the browser's file has been opened
-  since the SP-404 was switched on; right after power-on, use the next way once.
-- **From the browser:** open the browser (SHIFT + SUB PAD in sample mode), then press **PATTERN SELECT**. If the
-  [sidechain's page](#sidechain) opens instead, press SUB PAD first; if the [drums](#drums) do, SHIFT + SUB PAD.
+Press **SHIFT + SUB PAD**, turn CTRL 1 to `StP` and press **REC**. From pattern mode the menu is already on `StP`
+(right after power-on it has to be opened once in sample mode first: see [the menu](#the-features-menu)).
 
-The display shows **`StP`** and the pads show the patterns of the current pattern bank: a lit pad has a pattern, a
+The display shows the pattern bank, such as **`A--`**, and the pads its patterns: a lit pad has a pattern, a
 blinking one is empty. The bank buttons choose another bank (pressed again: F to J). Press a pad to open its
-pattern, or **CANCEL** to go back to pattern mode.
+pattern, or **CANCEL** to go back to the menu.
 
 ### Entering steps
 
@@ -482,7 +510,7 @@ again from the top.
 ### Saving and leaving
 
 - **CANCEL** saves the pattern (the dots blink for a moment) and goes back to the pattern pads. CANCEL there goes back
-  to pattern mode, where the pattern plays from its pad as any other.
+  to the menu, and once more closes it. In pattern mode the pattern plays from its pad as any other.
 - **SHIFT + CANCEL** goes back to the pattern pads without saving.
 - A pattern saved with no steps left is deleted: its pad shows as empty.
 
@@ -504,9 +532,9 @@ It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/DRUMS.PLG` on the card.
 
 ### Opening it
 
-Press **SHIFT + SUB PAD** (the browser opens), and **SHIFT + SUB PAD** again: the display shows `P 1`, the pattern. The
-same buttons go back to the browser. **CANCEL** closes the page; the drums play on under everything else, and
-SHIFT + SUB PAD brings the page back.
+Press **SHIFT + SUB PAD**, turn CTRL 1 to `drU` and press **REC**: the display shows `P 1`, the pattern. **CANCEL** goes
+back to the [menu](#the-features-menu), and once more closes it; the drums play on under everything else. To stop them,
+come back to the page and press SUB PAD.
 
 ### The keys
 
@@ -583,7 +611,7 @@ The display draws M as N.
   pad cut exactly to its bars, ready to loop. **CTRL 1** makes it go round 1, 2, 4 or 8 times. A pad that has a sample asks
   once more (`rEP`); CANCEL goes back.
 - **EXT SOURCE** held + **RESAMPLE**: the chosen sound alone.
-- **As it plays:** close the page with the drums playing, and use the SP-404's own resampling. It records them with your
+- **As it plays:** press CANCEL twice with the drums playing, and use the SP-404's own resampling. It records them with your
   pads and effect.
 
 ### With the SP-404's patterns

@@ -157,6 +157,13 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
 until_display = "F 1"
 within = "1s"
 
@@ -271,6 +278,13 @@ tap = "CANCEL"
 [[step]]
 until_display = "F 1"
 within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
 
 [[step]]
 tap = "CANCEL"

@@ -96,7 +96,7 @@ following the sample like the speeds. Turning CTRL 3 while a pad plays glides th
 
 
 Put WAV and AIFF files in folders inside `/LIBRARY` on the card, and the browser's file in `/404NEXT/BROWSER.BIN`.
-**SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen opens it: the pads show the folders, then
+**SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen opens the features menu, and **REC** enters the browser (`Lib`): the pads show the folders, then
 a folder's files, 12 to a page, with each name scrolling on the display. A file's pad plays the file once (again
 to stop it), dry, whatever its format. Press a file's pad, REC, the destination
 pad, REC: the file is converted onto the pad as Roland's import does it, and stays in the library. A pad that has a

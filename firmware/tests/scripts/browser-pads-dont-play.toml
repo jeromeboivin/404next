@@ -51,6 +51,13 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
 until_display = "F 1"
 within = "1s"
 
@@ -70,6 +77,13 @@ wait = "600ms"
 expect_silence = true
 
 # Back on the Play page, which shows pad A1's tempo now that it has a sample.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
 [[step]]
 tap = "CANCEL"
 

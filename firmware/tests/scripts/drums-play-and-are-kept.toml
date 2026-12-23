@@ -1,4 +1,4 @@
-name = "the drums open from the browser, their keys and patterns sound, tempo and pattern are kept across a power cycle, and FUNC + SUB PAD goes back to the browser"
+name = "the drums open from the menu, their keys and patterns sound, tempo and pattern are kept across a power cycle, and FUNC + SUB PAD goes back to the menu"
 
 [build_files]
 "/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
@@ -11,15 +11,9 @@ within = "4s"
 [[step]]
 wait = "300ms"
 
-# FUNC + SUB PAD: the browser (no library here: EnP); again: the drums, on pattern 1.
+# FUNC + SUB PAD: the menu; the drums, on pattern 1. REC enters them and does not start writing (REC dark).
 [[step]]
 hold = "FUNC"
-
-[[step]]
-tap = "SUB PAD"
-
-[[step]]
-until_display = "EnP"
 
 [[step]]
 tap = "SUB PAD"
@@ -28,7 +22,31 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 700
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
 until_display = "P 1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "P 1"
+
+[[step]]
+expect_dark = "REC"
 
 # Stopped, a key sounds and is the sound chosen, whose light is on.
 [[step]]
@@ -150,6 +168,13 @@ tap = "SUB PAD"
 tap = "CANCEL"
 
 [[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
 capture = true
 
 [[step]]
@@ -175,16 +200,33 @@ hold = "FUNC"
 tap = "SUB PAD"
 
 [[step]]
-until_display = "EnP"
+release = "FUNC"
 
 [[step]]
-tap = "SUB PAD"
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 300
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 700
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "REC"
 
 [[step]]
 until_display = "P 3"
-
-[[step]]
-release = "FUNC"
 
 [[step]]
 expect_lit = "PATTERN SELECT"
@@ -216,7 +258,14 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-until_display = "EnP"
+until_display = "drU"
+within = "1s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_dark = ["SUB PAD", "PATTERN SELECT", "1"]
 
 [[step]]
 tap = "CANCEL"

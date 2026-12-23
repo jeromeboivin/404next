@@ -95,8 +95,8 @@ fn open_and_close(m: &mut Machine) {
     m.bus.button(b("FUNC"), false);
     let seen = watch(m, ms(1000)).unwrap();
     assert!(
-        seen.iter().any(|d| d.reads("EnP")),
-        "the browser did not open: {seen:?}"
+        seen.iter().any(|d| d.reads("Lib")),
+        "the menu did not open: {seen:?}"
     );
     tap(m, b("CANCEL")).unwrap();
     wait(m, ms(500)).unwrap();

@@ -1,11 +1,11 @@
-# Hardware test: step entry and the sidechain on the SP-404A
+# Hardware test: the features menu, step entry and the sidechain on the SP-404A
 
-What the two need from a real SP-404A before they are released. The emulator passes their sessions
-(`step-entry-*` and `sidechain-*` in `firmware/tests/scripts/`). What it can't tell, the hardware must: the card's
+What they need from a real SP-404A before they are released. The emulator passes their sessions
+(`menu-*`, `step-entry-*` and `sidechain-*` in `firmware/tests/scripts/`). What it can't tell, the hardware must: the card's
 speed when saving, how the pages feel, how the ducking sounds, and whether the CPU keeps up.
 
 Not run yet. Tick each box, and for anything that goes wrong, note the step, what the display showed and what you
-heard. Parts 1 to 5 are step entry, 6 and 7 the sidechain, 8 the two together; each part can be done on its own day.
+heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two together; each part can be done on its own day.
 
 ## What you need
 
@@ -19,13 +19,26 @@ heard. Parts 1 to 5 are step entry, 6 and 7 the sidechain, 8 the two together; e
   on F1.
 - A pattern pad that already holds a pattern you recorded, say pattern A12.
 
-## 1. Step entry: opening
+## 0. The features menu
 
 - [ ] Power on. In pattern mode (SELECT lit), SHIFT + SUB PAD does nothing yet (`Ptn` stays).
-- [ ] Go to sample mode, open the browser (SHIFT + SUB PAD), press PATTERN SELECT: `StP`, the pattern pads of the
-  current bank, lit where there is a pattern, blinking where empty.
-- [ ] CANCEL: back in pattern mode (`Ptn`).
-- [ ] SHIFT + SUB PAD now opens step entry straight from pattern mode: `StP`.
+- [ ] In sample mode, SHIFT + SUB PAD: `Lib`, REC blinking, the pads and bank buttons dark. How long did the first
+  opening take?
+- [ ] Turn CTRL 1 slowly over its whole travel and back: `Lib`, `StP`, `SdC` (and `drU` with `DRUMS.PLG` on the card),
+  each on an equal share. Leave the knob on the border between two: does the display flicker?
+- [ ] On each one: REC enters it, CANCEL comes back to the menu on the same name. CTRL 1 chooses another right after.
+- [ ] Entering the sidechain with REC doesn't turn it on or off, and no value changes until you turn a knob.
+- [ ] CANCEL in the menu: the main screen as before, its bank lit, REC dark, the pads play.
+- [ ] SHIFT + SUB PAD again: the menu is on the feature used last.
+- [ ] In the browser, play a long file, then SHIFT + SUB PAD: the menu, and the file stops.
+- [ ] In pattern mode, SHIFT + SUB PAD: the menu on `StP`. CANCEL: pattern mode (`Ptn`), and its pads play patterns.
+- [ ] Take `STEPS.PLG` off the card, power off and on: the menu has no `StP`. Put it back.
+
+## 1. Step entry: opening
+
+- [ ] In pattern mode, SHIFT + SUB PAD, REC: `A--`, the pattern pads of the current bank, lit where there is a
+  pattern, blinking where empty.
+- [ ] CANCEL: the menu (`StP`). CANCEL: pattern mode (`Ptn`). Go in again.
 - [ ] The bank buttons change the pattern bank; pressed again, F to J (the bank LED blinks).
 
 ## 2. Step entry: a first pattern
@@ -38,8 +51,8 @@ heard. Parts 1 to 5 are step entry, 6 and 7 the sidechain, 8 the two together; e
   you see follow what you hear?
 - [ ] While it plays, press pad 8: about half a second later the pattern starts again from the top with pad 8 in it.
 - [ ] REC: it stops.
-- [ ] CANCEL: the dots blink briefly (how long?), then `StP`; pad 1 is lit.
-- [ ] CANCEL: `Ptn`. Press pattern pad 1: the pattern plays as entered. Press it again to stop.
+- [ ] CANCEL: the dots blink briefly (how long?), then `A--`; pad 1 is lit.
+- [ ] CANCEL twice: `Ptn`. Press pattern pad 1: the pattern plays as entered. Press it again to stop.
 - [ ] Power off and on: pattern pad A1 still plays it.
 
 ## 3. Step entry: pages, grids, length
@@ -62,7 +75,8 @@ heard. Parts 1 to 5 are step entry, 6 and 7 the sidechain, 8 the two together; e
 
 - [ ] DEL + BANK A/F: the shown bar is cleared for the chosen sample only.
 - [ ] DEL + HOLD: the shown bar is cleared for every sample.
-- [ ] SHIFT + CANCEL: back to `StP` without saving. Open the pattern again: the bar is as before the clears.
+- [ ] SHIFT + CANCEL: back to `A--` without saving. Open the pattern again: the bar is as before the clears.
+- [ ] Change a step, then SHIFT + SUB PAD: the dots blink, then the menu. REC, open the pattern: the change is saved.
 - [ ] Open pattern A12 (recorded in real time): its steps show where its hits fall; hits between steps are kept.
   Add a step, save, play it from pattern mode: the recording is intact, with the new step.
 - [ ] Open a pattern, take off every step, CANCEL: its pad blinks (empty). In pattern mode the pad is empty.
@@ -70,14 +84,13 @@ heard. Parts 1 to 5 are step entry, 6 and 7 the sidechain, 8 the two together; e
 
 ## 6. The sidechain: the page
 
-- [ ] In sample mode, SHIFT + SUB PAD opens the browser (`F 1` or `EnP`); SUB PAD shows `S.oF` and lights SUB PAD.
-  The bank LEDs show the current bank, REC is dark.
+- [ ] In sample mode, SHIFT + SUB PAD, CTRL 1 to `SdC`, REC: `S.oF`. The bank LEDs show the current bank, REC is dark.
 - [ ] Pad 2: lit (a key). Again: blinking (left alone). Again: dark (a target). The pads play nothing. Leave pad 2
   lit.
 - [ ] CTRL 1, CTRL 2 and CTRL 3 show 0 to 255 for a second, SHIFT + CTRL 3 0.0 to 6.0, over the whole travel.
-- [ ] REC: `S.on`, REC lit. CANCEL. SHIFT + SUB PAD now opens this page at once.
-- [ ] Wait a second, power off and on, open the browser, SUB PAD: the settings and LEDs are as you left them.
-- [ ] After power-on, before the browser has been opened: no ducking yet. After opening and closing it: ducking.
+- [ ] REC: `S.on`, REC lit. CANCEL twice. SHIFT + SUB PAD, REC: this page again.
+- [ ] Wait a second, power off and on, open the page again: the settings and LEDs are as you left them.
+- [ ] After power-on, before the menu has been opened: no ducking yet. After opening and closing it: ducking.
 
 ## 7. The sidechain: the sound
 
@@ -94,13 +107,12 @@ heard. Parts 1 to 5 are step entry, 6 and 7 the sidechain, 8 the two together; e
 
 ## 8. The two together
 
-- [ ] Leave the extension on the sidechain page (CANCEL there). In pattern mode, SHIFT + SUB PAD still opens step
-  entry (`StP`).
+- [ ] Use the sidechain page last. In pattern mode, SHIFT + SUB PAD still opens the menu on `StP`.
 - [ ] In step entry, hold SUB PAD and press a pad: it chooses the sample, and the page stays step entry.
 - [ ] Enter A1 on step 1 and A2 on steps 1, 3, 5, 7, sidechain on, and press REC: the pumping, in time.
 - [ ] While it plays, change a step: it starts again from the top, ducked as before.
-- [ ] CANCEL twice, then play the pattern from its pad: it sounds the same.
-- [ ] Go to sample mode, SHIFT + SUB PAD: the sidechain page, with `-NN` on each kick while the pattern plays.
+- [ ] CANCEL three times, then play the pattern from its pad: it sounds the same.
+- [ ] With the pattern playing, go to sample mode and open the sidechain page: it shows `-NN` on each kick.
 
 ## 9. Nothing else changed
 

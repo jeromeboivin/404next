@@ -92,17 +92,28 @@ fn machine(bank: Option<&[u8]>) -> Option<Machine> {
     Some(m)
 }
 
-/// Opens the drums: FUNC + SUB PAD twice, through the browser.
+/// Opens the drums, the last entry of the menu.
 fn open(m: &mut Machine) {
     m.bus.button(b("FUNC"), true);
     wait(m, ms(100)).unwrap();
     tap(m, b("SUB PAD")).unwrap();
-    let seen = watch(m, ms(1500)).unwrap();
-    assert!(seen.iter().any(|d| d.reads("EnP")), "no browser: {seen:?}");
-    tap(m, b("SUB PAD")).unwrap();
     m.bus.button(b("FUNC"), false);
+    let seen = watch(m, ms(1500)).unwrap();
+    assert!(seen.iter().any(|d| d.reads("Lib")), "no menu: {seen:?}");
+    m.bus.knob(0, 1023);
+    let seen = watch(m, ms(500)).unwrap();
+    assert!(seen.iter().any(|d| d.reads("drU")), "not in it: {seen:?}");
+    tap(m, b("REC")).unwrap();
     let seen = watch(m, ms(500)).unwrap();
     assert!(seen.iter().any(|d| d.reads("P 1")), "no drums: {seen:?}");
+}
+
+/// Closes the drums, then the menu.
+fn close(m: &mut Machine) {
+    for _ in 0..2 {
+        tap(m, b("CANCEL")).unwrap();
+        wait(m, ms(200)).unwrap();
+    }
 }
 
 fn read_card(m: &mut Machine, path: &str) -> Vec<u8> {
@@ -492,7 +503,7 @@ fn the_drums_play_on_with_1_07s_pages_and_a_resample_records_them() {
     let Some(mut m) = machine(None) else { return };
     open(&mut m);
     tap(&mut m, b("SUB PAD")).unwrap();
-    tap(&mut m, b("CANCEL")).unwrap();
+    close(&mut m);
     wait(&mut m, ms(500)).unwrap();
     // 1.07's own resample, onto A4.
     for t in ["RESAMPLE", "REC", "4", "REC"] {
@@ -516,6 +527,8 @@ fn the_drums_play_on_with_1_07s_pages_and_a_resample_records_them() {
     wait(&mut m, ms(100)).unwrap();
     tap(&mut m, b("SUB PAD")).unwrap();
     m.bus.button(b("FUNC"), false);
+    wait(&mut m, ms(300)).unwrap();
+    tap(&mut m, b("REC")).unwrap();
     let seen = watch(&mut m, ms(500)).unwrap();
     assert!(
         seen.iter().any(|d| d.reads("P 1")),
@@ -584,7 +597,7 @@ fn the_drums_follow_1_07s_sequencer() {
     m.bus.wsp.set_effects(false);
     wait(&mut m, ms(3200)).unwrap();
     open(&mut m);
-    tap(&mut m, b("CANCEL")).unwrap();
+    close(&mut m);
     wait(&mut m, ms(300)).unwrap();
     tap(&mut m, b("PATTERN SELECT")).unwrap();
     wait(&mut m, ms(300)).unwrap();
@@ -627,7 +640,7 @@ fn an_effect_of_the_sp_404_takes_the_drums() {
     // FX 1 works on the drums' page; its knobs are 1.07's again once the page is closed.
     tap(&mut m, b("FX 1")).unwrap();
     wait(&mut m, ms(300)).unwrap();
-    tap(&mut m, b("CANCEL")).unwrap();
+    close(&mut m);
     wait(&mut m, ms(300)).unwrap();
     // FILTER+DRIVE's cutoff all the way up, then down: less and less of the hats. The differences between frames.
     let mut highs = |to: u16| {

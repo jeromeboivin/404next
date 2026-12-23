@@ -6,9 +6,14 @@
    the drums work, and save, while 1.07's own pages are on. A file that is missing, for another version or damaged is
    left out, and its page can't be chosen.
 
-   Pages. FUNC + SUB PAD opens the page used last, step entry excepted. SUB PAD goes from the browser's folders to the
-   sidechain and back; FUNC + SUB PAD goes from either to the drums, and from there to the browser; PATTERN SELECT goes
-   from the browser to step entry. */
+   The menu. FUNC + SUB PAD opens it, on the feature used last (on step entry from pattern mode). CTRL 1 chooses among
+   the features whose files are there (LIB the sample browser, STP step entry, SDC the sidechain, DRU the drums), REC
+   (blinking) enters the one shown, and CANCEL closes, back to the mode it was opened from. A feature's CANCEL steps
+   back through its own screens, and from the first one returns here, as FUNC + SUB PAD does from any of them.
+
+   In pattern mode the menu opens once the extension has been open since power-on: m_ptnev then stands in the pattern
+   page's event slot (the update file has no room to do it earlier). It goes to the Play page and hands the press to
+   the loader there. */
 #include "mixchain.h"
 
 static const char p_sidechain[] = "/404NEXT/SIDECHN.PLG";
@@ -32,12 +37,24 @@ static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
 #define ROM_TICK  0x0C08A700u
 typedef int (*tickfn)(int ret, int ms);
 
+#define PG_MENU    PG_N          /* the host's own page */
+#define PAGES      ((void * volatile *)0x0CDAF84C)     /* 1.07's page registry */
+#define PTN_EVENT  ((evfn volatile *)0x0C12EFFC)       /* the pattern page's event slot */
+#define SLOT_PTN   18
+
+/* The menu's entries, in CTRL 1's order, and what each shows (by page). */
+static const unsigned char m_order[PG_N] = { PG_BROWSER, PG_STEPS, PG_SIDECHAIN, PG_DRUMS };
+static const char m_name[PG_N][4] = { "LIB", "SDC", "STP", "DRU" };
+
 static struct {
     int up;                      /* the plugins were loaded */
     unsigned has;                /* a bit for each page there */
-    int page, last, asked;       /* the page on; the one to open again; the one asked for (0 none) */
+    int page, sel;               /* the page on; the menu's choice */
+    int asked, ptn;              /* opening from pattern mode; opened from there, so closing goes back */
+    int leds;                    /* the menu's LEDs need setting */
+    evfn ptnev;                  /* the pattern page's own event */
     tickfn tick;
-} hs = { 0, 1u << PG_BROWSER, 0, 0, 0, 0 };
+} hs = { .has = 1u << PG_BROWSER };
 
 /* ------------------------------------------------------------------ 1.07's import job */
 
@@ -136,15 +153,63 @@ static int h_importing(void) { return im.busy ? 1 : im.result ? im.result : 0; }
 static void b_open(void);
 
 static int h_has(int p) { return hs.has >> p & 1; }
-static void h_ask(int p) { hs.asked = p; }
 static void h_go(int p) {
-    if (!h_has(p)) p = PG_BROWSER;
-    hs.page = p;
-    if (p != PG_STEPS) hs.last = p;
+    hs.page = hs.sel = p;
     if (p) PLG(p)->open(); else b_open();
 }
+static void h_menu(void) { hs.page = PG_MENU; hs.leds = 1; }
 
-static const struct host host = { h_has, h_go, h_ask, mix_link, mix_unlink, h_import, h_importing };
+static const struct host host = { h_menu, mix_link, mix_unlink, h_import, h_importing };
+
+/* ------------------------------------------------------------------ the menu */
+
+/* CTRL 1's travel, shared out among the features there. */
+static void m_choose(int v) {
+    int i, n = 0, k;
+    for (i = 0; i < PG_N; i++) n += h_has(i);
+    k = v > 0 ? (v * n) >> 7 : 0;
+    if (k >= n) k = n - 1;
+    for (i = 0; i < PG_N; i++)
+        if (h_has(m_order[i]) && !k--) { hs.sel = m_order[i]; return; }
+}
+
+static int m_event(struct event *e) {
+    if (e->type == 1) {
+        if (e->id == KNOB_CTRL1) m_choose(e->val);
+        return 0;
+    }
+    if (!e->val) return 0;
+    if (e->id == BTN_REC) { R_LED(LED_REC, 0); h_go(hs.sel); }
+    else if (e->id == BTN_CANCEL) {
+        R_LED(LED_REC, 0);
+        R_SETPAGE(0, hs.ptn ? SLOT_PTN : 1);
+        return -1;
+    }
+    return 0;
+}
+
+static int m_refresh(void) {
+    int i;
+    if (hs.leds) {               /* once: a blink set again starts over */
+        hs.leds = 0;
+        for (i = 0; i < 12; i++) R_LED(LED_PAD + i, 0);
+        for (i = 0; i < 5; i++) R_LED(LED_BANK + i, 0);
+        R_LED(LED_SUBPAD, 0);
+        R_LED(LED_REC, 2);
+    }
+    R_SHOWS(m_name[hs.sel], 1);
+    return 0;
+}
+
+/* FUNC + SUB PAD in pattern mode: on to the Play page, where the loader takes the same press and opens the menu. */
+static int m_ptnev(void *page, struct event *e) {
+    if (e->type == 0 && e->id == BTN_SUBPAD && e->val && R_HELD(BTN_FUNC)) {
+        hs.asked = 1;
+        R_SETPAGE(0, 1);
+        return (*PLAY_EVENT)(PAGES[1], e);
+    }
+    return hs.ptnev(page, e);
+}
 
 /* The fork's tick, then the plugins'. */
 static int h_tick(int ret, int ms) {
@@ -180,19 +245,28 @@ static void x_open(void) {
     int p;
     if (!hs.up) {
         hs.up = 1;
+        hs.ptnev = *PTN_EVENT;
+        *PTN_EVENT = m_ptnev;
         if (TICK_LITS[2] == ROM_TICK) {
             for (p = 1; p < PG_N; p++) h_load(p);
             hs.tick = (tickfn)TICK_LITS[3];
             TICK_LITS[3] = (unsigned)h_tick;
         }
     }
-    p = hs.asked ? hs.asked : hs.last;
+    hs.ptn = hs.asked;
     hs.asked = 0;
-    h_go(p);
+    if (hs.ptn && h_has(PG_STEPS)) hs.sel = PG_STEPS;
+    h_menu();
 }
-static int x_event(void *page, struct event *e) { return hs.page ? PLG(hs.page)->event(page, e) : b_event(page, e); }
-static int x_refresh(void *page) { return hs.page ? PLG(hs.page)->refresh(page) : b_refresh(page); }
-static void x_tick(int ms) { if (!hs.page) b_tick(ms); }
+static int x_event(void *page, struct event *e) {
+    if (hs.page == PG_MENU) return m_event(e);
+    return hs.page ? PLG(hs.page)->event(page, e) : b_event(page, e);
+}
+static int x_refresh(void *page) {
+    if (hs.page == PG_MENU) return m_refresh();
+    return hs.page ? PLG(hs.page)->refresh(page) : b_refresh(page);
+}
+static void x_tick(int ms) { if (hs.page == PG_BROWSER) b_tick(ms); }
 
 /* size and sum are filled in by src/tools/build.py */
 __attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {

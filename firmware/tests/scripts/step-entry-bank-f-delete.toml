@@ -33,13 +33,22 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
-wait = "500ms"
+until_display = "Lib"
+within = "1s"
 
 [[step]]
-tap = "PATTERN SELECT"
+turn = "CTRL 1"
+to = 700
 
 [[step]]
 until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
 within = "1s"
 
 [[step]]
@@ -82,7 +91,7 @@ tap = "1"
 tap = "CANCEL"
 
 [[step]]
-until_display = "StP"
+until_display = "A--"
 within = "2s"
 
 [[step]]
@@ -96,6 +105,19 @@ hits = ["F1@1.1.1"]
 # Played from pattern mode, it plays F1.
 [[step]]
 tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "PATTERN SELECT"
 
 [[step]]
 until_display = "Ptn"
@@ -131,6 +153,13 @@ until_display = "StP"
 within = "1s"
 
 [[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "1s"
+
+[[step]]
 tap = "7"
 
 [[step]]
@@ -147,7 +176,7 @@ tap = "1"
 tap = "CANCEL"
 
 [[step]]
-until_display = "StP"
+until_display = "A--"
 within = "2s"
 
 [[step]]

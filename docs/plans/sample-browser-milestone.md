@@ -162,7 +162,7 @@ mode refusing to open the browser. A power cycle keeps every loaded pad.
 *Status: done.* In `browser.c` (4.4 KB of the 16 KB). Sessions in `firmware/tests/scripts/`:
 `browser-loads-onto-an-empty-pad` (the pad plays the file, also after a power cycle; the library keeps the file),
 `browser-replaces-a-pad` (`rEP`, CANCEL back, then the replacement; pan and speed back to their defaults),
-`browser-protected-bank`, `browser-not-in-pattern-mode` and `browser-unsupported-file` (`UnS`, the pad stays
+`browser-protected-bank`, `menu-in-pattern-mode` (once `browser-not-in-pattern-mode`) and `browser-unsupported-file` (`UnS`, the pad stays
 empty). The gate passes on builds A and B with them, and on Roland's 1.07. Works on the SP-404A (the 3.00 hardware test).
 - **The load is Roland's own import job.** The browser queues it to the file task as the import page does
   (parameter 46: the name, 61: the pad 0..119; message 34 for a WAV, 35 for an AIFF), so the conversion, the pad's

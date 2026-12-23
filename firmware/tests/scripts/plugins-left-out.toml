@@ -1,4 +1,4 @@
-name = "a plugin whose file is missing is left out: SUB PAD, FUNC + SUB PAD and PATTERN SELECT stay on the browser"
+name = "a plugin whose file is missing is left out of the menu: the browser is all there is"
 
 [build_files]
 "/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
@@ -17,28 +17,42 @@ hold = "FUNC"
 tap = "SUB PAD"
 
 [[step]]
-until_display = "EnP"
-
-[[step]]
-tap = "SUB PAD"
-
-[[step]]
-wait = "300ms"
-
-[[step]]
-expect_display = "EnP"
-
-[[step]]
 release = "FUNC"
 
 [[step]]
-tap = "SUB PAD"
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
 
 [[step]]
 wait = "300ms"
 
 [[step]]
-expect_display = "EnP"
+expect_display = "Lib"
+
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "Lib"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+# The buttons that used to change pages do nothing.
+[[step]]
+tap = "SUB PAD"
 
 [[step]]
 tap = "PATTERN SELECT"
@@ -53,7 +67,40 @@ expect_display = "EnP"
 tap = "CANCEL"
 
 [[step]]
-wait = "300ms"
+until_display = "Lib"
+within = "1s"
+
+# From pattern mode too: with no step entry to propose, the menu opens on the browser.
+[[step]]
+tap = "CANCEL"
 
 [[step]]
-expect_dark = "SUB PAD"
+until_display = "---"
+within = "1s"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"

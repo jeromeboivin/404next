@@ -28,6 +28,13 @@ tap = "SUB PAD"
 release = "FUNC"
 
 [[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
 until_display = "F 1"
 within = "1s"
 
@@ -85,6 +92,13 @@ expect_lit = "1"
 # Pad A1 is still empty: the Play page shows no tempo, and the pad plays nothing.
 [[step]]
 tap = "CANCEL"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
 
 [[step]]
 tap = "CANCEL"

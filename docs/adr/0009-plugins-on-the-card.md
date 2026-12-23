@@ -11,7 +11,7 @@ path and one address, which was ADR 0007's reason against a second file.
   interface's version, base, size, checksum, and its entry points. The host leaves out a file that is missing, damaged,
   or made for another version or place; the rest works on. `build.py` and `host.c` both list the places, and the build
   stops if they differ.
-- **The host gives plugins** the pages (one is on at a time), links in the audio interrupt's mixer chain, and Roland's
+- **The host gives plugins** the pages (one is on at a time, entered from its menu and left to it), links in the audio interrupt's mixer chain, and Roland's
   import of a file onto a pad. All else a plugin takes from 1.07 is in `plugin.h`, once.
 - **The reserved RAM grows from 16 to 128 KB**, taken from the bottom of Roland's heap (1.4 MB) as before. That is the
   main change to the update file, so its patch data must be made again for the next release. The interface version in
@@ -31,4 +31,8 @@ path and one address, which was ADR 0007's reason against a second file.
 
 - Supersedes ADR 0007. The rename to `404NEXT.BIN` it planned is not done here; it can still be, with the loader's path.
 - An owner copies four files instead of one; those left out only take their feature away.
+- Plugins don't know of each other: SHIFT + SUB PAD opens the host's menu, CTRL 1 chooses, REC enters, and a page's
+  last CANCEL comes back to it. At first each feature had a shortcut of its own from the browser (SUB PAD, PATTERN
+  SELECT, SHIFT + SUB PAD), which the owner found unclear, and each plugin had to know the others'. A new one needs a line in
+  the menu and no button.
 - The four places fill the 128 KB; 28 KB of the drums' are unused. A fifth plugin takes from those, or from the heap.

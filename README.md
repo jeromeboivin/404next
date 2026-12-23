@@ -17,7 +17,7 @@ tape, play a sample as a keyboard, chop a loop across the pads, choke your hi-ha
 ### Sample browser (new in 404Next)
 
 Keep your sounds in folders on the SD card and browse them from the pads. Press **SHIFT + SUB PAD**
-(FUNC + SUB PAD on the SP-404SX): the pads light up with your folders, then with a folder's files, and each name
+(FUNC + SUB PAD on the SP-404SX), then **REC**: the pads light up with your folders, then with a folder's files, and each name
 scrolls across the display.
 
 - **Listen first.** Tap a file's pad to hear it, dry, straight from the card. Tap another to compare.

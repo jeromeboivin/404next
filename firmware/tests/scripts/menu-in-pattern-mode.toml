@@ -1,0 +1,130 @@
+name = "the menu opens in pattern mode only once it has been opened in sample mode since power-on, and closes back to the mode it came from"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_display = "Ptn"
+
+[[step]]
+expect_dark = ["1", "2", "3"]
+
+# In sample mode it opens, and from then on in pattern mode too; the browser works there, and closing goes back.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_display = "---"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "EnP"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Ptn"
+within = "1s"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+until_display = "---"
+within = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"

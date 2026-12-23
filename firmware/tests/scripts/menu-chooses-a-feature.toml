@@ -1,0 +1,440 @@
+name = "the menu: FUNC + SUB PAD opens it, CTRL 1 chooses, REC enters, CANCEL steps back to it and then closes it"
+
+[sounds.long]
+tone = 330.0
+seconds = 5.0
+
+[files]
+"/LIBRARY/TONES/LONG.WAV" = "long"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/STEPS.PLG" = "STEPS.PLG"
+"/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"
+"/404NEXT/DRUMS.PLG" = "DRUMS.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Four entries, over CTRL 1's travel.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_dark = ["1", "SUB PAD", "BANK A/F"]
+
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 380
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 640
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 640
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 380
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+# Each one: REC enters, CANCEL from its first screen comes back to it in the menu.
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_dark = ["1", "BANK A/F"]
+
+[[step]]
+turn = "CTRL 1"
+to = 380
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "1s"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_dark = ["1", "BANK A/F"]
+
+[[step]]
+turn = "CTRL 1"
+to = 640
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "S.oF"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+expect_blinking = "REC"
+
+# A second CANCEL is 1.07 again, and the menu opens next on the feature used last.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_lit = "BANK A/F"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+# FUNC + SUB PAD comes back from deeper screens: a folder's files, a file playing (it stops); the choice of a destination.
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "F 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+# The sidechain, a bounce's destination in the drums, and the steps of a pattern, saved on the way.
+[[step]]
+turn = "CTRL 1"
+to = 640
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "S.oF"
+within = "1s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 1"
+within = "1s"
+
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 380
+
+[[step]]
+until_display = "StP"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "1s"
+
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = " 1.1"
+within = "1s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "5"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "StP"
+within = "2s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_pattern = "A2"
+bars = 1
+hits = ["A1@1.1.1", "A1@1.2.1"]
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "---"
+within = "1s"

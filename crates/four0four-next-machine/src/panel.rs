@@ -322,6 +322,7 @@ fn segments_of(ch: char) -> Option<u8> {
         'N' => 'M',
         'S' => '5',
         'O' => '0',
+        'I' => 'i',
         'o' => 'o',
         c if c.is_ascii_lowercase() && !"bcdhinortuy".contains(c) => c.to_ascii_uppercase(),
         c => c,
@@ -331,7 +332,7 @@ fn segments_of(ch: char) -> Option<u8> {
 
 /// The character a 7-segment pattern shows (a = bit 0 … g = bit 6); `?` if none.
 pub fn glyph(segments: u8) -> char {
-    const FONT: [(u8, char); 39] = [
+    const FONT: [(u8, char); 38] = [
         (0x00, ' '),
         (0x3F, '0'),
         (0x06, '1'),
@@ -353,9 +354,8 @@ pub fn glyph(segments: u8) -> char {
         (0x3D, 'G'),
         (0x76, 'H'),
         (0x74, 'h'),
-        (0x30, 'I'),
-        (0x10, 'i'),
-        // 1.07's J and X (as in `EJC`, `SP-404SX`).
+        // 1.07's I, J and X (as in `Lib`, `EJC`, `SP-404SX`): its I is the lower right segment alone.
+        (0x04, 'i'),
         (0x0E, 'J'),
         (0x38, 'L'),
         // 1.07 draws M and N alike.
