@@ -8,7 +8,8 @@
 //!   contents), MIDI IN picks a host MIDI port, LINE IN and LINE OUT show what is connected.
 //! - The front edge: the SD slot pulls the card out or puts it back. With the card out, WAV or
 //!   AIFF files dropped on a pad go on the card as a computer would put them there: on that pad
-//!   of the bank whose LED is lit, and several fill the pads from there on. Put the card back and
+//!   of the bank that was lit when the card came out, or the one chosen with the bank buttons
+//!   since (twice for F to J), and several fill the pads from there on. Put the card back and
 //!   switch off and on: 1.07 reads the card's pads when it starts.
 //! - Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5, banks on 6–0.
 //!
@@ -140,6 +141,58 @@ fn runner(shared: Arc<Shared>, midi_in: Receiver<Vec<u8>>) {
     }
 }
 
+/// The bank buttons, A to E; each also selects one of F to J.
+const BANK_BUTTONS: [&str; 5] = ["BANK A/F", "BANK B/G", "BANK C/H", "BANK D/I", "BANK E/J"];
+/// A bank LED that was dark this recently is blinking, which is how 1.07 shows F to J.
+const BLINK: u64 = ms(1000);
+
+/// The bank that dropped files go to. With the card out 1.07 turns the bank LEDs off, so it is
+/// remembered from them while the card is in, and follows the bank buttons after that.
+#[derive(Default)]
+struct BankChoice {
+    /// 0 for A or F, to 4 for E or J.
+    button: usize,
+    /// F to J.
+    second: bool,
+    /// When the LED of `button` was last dark.
+    dark_at: Option<u64>,
+    /// The bank buttons held at the last frame.
+    held: [bool; 5],
+}
+
+impl BankChoice {
+    fn letter(&self) -> char {
+        let first = if self.second { b'F' } else { b'A' };
+        char::from(first + self.button as u8)
+    }
+
+    /// Follows the bank LEDs, of which `lit` is on at `now` (in machine cycles).
+    fn lit(&mut self, lit: Option<usize>, now: u64) {
+        match lit {
+            Some(i) => {
+                if i != self.button {
+                    self.button = i;
+                    self.dark_at = None;
+                }
+                self.second = self.dark_at.is_some_and(|t| now.saturating_sub(t) < BLINK);
+            }
+            None => self.dark_at = Some(now),
+        }
+    }
+
+    /// Takes the bank buttons held now, the LEDs being dark: a press selects the button's bank
+    /// among A to E, and a second one among F to J, as on the unit.
+    fn pressed(&mut self, held: [bool; 5]) {
+        for (i, (&down, was)) in held.iter().zip(self.held).enumerate() {
+            if down && !was {
+                self.second = i == self.button && !self.second;
+                self.button = i;
+            }
+        }
+        self.held = held;
+    }
+}
+
 /// What the window shows of the machine, read once per frame.
 #[derive(Default)]
 struct View {
@@ -247,6 +300,8 @@ pub struct Player {
     card_clicked: bool,
     /// The card while it is out of the slot.
     removed: Option<Card>,
+    /// The bank that dropped files go to.
+    bank: BankChoice,
     card_out: Option<String>,
     art: Art,
     controls: Vec<(Control, Rect)>,
@@ -335,6 +390,7 @@ impl Player {
             card_clicked: false,
             note: None,
             removed: None,
+            bank: BankChoice::default(),
             card_out,
             art,
             controls,
@@ -385,7 +441,7 @@ impl Player {
             m.bus.knob(k, v);
         }
         if powered {
-            for (b, down) in want {
+            for &(b, down) in &want {
                 if down != m.bus.ports.panel.is_held(b) {
                     m.bus.button(b, down);
                 }
@@ -430,6 +486,25 @@ impl Player {
         v.powered = powered;
         v.stopped = e.stopped.clone();
         v.speed = e.speed;
+
+        // With the card in, the bank is the one the firmware's LED shows; with it out the LEDs
+        // are dark, and the bank buttons choose it here.
+        let buttons = |i: usize| want.iter().find(|(b, _)| b.name == BANK_BUTTONS[i]);
+        let held = std::array::from_fn(|i| buttons(i).is_some_and(|(_, down)| *down));
+        let lit = (0..BANK_BUTTONS.len()).find(|&i| {
+            self.controls
+                .iter()
+                .zip(&v.lights)
+                .any(|((c, _), &(level, _))| {
+                    matches!(c, Control::Button(b) if b.name == BANK_BUTTONS[i]) && level > 0.5
+                })
+        });
+        if self.removed.is_some() {
+            self.bank.pressed(held);
+        } else if powered {
+            self.bank.lit(lit, now);
+            self.bank.held = held;
+        }
     }
 
     fn switch_power(&mut self, e: &mut Engine) {
@@ -486,25 +561,11 @@ impl Player {
         }
     }
 
-    /// The bank whose LED is lit, A to E; A if none is.
-    fn lit_bank(&self) -> char {
-        self.controls
-            .iter()
-            .zip(&self.view.lights)
-            .find_map(|((c, _), &(level, _))| match c {
-                Control::Button(b) if b.name.starts_with("BANK ") && level > 0.5 => {
-                    b.name.chars().nth(5)
-                }
-                _ => None,
-            })
-            .unwrap_or('A')
-    }
-
     /// Puts files dropped on the window on the pads of the card that is out of the slot: from
-    /// the pad under the pointer (pad 1 if none is), in the bank whose LED is lit.
+    /// the pad under the pointer (pad 1 if none is), in the chosen bank.
     fn drop_files(&mut self, files: Vec<egui::DroppedFile>, at: Option<Control>) {
         let note = |text: String| Some((text, Instant::now()));
-        let bank = self.lit_bank();
+        let bank = self.bank.letter();
         let Some(card) = self.removed.as_mut() else {
             self.note = note("pull the card out (the SD slot) to put samples on it".into());
             return;
@@ -828,9 +889,12 @@ impl Player {
             ui.label(small(format!(
                 "card {}",
                 if self.view.card_in {
-                    "in"
+                    "in".to_string()
                 } else {
-                    "out: drop WAV/AIFF files on a pad"
+                    format!(
+                        "out: drop WAV/AIFF files on a pad of bank {}",
+                        self.bank.letter()
+                    )
                 }
             )));
             if let Some((text, at)) = &self.note
@@ -952,4 +1016,51 @@ pub fn line_in_name(path: Option<&str>) -> Option<String> {
             .file_name()
             .map_or(p.to_string(), |n| n.to_string_lossy().into_owned())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(bank: &mut BankChoice, i: usize) {
+        bank.pressed(std::array::from_fn(|k| k == i));
+        bank.pressed([false; 5]);
+    }
+
+    #[test]
+    fn a_steady_led_is_a_to_e_and_stays_when_the_leds_go_dark() {
+        let mut bank = BankChoice::default();
+        bank.lit(Some(2), 0);
+        assert_eq!(bank.letter(), 'C');
+        bank.lit(None, ms(10));
+        assert_eq!(bank.letter(), 'C');
+    }
+
+    #[test]
+    fn a_blinking_led_is_f_to_j() {
+        let mut bank = BankChoice::default();
+        bank.lit(Some(1), 0);
+        bank.lit(None, ms(200));
+        bank.lit(Some(1), ms(400));
+        bank.lit(None, ms(600));
+        assert_eq!(bank.letter(), 'G');
+        // Steady again: the first page.
+        bank.lit(Some(1), ms(2000));
+        assert_eq!(bank.letter(), 'B');
+    }
+
+    #[test]
+    fn the_buttons_choose_with_the_card_out() {
+        let mut bank = BankChoice::default();
+        press(&mut bank, 1);
+        assert_eq!(bank.letter(), 'B');
+        press(&mut bank, 1);
+        assert_eq!(bank.letter(), 'G');
+        press(&mut bank, 4);
+        assert_eq!(bank.letter(), 'E');
+        // A button held over several frames is one press.
+        bank.pressed([true, false, false, false, false]);
+        bank.pressed([true, false, false, false, false]);
+        assert_eq!(bank.letter(), 'A');
+    }
 }
