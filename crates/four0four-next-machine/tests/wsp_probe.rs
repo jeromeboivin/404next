@@ -47,7 +47,9 @@ fn build() -> Option<&'static (Vec<u8>, Vec<u8>)> {
                 .current_dir(root().join("firmware"))
                 .output();
             // WSP_PROBE_FIRMWARE: run the probe on another update file (a release, say) than this build's.
-            let firmware = std::env::var("WSP_PROBE_FIRMWARE").map(PathBuf::from).unwrap_or(out.clone());
+            let firmware = std::env::var("WSP_PROBE_FIRMWARE")
+                .map(PathBuf::from)
+                .unwrap_or(out.clone());
             let files = match run {
                 Ok(o) if o.status.success() => (
                     std::fs::read(&firmware).unwrap(),
@@ -136,12 +138,18 @@ fn until(m: &mut Machine, text: &str, t: u64) -> Vec<String> {
     }
     seen.extend(watch(m, ms(500).min(t - ran)).unwrap());
     let texts: Vec<String> = seen.iter().map(ToString::to_string).collect();
-    assert!(seen.iter().any(|d| d.reads(text)), "{text} not shown: {texts:?}");
+    assert!(
+        seen.iter().any(|d| d.reads(text)),
+        "{text} not shown: {texts:?}"
+    );
     texts
 }
 
+/// One of the results: the four parts [`records`] describes.
+type Answer = (u8, u8, u32, Vec<u32>);
+
 /// The records of a results file: (command, core, a, words); an error as (0xEE, code, record, []).
-fn records(w: &[u32]) -> Vec<(u8, u8, u32, Vec<u32>)> {
+fn records(w: &[u32]) -> Vec<Answer> {
     assert_eq!(w[0], 0x5750_4F31);
     let (mut i, mut out) = (1, Vec::new());
     while i < w.len() {
@@ -151,7 +159,12 @@ fn records(w: &[u32]) -> Vec<(u8, u8, u32, Vec<u32>)> {
             continue;
         }
         let n = (w[i] & 0xFFFF) as usize;
-        out.push(((w[i] >> 24) as u8, (w[i] >> 16) as u8, w[i + 1], w[i + 2..i + 2 + n].to_vec()));
+        out.push((
+            (w[i] >> 24) as u8,
+            (w[i] >> 16) as u8,
+            w[i + 1],
+            w[i + 2..i + 2 + n].to_vec(),
+        ));
         i += 2 + n;
     }
     out
@@ -161,7 +174,9 @@ fn results(m: &mut Machine) -> Vec<u32> {
     let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
     let f = card.read_file("/404NEXT/PROBE.OUT").expect("no PROBE.OUT");
     assert_eq!(f.len() % 4, 0);
-    f.chunks(4).map(|w| u32::from_be_bytes(w.try_into().unwrap())).collect()
+    f.chunks(4)
+        .map(|w| u32::from_be_bytes(w.try_into().unwrap()))
+        .collect()
 }
 
 #[test]
@@ -176,7 +191,9 @@ fn the_probe_runs_its_experiments_and_writes_the_results() {
         (READREG, 0, 0x1E, 2, 3),
         (READMEM, 0, 0x3000, 1, 0),
     ]);
-    let Some(mut m) = open_probe(Some(&input)) else { return };
+    let Some(mut m) = open_probe(Some(&input)) else {
+        return;
+    };
     // The first MARK's number shows during the wait; the second's, in the same tick as the end, doesn't.
     let shown = until(&mut m, "End", ms(2000));
     assert!(shown.iter().any(|t| t == "  7"), "{shown:?}");
@@ -186,11 +203,22 @@ fn the_probe_runs_its_experiments_and_writes_the_results() {
         results(&mut m),
         [
             0x5750_4F31, // "WPO1"
-            0x0100_0000, 7,
-            0x0301_0002, 0x240, 0xCAFE_BABE, 0x0123_4567,
-            0x0100_0000, 8,
-            0x0500_0003, 0x1E, 0, 0, 0,
-            0x0300_0001, 0x3000, iram,
+            0x0100_0000,
+            7,
+            0x0301_0002,
+            0x240,
+            0xCAFE_BABE,
+            0x0123_4567,
+            0x0100_0000,
+            8,
+            0x0500_0003,
+            0x1E,
+            0,
+            0,
+            0,
+            0x0300_0001,
+            0x3000,
+            iram,
         ]
     );
     assert_eq!(m.bus.wsp.cores[1].word(0x240), 0xCAFE_BABE);
@@ -202,19 +230,28 @@ fn the_probe_runs_its_experiments_and_writes_the_results() {
 #[test]
 fn a_bad_record_stops_the_probe_with_its_error() {
     let input = experiments(&[(MARK, 0, 1, 0, 0), (MEM, 2, 0, 0, 0), (MARK, 0, 2, 0, 0)]);
-    let Some(mut m) = open_probe(Some(&input)) else { return };
+    let Some(mut m) = open_probe(Some(&input)) else {
+        return;
+    };
     until(&mut m, "E03", ms(2000));
     // The results so far, then the error: code 3 (bad core) at record 1.
-    assert_eq!(results(&mut m), [0x5750_4F31, 0x0100_0000, 1, 0xEE00_0000, 3 << 16 | 1]);
+    assert_eq!(
+        results(&mut m),
+        [0x5750_4F31, 0x0100_0000, 1, 0xEE00_0000, 3 << 16 | 1]
+    );
     let input = experiments(&[(0x7F, 0, 0, 0, 0)]);
-    let Some(mut m) = open_probe(Some(&input)) else { return };
+    let Some(mut m) = open_probe(Some(&input)) else {
+        return;
+    };
     until(&mut m, "E02", ms(2000));
     assert_eq!(results(&mut m), [0x5750_4F31, 0xEE00_0000, 2 << 16]);
 }
 
 #[test]
 fn without_its_file_the_probe_shows_e01() {
-    let Some(mut m) = open_probe(None) else { return };
+    let Some(mut m) = open_probe(None) else {
+        return;
+    };
     until(&mut m, "E01", ms(2000));
     assert_eq!(results(&mut m), [0x5750_4F31, 0xEE00_0000, 1 << 16]);
 }
@@ -229,7 +266,9 @@ fn steps_are_written_and_core_1_is_put_back_at_the_end() {
         (READSTEP, 1, 0, 1, 0),
         (STEP, 0, 5, 0, 0),
     ]);
-    let Some(mut m) = open_probe(Some(&input)) else { return };
+    let Some(mut m) = open_probe(Some(&input)) else {
+        return;
+    };
     let before: Vec<[u16; 3]> = (0..1536).map(|n| m.bus.wsp.cores[1].step(n)).collect();
     let core0: Vec<[u16; 3]> = (0..1536).map(|n| m.bus.wsp.cores[0].step(n)).collect();
     until(&mut m, "E03", ms(2000));
@@ -237,7 +276,17 @@ fn steps_are_written_and_core_1_is_put_back_at_the_end() {
     assert_eq!(
         records(&results(&mut m)),
         [
-            (READSTEP, 1, 5, vec![0x1234_5678, 0x9ABC, (six[0] as u32) << 16 | six[1] as u32, 0x0FED]),
+            (
+                READSTEP,
+                1,
+                5,
+                vec![
+                    0x1234_5678,
+                    0x9ABC,
+                    (six[0] as u32) << 16 | six[1] as u32,
+                    0x0FED
+                ]
+            ),
             (READSTEP, 1, 0, vec![0, 0]),
             (0xEE, 3, 5, vec![]),
         ]
@@ -251,8 +300,14 @@ fn steps_are_written_and_core_1_is_put_back_at_the_end() {
 fn a_capture_copies_the_blocks_the_wsp_sends() {
     let input = experiments(&[(CAPTURE, 0, 3, 0, 0)]);
     // The line input comes back on channels 0 and 1: frame i as (i, -i), from before the probe opens.
-    let line_in = |m: &mut Machine| m.bus.wsp.line_in((1..30_000).map(|i| [i as i16, -(i as i16)]));
-    let Some(mut m) = open_probe_after(Some(&input), line_in) else { return };
+    let line_in = |m: &mut Machine| {
+        m.bus
+            .wsp
+            .line_in((1..30_000).map(|i| [i as i16, -(i as i16)]))
+    };
+    let Some(mut m) = open_probe_after(Some(&input), line_in) else {
+        return;
+    };
     until(&mut m, "End", ms(2000));
     let r = records(&results(&mut m));
     assert_eq!(r.len(), 1);
@@ -260,21 +315,29 @@ fn a_capture_copies_the_blocks_the_wsp_sends() {
     assert_eq!((*cmd, *a, words.len()), (CAPTURE, 3, 3 * 128));
     let sample = |b: usize, ch: usize, f: usize| {
         let w = words[128 * b + 16 * ch + f / 2];
-        (if f % 2 == 0 { w >> 16 } else { w & 0xFFFF }) as u16 as i16
+        (if f.is_multiple_of(2) {
+            w >> 16
+        } else {
+            w & 0xFFFF
+        }) as u16 as i16
     };
     let first = sample(0, 0, 0);
     assert!(first > 0, "{first}");
     for b in 0..3 {
         for f in 0..32 {
             let i = first + (32 * b + f) as i16;
-            assert_eq!((sample(b, 0, f), sample(b, 1, f)), (i, -i), "block {b} frame {f}");
+            assert_eq!(
+                (sample(b, 0, f), sample(b, 1, f)),
+                (i, -i),
+                "block {b} frame {f}"
+            );
         }
     }
 }
 
 /// Runs one of `scripts/wsp-probe.py`'s sessions to its end: its records, core 1's program before it, and the
 /// machine after it. WSP_PROBE_OUT=<file> keeps the emulator's results, for `scripts/wsp-probe.py show`.
-fn run_session(name: &str) -> Option<(Vec<(u8, u8, u32, Vec<u32>)>, Vec<[u16; 3]>, Machine)> {
+fn run_session(name: &str) -> Option<(Vec<Answer>, Vec<[u16; 3]>, Machine)> {
     build()?;
     let dir = std::env::temp_dir().join(format!("sp404-probe-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -294,291 +357,398 @@ fn run_session(name: &str) -> Option<(Vec<(u8, u8, u32, Vec<u32>)>, Vec<[u16; 3]
     // Core 1's program as the probe finds it: taken before opening it, as the experiments start at once.
     let mut before = Vec::new();
     let mut m = open_probe_after(Some(&input), |m| {
-        before = (0..1536).map(|n| m.bus.wsp.cores[1].step(n)).collect::<Vec<[u16; 3]>>();
+        before = (0..1536)
+            .map(|n| m.bus.wsp.cores[1].step(n))
+            .collect::<Vec<[u16; 3]>>();
     })?;
     until(&mut m, "End", ms(25_000)); // session 30 runs about 17 s
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     // Core 1's program is put back at the end, and its last read-back (after RESTORE) is the program before.
     assert!((0..1536).all(|n| m.bus.wsp.cores[1].step(n) == before[n as usize]));
-    let last = r.iter().filter(|x| x.0 == READSTEP && x.1 == 1 && x.3.len() == 2 * 1536).last().unwrap();
-    let as_read: Vec<[u16; 3]> =
-        last.3.chunks(2).map(|w| [(w[0] >> 16) as u16, w[0] as u16, w[1] as u16]).collect();
+    let last = r
+        .iter()
+        .rfind(|x| x.0 == READSTEP && x.1 == 1 && x.3.len() == 2 * 1536)
+        .unwrap();
+    let as_read: Vec<[u16; 3]> = last
+        .3
+        .chunks(2)
+        .map(|w| [(w[0] >> 16) as u16, w[0] as u16, w[1] as u16])
+        .collect();
     assert_eq!(as_read, before);
     Some((r, before, m))
 }
 
-fn marks(r: &[(u8, u8, u32, Vec<u32>)]) -> Vec<u32> {
+fn marks(r: &[Answer]) -> Vec<u32> {
     r.iter().filter(|x| x.0 == MARK).map(|x| x.2).collect()
 }
 
 #[test]
 fn session_1_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, before, _)) = run_session("session1") else { return };
+    let Some((r, before, _)) = run_session("session1") else {
+        return;
+    };
     // Both read-backs of core 1's program, before anything and after RESTORE, are the program.
-    let reads: Vec<&Vec<u32>> =
-        r.iter().filter(|x| x.0 == READSTEP && x.1 == 1 && x.3.len() == 2 * 1536).map(|x| &x.3).collect();
+    let reads: Vec<&Vec<u32>> = r
+        .iter()
+        .filter(|x| x.0 == READSTEP && x.1 == 1 && x.3.len() == 2 * 1536)
+        .map(|x| &x.3)
+        .collect();
     assert_eq!(reads.len(), 2);
     assert_eq!(reads[0], reads[1]);
-    let as_read: Vec<[u16; 3]> =
-        reads[0].chunks(2).map(|w| [(w[0] >> 16) as u16, w[0] as u16, w[1] as u16]).collect();
+    let as_read: Vec<[u16; 3]> = reads[0]
+        .chunks(2)
+        .map(|w| [(w[0] >> 16) as u16, w[0] as u16, w[1] as u16])
+        .collect();
     assert_eq!(as_read, before);
     assert_eq!(marks(&r), (1..=19).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_2_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session2") else { return };
+    let Some((r, _, _)) = run_session("session2") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=33).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_3_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session3") else { return };
+    let Some((r, _, _)) = run_session("session3") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=25).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_4_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session4") else { return };
+    let Some((r, _, _)) = run_session("session4") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=29).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_5_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session5") else { return };
+    let Some((r, _, _)) = run_session("session5") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=30).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_6_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session6") else { return };
+    let Some((r, _, _)) = run_session("session6") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=34).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_7_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session7") else { return };
+    let Some((r, _, _)) = run_session("session7") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=54).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_8_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session8") else { return };
+    let Some((r, _, _)) = run_session("session8") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=54).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_9_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session9") else { return };
+    let Some((r, _, _)) = run_session("session9") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=50).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_10_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session10") else { return };
+    let Some((r, _, _)) = run_session("session10") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=33).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_11_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session11") else { return };
+    let Some((r, _, _)) = run_session("session11") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=33).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_12_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session12") else { return };
+    let Some((r, _, _)) = run_session("session12") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=36).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_13_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session13") else { return };
+    let Some((r, _, _)) = run_session("session13") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=36).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_14_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session14") else { return };
+    let Some((r, _, _)) = run_session("session14") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=41).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_15_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session15") else { return };
+    let Some((r, _, _)) = run_session("session15") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=34).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_16_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session16") else { return };
+    let Some((r, _, _)) = run_session("session16") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=24).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_17_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session17") else { return };
+    let Some((r, _, _)) = run_session("session17") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=23).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_18_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session18") else { return };
+    let Some((r, _, _)) = run_session("session18") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=20).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_19_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session19") else { return };
+    let Some((r, _, _)) = run_session("session19") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=22).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_20_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session20") else { return };
+    let Some((r, _, _)) = run_session("session20") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=16).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_21_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session21") else { return };
+    let Some((r, _, _)) = run_session("session21") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=21).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_22_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session22") else { return };
+    let Some((r, _, _)) = run_session("session22") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=15).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_23_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session23") else { return };
+    let Some((r, _, _)) = run_session("session23") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=32).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_24_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session24") else { return };
+    let Some((r, _, _)) = run_session("session24") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=21).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_25_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session25") else { return };
+    let Some((r, _, _)) = run_session("session25") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=17).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_26_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session26") else { return };
+    let Some((r, _, _)) = run_session("session26") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=26).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_27_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session27") else { return };
+    let Some((r, _, _)) = run_session("session27") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=8).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_28_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session28") else { return };
+    let Some((r, _, _)) = run_session("session28") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=7).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_29_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session29") else { return };
+    let Some((r, _, _)) = run_session("session29") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=21).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_30_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session30") else { return };
+    let Some((r, _, _)) = run_session("session30") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=17).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_31_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session31") else { return };
+    let Some((r, _, _)) = run_session("session31") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=9).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_32_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session32") else { return };
+    let Some((r, _, _)) = run_session("session32") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=15).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_33_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session33") else { return };
+    let Some((r, _, _)) = run_session("session33") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=17).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_34_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session34") else { return };
+    let Some((r, _, _)) = run_session("session34") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=6).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_35_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session35") else { return };
+    let Some((r, _, _)) = run_session("session35") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=27).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_36_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session36") else { return };
+    let Some((r, _, _)) = run_session("session36") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=10).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_37_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session37") else { return };
+    let Some((r, _, _)) = run_session("session37") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=12).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_38_runs_to_the_end_and_puts_core_1_back() {
-    let Some((r, _, _)) = run_session("session38") else { return };
+    let Some((r, _, _)) = run_session("session38") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=11).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_39_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session39") else { return };
+    let Some((r, _, _)) = run_session("session39") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=4).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_40_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session40") else { return };
+    let Some((r, _, _)) = run_session("session40") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=7).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_41_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session41") else { return };
+    let Some((r, _, _)) = run_session("session41") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=8).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_42_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session42") else { return };
+    let Some((r, _, _)) = run_session("session42") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=8).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_43_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session43") else { return };
+    let Some((r, _, _)) = run_session("session43") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=6).collect::<Vec<_>>());
 }
 
@@ -586,26 +756,34 @@ fn session_43_runs_to_the_end() {
 /// put the probe's in its place for marks 2 and 3).
 #[test]
 fn session_44_runs_to_the_end() {
-    let Some((r, _, m)) = run_session("session44") else { return };
+    let Some((r, _, m)) = run_session("session44") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=5).collect::<Vec<_>>());
     assert_eq!(m.bus.peek(0xFFF8_0F94, 4), Some(0x0C09_3000));
 }
 
 #[test]
 fn session_45_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session45") else { return };
+    let Some((r, _, _)) = run_session("session45") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=13).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_46_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session46") else { return };
+    let Some((r, _, _)) = run_session("session46") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=16).collect::<Vec<_>>());
 }
 
 #[test]
 fn session_47_runs_to_the_end() {
-    let Some((r, _, _)) = run_session("session47") else { return };
+    let Some((r, _, _)) = run_session("session47") else {
+        return;
+    };
     assert_eq!(marks(&r), (1..=17).collect::<Vec<_>>());
 }
 
@@ -647,7 +825,9 @@ fn open_probe_with_sound(input: &[u8], sound: &[u8]) -> Option<Machine> {
 
 /// A 16-bit mono WAV file of a 0.5 s tone.
 fn tone_file() -> Vec<u8> {
-    let tone: Vec<i16> = (0..22_050).map(|i| ((f64::from(i) * 0.06).sin() * 8000.0) as i16).collect();
+    let tone: Vec<i16> = (0..22_050)
+        .map(|i| ((f64::from(i) * 0.06).sin() * 8000.0) as i16)
+        .collect();
     four0four_next_machine::wav::write(44_100, 1, &tone)
 }
 
@@ -664,7 +844,9 @@ fn key_presses_buttons_on_1_07s_play_page() {
         (WAIT, 0, 2000, 0, 0),
         (MARK, 0, 2, 0, 0),
     ]);
-    let Some(mut m) = open_probe_with_sound(&input, &tone_file()) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &tone_file()) else {
+        return;
+    };
     wait(&mut m, ms(1000)).unwrap();
     assert!(four0four_next_machine::operate::lit(&mut m, b("FX 1")));
     tap(&mut m, b("FX 3")).unwrap();
@@ -673,7 +855,9 @@ fn key_presses_buttons_on_1_07s_play_page() {
     until(&mut m, "End", ms(3000));
     assert_eq!(marks(&records(&results(&mut m))), [1, 2]);
     // A button out of range is an error.
-    let Some(mut m) = open_probe(Some(&experiments(&[(KEY, 0, 45, 1, 0)]))) else { return };
+    let Some(mut m) = open_probe(Some(&experiments(&[(KEY, 0, 45, 1, 0)]))) else {
+        return;
+    };
     until(&mut m, "E03", ms(2000));
 }
 
@@ -690,24 +874,59 @@ fn session_48_resamples_every_effect() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session48-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound48.wav"));
-    run(&["session48", "-o", dir.join("s48.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session48",
+        "-o",
+        dir.join("s48.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound48", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(300_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=16).collect::<Vec<_>>());
 
-    resampled(&mut m, &["A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "B2", "B3", "B4", "B5"]);
+    resampled(
+        &mut m,
+        &[
+            "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "B2", "B3", "B4",
+            "B5",
+        ],
+    );
 }
 
 /// Checks that each of `pads` holds a resample (over 5 s), and with WSP_PROBE_PADS set to a folder, writes each there
@@ -717,7 +936,9 @@ fn resampled(m: &mut Machine, list: &[&str]) {
     let mut pads = four0four_next_pads::Pads::open(card).unwrap();
     let out = std::env::var("WSP_PROBE_PADS").ok().map(PathBuf::from);
     for &pad in list {
-        let a = pads.sample(pad.parse().unwrap()).unwrap_or_else(|e| panic!("{pad}: {e}"));
+        let a = pads
+            .sample(pad.parse().unwrap())
+            .unwrap_or_else(|e| panic!("{pad}: {e}"));
         assert!(a.frames() > 44_100 * 5, "{pad}: {} frames", a.frames());
         if let Some(out) = &out {
             std::fs::create_dir_all(out).unwrap();
@@ -754,21 +975,50 @@ fn session_50_the_other_effects_with_the_knobs_turned() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session50-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound48.wav"));
-    run(&["session50", "-o", dir.join("s50.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session50",
+        "-o",
+        dir.join("s50.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound48", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(420_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=22).collect::<Vec<_>>());
     let mut pads: Vec<String> = (2..=12).map(|n| format!("A{n}")).collect();
     pads.extend((2..=11).map(|n| format!("B{n}")));
@@ -789,21 +1039,50 @@ fn session_51_comp_s_staircase_and_single_steps() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session51-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound51.wav"));
-    run(&["session51", "-o", dir.join("s51.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session51",
+        "-o",
+        dir.join("s51.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound51", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(60_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=46).collect::<Vec<_>>());
     resampled(&mut m, &["A2"]);
 }
@@ -821,23 +1100,57 @@ fn session_52_the_programs_1_07_leaves() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session52-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound48.wav"));
-    run(&["session52", "-o", dir.join("s52.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session52",
+        "-o",
+        dir.join("s52.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound48", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(60_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=12).collect::<Vec<_>>());
-    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 1536).count(), 11);
+    assert_eq!(
+        r.iter()
+            .filter(|x| x.0 == READSTEP && x.3.len() == 2 * 1536)
+            .count(),
+        11
+    );
 }
 
 /// Session 53 in the emulator: all its marks, with no error, the pass end read where session 52 found it, and the
@@ -854,23 +1167,57 @@ fn session_53_an_observer_after_1_07_s_program() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session53-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound53.wav"));
-    run(&["session53", "-o", dir.join("s53.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session53",
+        "-o",
+        dir.join("s53.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound53", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(60_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=5).collect::<Vec<_>>());
-    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 3);
+    assert_eq!(
+        r.iter()
+            .filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4)
+            .count(),
+        3
+    );
     assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 90);
 }
 
@@ -888,23 +1235,57 @@ fn session_55_vinyl_sim_under_short_observers() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session55-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound53.wav"));
-    run(&["session55", "-o", dir.join("s55.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session55",
+        "-o",
+        dir.join("s55.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound53", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(90_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=7).collect::<Vec<_>>());
-    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 1);
+    assert_eq!(
+        r.iter()
+            .filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4)
+            .count(),
+        1
+    );
     assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 4 * 30);
 }
 
@@ -922,23 +1303,57 @@ fn session_54_the_product_s_inputs_and_1_07_s_steps() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session54-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let input = dir.join("PROBE.IN");
-    run(&["session54", "-o", dir.join("s54.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session54",
+        "-o",
+        dir.join("s54.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     let input = std::fs::read(&input).unwrap();
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe(Some(&input)) else { return };
+    let Some(mut m) = open_probe(Some(&input)) else {
+        return;
+    };
     until(&mut m, "End", ms(90_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=21).collect::<Vec<_>>());
-    assert_eq!(r.iter().filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4).count(), 3);
-    assert_eq!(r.iter().filter(|x| x.0 == READMEM).count(), 2 + 11 * 2 + 7 * 10);
+    assert_eq!(
+        r.iter()
+            .filter(|x| x.0 == READSTEP && x.3.len() == 2 * 4)
+            .count(),
+        3
+    );
+    assert_eq!(
+        r.iter().filter(|x| x.0 == READMEM).count(),
+        2 + 11 * 2 + 7 * 10
+    );
 }
 
 /// Session 49 in the emulator: all its marks, with no error, and core 1's tables put back (the probe writes core 1
@@ -956,21 +1371,50 @@ fn session_49_the_two_places_and_the_delay_memory() {
     let dir = std::env::temp_dir().join(format!("sp404-probe-session49-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = root().join("scripts/wsp-probe.py");
-    let run = |args: &[&str]| assert!(Command::new("python3").arg("-I").arg(&script).args(args).status().unwrap().success());
+    let run = |args: &[&str]| {
+        assert!(
+            Command::new("python3")
+                .arg("-I")
+                .arg(&script)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
     let (input, sound) = (dir.join("PROBE.IN"), dir.join("sound48.wav"));
-    run(&["session49", "-o", dir.join("s49.txt").to_str().unwrap(), "--asm", input.to_str().unwrap()]);
+    run(&[
+        "session49",
+        "-o",
+        dir.join("s49.txt").to_str().unwrap(),
+        "--asm",
+        input.to_str().unwrap(),
+    ]);
     run(&["sound48", "-o", sound.to_str().unwrap()]);
-    let (input, sound) = (std::fs::read(&input).unwrap(), std::fs::read(&sound).unwrap());
+    let (input, sound) = (
+        std::fs::read(&input).unwrap(),
+        std::fs::read(&sound).unwrap(),
+    );
     std::fs::remove_dir_all(&dir).ok();
 
-    let Some(mut m) = open_probe_with_sound(&input, &sound) else { return };
+    let Some(mut m) = open_probe_with_sound(&input, &sound) else {
+        return;
+    };
     until(&mut m, "End", ms(120_000));
     let w = results(&mut m);
     if let Ok(path) = std::env::var("WSP_PROBE_OUT") {
-        std::fs::write(path, w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(
+            path,
+            w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap();
     }
     let r = records(&w);
-    assert!(r.iter().all(|x| x.0 != 0xEE), "an error: {:?}", r.iter().find(|x| x.0 == 0xEE));
+    assert!(
+        r.iter().all(|x| x.0 != 0xEE),
+        "an error: {:?}",
+        r.iter().find(|x| x.0 == 0xEE)
+    );
     assert_eq!(marks(&r), (1..=12).collect::<Vec<_>>());
 
     for t in [0x3014u16, 0x3050] {

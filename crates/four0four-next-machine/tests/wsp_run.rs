@@ -53,16 +53,31 @@ fn saves_both_cores_as_1_07_leaves_them_at_the_play_page() {
     let card = format_card(&update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
     let mut m = power_on(&update, Some(card), &[]).unwrap();
     wait(&mut m, ms(3200)).unwrap();
-    assert!(display(&mut m).reads("---"), "not at the Play page: {}", display(&mut m));
+    assert!(
+        display(&mut m).reads("---"),
+        "not at the Play page: {}",
+        display(&mut m)
+    );
 
     let dir = root().join("out/wsp-run");
     std::fs::create_dir_all(&dir).unwrap();
     for (k, core) in m.bus.wsp.cores.iter().enumerate() {
         let program = steps(core, 1536);
-        assert!(program.lines().any(|l| !l.ends_with("0000 0000 0000")), "core {k}: no program");
+        assert!(
+            program.lines().any(|l| !l.ends_with("0000 0000 0000")),
+            "core {k}: no program"
+        );
         std::fs::write(dir.join(format!("core{k}-program.txt")), program).unwrap();
-        std::fs::write(dir.join(format!("core{k}-ram.txt")), words(core, 0x3000, 192)).unwrap();
-        std::fs::write(dir.join(format!("core{k}-data.txt")), words(core, 0x000, 1024)).unwrap();
+        std::fs::write(
+            dir.join(format!("core{k}-ram.txt")),
+            words(core, 0x3000, 192),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(format!("core{k}-data.txt")),
+            words(core, 0x000, 1024),
+        )
+        .unwrap();
     }
 }
 

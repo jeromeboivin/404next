@@ -232,6 +232,9 @@ fn mask(size: u8) -> u32 {
     }
 }
 
+/// A write to CS4: (machine time, address, size, value, PC).
+pub type Cs4Write = (u64, u32, u8, u32, u32);
+
 #[derive(Clone)]
 pub struct SystemBus {
     /// The SDRAM. Write it through the bus once the CPU runs: the bus keeps decoded
@@ -266,9 +269,8 @@ pub struct SystemBus {
     pub scif: Scif,
     pub sdhi: Sdhi,
     pub wsp: Wsp,
-    /// When set, every write to CS4 (the WSP), in order: (machine time, address, size, value, PC).
-    /// For research; off unless a caller sets it.
-    pub cs4_writes: Option<Vec<(u64, u32, u8, u32, u32)>>,
+    /// When set, every write to CS4 (the WSP), in order. For research; off unless a caller sets it.
+    pub cs4_writes: Option<Vec<Cs4Write>>,
     /// Machine time in CPU cycles ([`crate::clock`]).
     pub now: u64,
     /// When a device next changes state on its own.
