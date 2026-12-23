@@ -16,7 +16,7 @@
 #ifndef EXT_H
 #define EXT_H
 
-#define EXT_VERSION 3u               /* bumped whenever this interface changes: a mismatched file is refused. 2: the update
+#define EXT_VERSION 4u               /* bumped whenever this interface changes: a mismatched file is refused. 2: the update
                                         file keeps 128 KB for the extension, not 16: the plugins (plugin.h) need it.
                                         3: backup() */
 #define EXT_MAGIC   (0x53505800u | EXT_VERSION)   /* "SPX" and the version: one word for the loader to check */

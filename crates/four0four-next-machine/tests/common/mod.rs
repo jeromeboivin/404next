@@ -16,7 +16,13 @@ pub struct Build {
     pub files: Vec<(&'static str, Vec<u8>)>,
 }
 
-const FILES: [&str; 4] = ["BROWSER.BIN", "SIDECHN.PLG", "STEPS.PLG", "DRUMS.PLG"];
+const FILES: [&str; 5] = [
+    "BROWSER.BIN",
+    "SIDECHN.PLG",
+    "STEPS.PLG",
+    "DRUMS.PLG",
+    "RENDER.PLG",
+];
 
 impl Build {
     fn read(dir: &Path) -> Build {

@@ -5,7 +5,7 @@
 //! driver does (0x0C0D3320–0x0C0D44E8, `docs/hardware/sd.md`):
 //! - SD_CMD takes the command index in bits 5:0 and ACMD in bits 7:6. The controller decodes the
 //!   response and data types itself; the card model knows them, so the type bits are ignored.
-//! - Every command completes at once: the response sets SD_INFO1.RSPEND, a read sets
+//! - Every command completes at once (but for `latency`, a slow card): the response sets SD_INFO1.RSPEND, a read sets
 //!   SD_INFO2.BRE for each block, a write SD_INFO2.BWE, and the end of the data sets
 //!   SD_INFO1.ACCESS_END. A command the card doesn't answer sets SD_INFO2.RSPTO.
 //! - A multi-block transfer with SD_STOP.SEC set ends after SD_SECCNT blocks with an automatic
@@ -101,6 +101,11 @@ pub struct Sdhi {
     ext_acc: u16,
     ext_swap: u16,
     transfer: Option<Transfer>,
+    /// How long the card takes to find the data of a read, and to store a write, in cycles: 0, at once, unless a test
+    /// wants a slow card.
+    pub latency: u64,
+    /// What that holds back: when it comes, and its bits of SD_INFO1 and SD_INFO2.
+    late: Option<(u64, u16, u16)>,
     /// The most recent commands (at most [`LOG_SIZE`]).
     pub log: Vec<Command>,
     pub commands: u64,
@@ -140,6 +145,8 @@ impl Sdhi {
             ext_acc: 0,
             ext_swap: 0,
             transfer: None,
+            latency: 0,
+            late: None,
             log: Vec::new(),
             commands: 0,
             blocks_read: 0,
@@ -156,6 +163,7 @@ impl Sdhi {
     /// Takes the card out, ending any transfer.
     pub fn remove(&mut self) -> Option<Card> {
         self.transfer = None;
+        self.late = None;
         let card = self.card.take()?;
         self.info1 |= CARD_REMOVE;
         Some(card.contents)
@@ -187,9 +195,34 @@ impl Sdhi {
         }
     }
 
-    fn command(&mut self, v: u16) {
+    /// Sets these bits when the card is ready.
+    fn ready_in(&mut self, now: u64, info1: u16, info2: u16) {
+        if self.latency == 0 {
+            self.info1 |= info1;
+            self.info2 |= info2;
+        } else {
+            self.late = Some((now + self.latency, info1, info2));
+        }
+    }
+
+    pub fn next_event(&self) -> u64 {
+        self.late.map_or(u64::MAX, |l| l.0)
+    }
+
+    pub fn update(&mut self, now: u64) {
+        if let Some((at, info1, info2)) = self.late
+            && now >= at
+        {
+            self.late = None;
+            self.info1 |= info1;
+            self.info2 |= info2;
+        }
+    }
+
+    fn command(&mut self, v: u16, now: u64) {
         self.cmd = v;
         self.transfer = None;
+        self.late = None;
         let index = (v & 0x3F) as u8;
         let arg = (self.arg[1] as u32) << 16 | self.arg[0] as u32;
         let answer = self.card.as_mut().and_then(|c| c.command(index, arg));
@@ -242,7 +275,7 @@ impl Sdhi {
                     buf,
                     pos: 0,
                 });
-                self.info2 |= BRE;
+                self.ready_in(now, 0, BRE);
             }
             Data::Write { block, multi } => {
                 let left = count(multi);
@@ -281,7 +314,7 @@ impl Sdhi {
     }
 
     /// One data block has gone through the buffer: start the next or end the transfer.
-    fn block_done(&mut self) {
+    fn block_done(&mut self, now: u64) {
         let mut t = self.transfer.take().expect("transfer");
         let card = self.card.as_mut().expect("card");
         if !t.read
@@ -307,20 +340,24 @@ impl Sdhi {
             self.transfer = Some(t);
             return;
         }
-        self.end(t.multi);
+        self.end(t.multi, t.read, now);
     }
 
-    fn end(&mut self, multi: bool) {
+    fn end(&mut self, multi: bool, read: bool, now: u64) {
         let card = self.card.as_mut().expect("card");
         if multi {
             card.stop();
         } else {
             card.transfer_done();
         }
-        self.info1 |= ACCESS_END;
+        if read {
+            self.info1 |= ACCESS_END;
+        } else {
+            self.ready_in(now, ACCESS_END, 0);
+        }
     }
 
-    fn read_buf(&mut self) -> u16 {
+    fn read_buf(&mut self, now: u64) -> u16 {
         let Some(t) = self.transfer.as_mut().filter(|t| t.read) else {
             self.info2 |= ILA;
             return 0;
@@ -330,7 +367,7 @@ impl Sdhi {
         t.pos += 2;
         let done = t.pos >= t.buf.len();
         if done {
-            self.block_done();
+            self.block_done(now);
         }
         if self.ext_swap & SWAP_READ != 0 {
             b0 << 8 | b1
@@ -339,7 +376,7 @@ impl Sdhi {
         }
     }
 
-    fn write_buf(&mut self, v: u16) {
+    fn write_buf(&mut self, v: u16, now: u64) {
         let Some(t) = self.transfer.as_mut().filter(|t| !t.read) else {
             self.info2 |= ILA;
             return;
@@ -355,7 +392,7 @@ impl Sdhi {
         }
         t.pos += 2;
         if t.pos >= t.buf.len() {
-            self.block_done();
+            self.block_done(now);
         }
     }
 }
@@ -363,7 +400,7 @@ impl Sdhi {
 impl Regs for Sdhi {
     const WIDTH: u8 = 2;
 
-    fn get(&mut self, a: u32, _now: u64) -> Option<u32> {
+    fn get(&mut self, a: u32, now: u64) -> Option<u32> {
         let v = match a.wrapping_sub(BASE) {
             0x00 => self.cmd,
             0x02 => self.portsel,
@@ -381,7 +418,7 @@ impl Regs for Sdhi {
             0x28 => self.option,
             // No CRC or timeout errors ever happen.
             0x2C | 0x2E => 0,
-            0x30 => self.read_buf(),
+            0x30 => self.read_buf(now),
             o @ (0x34 | 0x36 | 0x38) => self.sdio[(o as usize - 0x34) / 2],
             0xD8 => self.cc_ext_mode,
             0xE0 => self.soft_rst,
@@ -394,10 +431,10 @@ impl Regs for Sdhi {
         Some(v as u32)
     }
 
-    fn set(&mut self, a: u32, v: u32, _now: u64) -> bool {
+    fn set(&mut self, a: u32, v: u32, now: u64) -> bool {
         let v = v as u16;
         match a.wrapping_sub(BASE) {
-            0x00 => self.command(v),
+            0x00 => self.command(v, now),
             0x02 => self.portsel = v,
             0x04 => self.arg[0] = v,
             0x06 => self.arg[1] = v,
@@ -406,7 +443,7 @@ impl Regs for Sdhi {
                 if v & STP != 0
                     && let Some(t) = self.transfer.take()
                 {
-                    self.end(t.multi);
+                    self.end(t.multi, t.read, now);
                 }
             }
             0x0A => self.seccnt = v,
@@ -418,7 +455,7 @@ impl Regs for Sdhi {
             0x24 => self.clk_ctrl = v,
             0x26 => self.size = v,
             0x28 => self.option = v,
-            0x30 => self.write_buf(v),
+            0x30 => self.write_buf(v, now),
             o @ (0x34 | 0x36 | 0x38) => self.sdio[(o as usize - 0x34) / 2] = v,
             0xD8 => self.cc_ext_mode = v,
             0xE0 => self.soft_rst = v,
