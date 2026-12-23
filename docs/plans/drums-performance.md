@@ -1,12 +1,18 @@
 # Can the SP-404 play the drums in real time?
 
 An investigation of the processor time of [the drums](drums-milestone.md), 2026-12-22. The owner's SP-404A ran the
-[test](hardware-test-drums.md) the same evening, on 3.00.
+[test](hardware-test-drums.md) the same evening and again the next morning, on 3.00.
 Each figure below is marked **measured** (on an SP-404), **estimated** (from the model described here) or **unknown**.
 
 ## Verdict
 
-All of it measured on the SP-404A. **The limit is about 92 % of a block**: at 93 % a block is lost.
+**It fits.** Measured on the SP-404A, 2026-12-23, with the drums in the processor's own RAM and with
+[live metal and partials](drums-live-metal-partials.md): no pattern of the first bank loses a block, alone, with the LFO or
+with 12 pads ringing; 82 % of a block at most, for a limit of about 92 %. The figures are in
+[the second run](#the-second-run-on-chip-ram-and-live-metal-and-partials). Two cases still don't fit: 12 pads stopping at the same instant, and
+the heaviest sounds we could make with the LFO.
+
+What the first run said, before those changes. **The limit is about 92 % of a block**: at 93 % a block is lost.
 
 - **The drums alone: yes.** The first bank's patterns take 22 to 34 % of the processor. With 1.07's mixer the longest block
   takes 70 to 84 %, 89 % with the LFO effect: no block lost, but little to spare.
@@ -16,8 +22,6 @@ All of it measured on the SP-404A. **The limit is about 92 % of a block**: at 93
   stopped at the same instant lost 13 blocks **without the drums**, up to 24 with them.
 - **The heaviest sounds we could make:** clean without an effect (82 %), broken with the LFO (129 %, a quarter of the
   blocks lost).
-- **Since then, a fifth to a half less** in the drums' longest blocks (estimated, not measured yet): their code now runs in
-  the [processor's own RAM](#done-the-interrupts-code-and-data-in-on-chip-ram).
 - **A late block costs one whole block**, 0.7 ms, and the sound goes on: 1.07 never had to start its streams again. What
   that sounds like nobody noted.
 
@@ -107,6 +111,40 @@ Percent of a block. A mean is the busiest 0.74 seconds'; "both" is the mixer wit
   so some 6 beside most patterns; one stopping adds nearly 7 for some 20 ms.
 - With patterns 2 and 6 and 12 pads the test's guard stopped the drums early, as the page had fallen behind.
 
+### The second run: on-chip RAM, and live metal and partials
+
+2026-12-23, the same machine and the same test, built from `claude/drums-live-metal-partials`. First run → second run. All
+eight patterns use at least one of the new sounds, so the gain is what is left of on-chip RAM's after paying for them.
+
+| | Drums, mean | Drums, longest | Both, longest | Blocks lost |
+|---|---|---|---|---|
+| Silent | – | – | 25 → 26 | 0 |
+| 12 pads | – | – | 40 → 39 | 0 |
+| 12 pads stopping at once | – | – | 107 → 107 | 13 → 11 |
+| Pattern 1 | 25 → 16 | 47 → 44 | 71 → 67 | 0 |
+| Pattern 2 | 32 → 27 | 57 → 42 | 82 → 65 | 0 |
+| Pattern 3 | 22 → 16 | 46 → 36 | 70 → 58 | 0 |
+| Pattern 4 | 26 → 19 | 55 → 40 | 80 → 62 | 0 |
+| Pattern 5 | 27 → 22 | 56 → 43 | 80 → 65 | 0 |
+| Pattern 6 | 34 → 32 | 56 → 49 | 81 → 73 | 0 |
+| Pattern 7 | 30 → 23 | 55 → 38 | 79 → 62 | 0 |
+| Pattern 8 | 28 → 20 | 60 → 48 | 84 → 72 | 0 |
+| Pattern 4, LFO | 28 → 20 | 65 → 42 | 89 → 65 | 0 |
+| Pattern 2, 12 pads | 36 → 28 | 56 → 42 | 92 → 77 | 2 → 0 |
+| Pattern 6, 12 pads | 38 → 32 | 53 → 49 | 87 → 82 | 0 |
+| Pattern 4, LFO, 12 pads | 31 → 20 | 69 → 48 | 103 → 80 | 24 → 0 |
+| Pattern 2, 12 pads stopping at once, three times | 27 → 20 | 48 → 42 | 133 → 148 | 3, 24, 24 → 24, 24, 24 |
+| Heaviest (classic sounds) | 49 → 47 | 57 → 50 | 82 → 74 | 0 |
+| Heaviest, LFO | 61 → 54 | 105 → 79 | 129 → 102 | 1,507 → 80 |
+
+- **The limit is the same**: clean at 92 %, a block lost at 93.
+- **The on-chip RAM is ours**: 0 words changed by the end. USB was not tried.
+- With 12 pads and patterns 2 and 6 the page no longer falls behind: the guard didn't stop the drums.
+- **Pads stopping are not helped**: that is 1.07's own fade. With the drums the worst block was even longer than before (148 %),
+  and as many were lost.
+- The timing of 1,024 reads gave 27 cycles a line of the SDRAM this time, 40 the first, with the same settings. We don't know why. 1.07's
+  mixer, silent and with 12 pads, cost the same in both runs, so the comparison holds.
+
 ## Results of the model
 
 Before the move to on-chip RAM (below), as were the measurements above.
@@ -172,7 +210,8 @@ Percent of a block, estimated, SDRAM at 36 cycles, before → after:
 | Heaviest, LFO | 61 → 51 | 101 → 76 | 127 → 99 | 95 → 78 |
 
 More than the simulation had said, because all the interrupt's code went there, `de_prepare` too: a hit no longer empties
-the cache. The mixer gains some 2 points as well, as the drums no longer push it out. **Not measured on an SP-404 yet.** 12
+the cache. The mixer gains some 2 points as well, as the drums no longer push it out. **Measured since** with the new sounds, in
+[the second run](#the-second-run-on-chip-ram-and-live-metal-and-partials). 12
 pads stopping at once stays over the limit: that is 1.07's own work.
 
 **Is that RAM free?** 1.07's highest address there is a buffer of 2,048 bytes at 0xFFF8213C, so it ends at 0xFFF8293B. No
@@ -194,8 +233,8 @@ are the drums' share of a block, before → after.
 | `dv_render` in assembly | unknown | unknown | GCC schedules it for an SH-4, not for this SH-2A. Harder to maintain, and no longer the C the tests on a computer run: after the others |
 | The bounce in chunks of 4 or 8 frames | – | – | Shorter masking, slightly slower bounce |
 
-**What next**, if the machine still loses blocks: a few blocks made ahead, which takes the hits out of the longest block. The
-bounce in smaller chunks whatever else is done. None of it helps 1.07's own fades.
+**What next:** nothing is needed for the first bank. For heavier sounds: a few blocks made ahead, which takes the hits out of
+the longest block. The bounce in smaller chunks whatever else is done. None of it helps 1.07's own fades.
 
 ## Running the estimate again
 

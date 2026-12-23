@@ -5,8 +5,9 @@ the drums really take, and how late a block can be before the sound breaks. It r
 404Next 3.00 as it is installed: nothing to flash.
 
 **Result (2026-12-22):** the owner ran it on the SP-404A, to its end. The figures are in
-[drums-performance.md](drums-performance.md#measured-on-the-sp-404a). The drums have moved to on-chip RAM since, which is
-to be measured the same way: the expected figures below are from before.
+[drums-performance.md](drums-performance.md#measured-on-the-sp-404a). **Again on 2026-12-23**, with the drums in on-chip RAM
+and with [live metal and partials](drums-live-metal-partials.md): to its end, 0 words changed. The expected figures below are
+from before the first run.
 
 ## What to do
 
