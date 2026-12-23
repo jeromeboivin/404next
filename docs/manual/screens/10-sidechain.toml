@@ -37,8 +37,6 @@ step = [
   { hold = "FUNC" },
   { turn = "CTRL 3", to = 700 },
   { screenshot = "sidechain-gain", mark = ["FUNC", "CTRL 3"] },
-  # Back to 0.0: in the emulator a makeup gain silences the targets.
-  { turn = "CTRL 3", to = 0 },
   { release = "FUNC" },
   { wait = "1.5s" },
   { tap = "CANCEL" },

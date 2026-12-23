@@ -71,7 +71,7 @@ static struct mixhook sc_link;
 /* ------------------------------------------------------------------ the sound (audio interrupt) */
 
 __attribute__((used, noinline)) static void sc_mix(void *voices, int n) {
-    unsigned *v = voices, keep[VOICES], g, peak = 0, a;
+    unsigned *v = voices, keep[VOICES], set[VOICES], g, peak = 0, a;
     int j, i, k, key[VOICES], nk = 0, l, r;
     const short *pl, *pr;
     unsigned char pad;
@@ -97,10 +97,14 @@ __attribute__((used, noinline)) static void sc_mix(void *voices, int n) {
     for (j = 0; j < VOICES; j++) {
         pad = *(const unsigned char *)v[V_OBJ + j];
         keep[j] = v[V_LEVEL + j];
-        if (pad >= PADS || sc.f.role[pad] == ROLE_TARGET) v[V_LEVEL + j] = duck_level(keep[j], g);
+        set[j] = pad >= PADS || sc.f.role[pad] == ROLE_TARGET ? duck_level(keep[j], g) : keep[j];
+        v[V_LEVEL + j] = set[j];
     }
     sc_link.next(voices, n);
-    for (j = 0; j < VOICES; j++) v[V_LEVEL + j] = keep[j];
+    /* The mixer ends by writing each playing voice's level for the next block: that one stays. A voice it left
+       alone gets its own back. */
+    for (j = 0; j < VOICES; j++)
+        if (v[V_LEVEL + j] == set[j]) v[V_LEVEL + j] = keep[j];
 }
 ROM_STUB(sc_stub, sc_mix);
 static struct mixhook sc_link = { (mixfn)sc_stub, (mixfn)MIXER };

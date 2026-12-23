@@ -25,8 +25,10 @@ knobs and three digits allow, and why. They are the owner's to change.
   targets go down; the attack is one block, and the release brings them back with the time constant set. All in
   integers (base-2 logarithms in Q16, with tables): the extension has no division and no floating point.
 - **Applying it.** For one block, the hook scales the level word of each target voice in 1.07's voice table, calls
-  the next hook (in the end 1.07's mixer), and puts the words back. The mixer does the rest as always: buses, fades,
-  clamping.
+  the next hook (in the end 1.07's mixer). The mixer does the rest as always: buses, fades, clamping. It ends by
+  writing each playing voice's level for the next block, so the hook puts its old word back only where the mixer
+  left the scaled one (putting every word back kept a pad started while ducked silent, and any makeup gain
+  silenced the targets; `tests/sidechain.rs`).
 - **Exactness.** With the sidechain off, or no pad a key, the hook is not in the chain at all. On, with the targets
   at unity gain (no key sounding, or all reduction released), it changes no word, and the release reaches unity
   exactly. So pads play bit for bit as before unless the key is turning them down; the emulator checks both.

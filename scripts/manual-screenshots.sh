@@ -15,10 +15,13 @@ mkdir -p "$out"
 (cd firmware && python3 -I src/tools/build.py "$stock" -o "$out/sp404sx_up.bin" | grep wrote)
 cargo build --release -p four0four-next-emu
 [ $# -gt 0 ] || set -- docs/manual/screens/*.toml
+touch "$out/shots.start"
 ./target/release/four0four-next-emu script "$out/sp404sx_up.bin" --shots docs/manual/images "$@"
 # A palette makes the files about eight times smaller, with no visible difference.
 if command -v mogrify > /dev/null; then
-    mogrify -strip +dither -colors 128 -define png:compression-level=9 docs/manual/images/*.png
+    # Only the images just taken: packing one again would rewrite it for nothing.
+    find docs/manual/images -name '*.png' -newer "$out/shots.start" \
+        -exec mogrify -strip +dither -colors 128 -define png:compression-level=9 {} +
 else
     echo "ImageMagick (mogrify) not found: the images are left unpacked, do not commit them like this" >&2
 fi
