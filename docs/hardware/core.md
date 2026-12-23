@@ -118,12 +118,13 @@ audio path, end to end).
 
 **What 1.07 does**: channel 1 only, master mode, by polling (no interrupts). It writes to one device, 7-bit
 address 0x20: a 16-bit register address, then data. Boot writes 10 bytes at register 0x0000. Later, register
-0x0005 counts down from 0xFE, like a level fade. The device is most likely the audio codec, but it is still
-unexplained (wsp.md).
+0x0005 counts down from 0xFE: the red light fading. The device is the PWM generator of the illumination around
+the display ([panel.md](panel.md)).
 
 **Model** (`iic3.rs`): master mode, four channels. Bytes go out or come in at once, and every byte is
-acknowledged. No slave is modelled, so received bytes are 0xFF, as on an idle bus. Each transfer between a
-start and a stop condition is kept in a log, which the run report prints.
+acknowledged. Nothing answers, so received bytes are 0xFF, as on an idle bus. Each transfer between a
+start and a stop condition is kept in a log, which the run report prints. Writes to 0x20 on channel 1 also set
+the illumination (`illum.rs`).
 
 **Evidence**: before this model, 1.07 waited forever on ICSR at 0x0C0AEE00 (E4). With it, boot goes on. 1.07
 never reads the device back, so what the device would answer is not known.

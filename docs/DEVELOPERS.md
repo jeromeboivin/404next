@@ -58,7 +58,7 @@ sh scripts/flash-gate.sh                                                        
 ```
 
 The play window shows the SP-404A as drawn from the unit (`crates/four0four-next-emu/assets/`): the back panel,
-the top panel and the front edge. It formats a card with the build, then runs at once. Click or drag the
+the top panel and the front edge, with the red and blue light around the display. It formats a card with the build, then runs at once. Click or drag the
 controls; a right-click keeps a button held, through a power cycle too. Turn the unit off and on with POWER,
 pull the card out or put it back at the SD slot, pick a host MIDI port at MIDI IN. VOLUME sets the host
 output level. `--card-out official/card.img` keeps the card when the window closes (a sparse file: a 4 GB card
