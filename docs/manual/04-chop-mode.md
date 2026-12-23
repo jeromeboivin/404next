@@ -39,7 +39,7 @@ slice. Start, end and level are edited as on any pad.
 The pads above the last slice are silent while the bank is chopped. Patterns still play every pad.
 
 **Coming in 3.10:** patterns record slices as slices. The pattern plays the slices the bank has at that moment, also after
-you chop again. With chop mode off, they are silent.
+you chop again. With chop mode off, they are silent. [Step entry](09-step-entry.md#slices) enters slices too.
 
 **MEMO:** To start again with equal slices, open the menu on one of the slices, touch [CTRL 3] and press [REC].
 

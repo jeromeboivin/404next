@@ -42,8 +42,9 @@ Settled in the emulator against 1.07 (the pads crate's `pattern` module and `tes
   record with 1 plays the pad of bank F); 1.07 sets bit 6 on what it records, and either way plays. Byte 3: 0.
   Byte 4: velocity (honoured: 40 plays quieter than 127). Byte 5: 64. Bytes 6–7: how long the pad is held, in ticks.
 - A record whose note and channel name no pad is a note 1.07 leaves silent. EXTRAfirmware 2.40 and later record
-  chromatic notes on channel values 2 to 11 and chop slices on 12 and 13. Step entry keeps such records as they are
-  (`SE_OTHER` in `steps.h`); until 2026-12-23 it dropped them when it saved.
+  chromatic notes on channel values 2 to 11 and chop slices on 12 and 13. Step entry keeps such records as they are;
+  until 2026-12-23 it dropped them when it saved. Since 3.10's stage 6 it enters and edits the slices of a pad that is a
+  slice (`steps.h`).
 - After the end record, one whose first big-endian word is the length in bars (1–99); the rest is 0. No tempo.
 - Files are `/ROLAND/SP-404SX/PTN/PTN000nn.BIN`, nn = 1 for pad A1 … 120 for J12.
 

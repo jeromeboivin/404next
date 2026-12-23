@@ -1624,6 +1624,11 @@ def build(official):
     assert [b for _, _, b, _ in PLUGINS] == ends[:-1] and ends[-1] == EXTRAM + EXTRAM_LEN, 'the plugins fill the extension RAM'
     hsrc = open(os.path.join(SRC, 'browser', 'host.c')).read()
     assert all(f'"/404NEXT/{f}"' in hsrc and re.search(rf'{b:#010X}u, +{n:#x} '.replace('0X', '0x'), hsrc) for _, f, b, n in PLUGINS), 'host.c slots'
+    # how step entry tells a slice's pad (steps.c, st_slice): by the pointers chop mode moves
+    rom, plg = (open(os.path.join(SRC, f)).read() for f in ('roland.h', 'plugin.h'))
+    for n in ('PADPTR', 'PADINFO'):
+        at = [set(re.findall(rf'#define {n} .*\)(0x[0-9A-F]+)\)', t)) for t in (rom, plg)]
+        assert len(at[0]) == 1 and at[0] == at[1], f'plugin.h: {n}'
     old = b''.join(img[a - BASE:a - BASE + 2] for a, _ in LIVE_RESAMPLE)
     assert hashlib.sha256(old).hexdigest()[:16] == LIVE_OLD_SHA, 'live resample sites'
     assert u32(img, LIVE_REQ_LIT) == LIVE_REQ_FN and (LIVE_REC[0] & ~3) + 4 + 0x56 * 4 == LIVE_REQ_LIT, 'request literal'

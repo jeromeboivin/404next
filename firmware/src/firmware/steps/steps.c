@@ -72,7 +72,14 @@ static const char *num(int c, int n) {
     return st.num;
 }
 static void st_say(const char *t) { st.note = t; st.nticks = 10; }
-static void st_led(int id, int v) { if (st.led[id] != v + 1) { st.led[id] = (unsigned char)(v + 1); R_LED(id, v); } }
+/* On and off are set again every time: 1.07 lights a pad that plays, and puts it out when it ends. */
+static void st_led(int id, int v) { if (v != 2 || st.led[id] != v + 1) { st.led[id] = (unsigned char)(v + 1); R_LED(id, v); } }
+
+/* 1 while pad n is a slice: 1.07 reaches a pad's settings through a pointer, and only chop mode has it anywhere but on the
+   pad's own entry of 1.07's table (feat/chop.c, chop_set). */
+static int st_slice(int n) { return PADPTR[n] != PADINFO + n * 32; }
+/* The sample, as steps.h takes it. */
+static int st_smp(void) { return st_slice(st.smp) ? SE_SLICE + st.smp : st.smp; }
 
 /* Step k of the page: its start, and where a hit of it goes (swing on the sixteenths' second of each eighth). */
 static unsigned st_step(int k) { return st_t0() + (unsigned)k * g_tick[st.grid]; }
@@ -191,13 +198,13 @@ static void st_open_pattern(int n) {
 static void st_press(int k) {
     unsigned t = st_step(k), d = g_tick[st.grid];
     if (st.held >= 0 && st.held != k) {           /* a tie from the held step to this one */
-        if (k > st.held) { se_tie(&st.s, st.smp, st_step(st.held), d, t + d); st_edit(); }
+        if (k > st.held) { se_tie(&st.s, st_smp(), st_step(st.held), d, t + d); st_edit(); }
         st.used = 1;
         return;
     }
     st.held = k; st.used = 0;
-    if (!se_count(&st.s, st.smp, t, t + d)) {
-        if (se_put(&st.s, st.smp, t, d, st_off(k), 1) < 0) st_say(t_ful);
+    if (!se_count(&st.s, st_smp(), t, t + d)) {
+        if (se_put(&st.s, st_smp(), t, d, st_off(k), 1) < 0) st_say(t_ful);
         st_edit();
         st.used = 1;
     }
@@ -206,13 +213,13 @@ static void st_press(int k) {
 static void st_release(int k) {
     unsigned t = st_step(k);
     if (k != st.held) return;
-    if (!st.used) { se_clear(&st.s, st.smp, t, t + g_tick[st.grid]); st_edit(); }
+    if (!st.used) { se_clear(&st.s, st_smp(), t, t + g_tick[st.grid]); st_edit(); }
     st.held = -1;
 }
 
 static void st_bar_clear(int all) {
     unsigned t = se_div(st_t0(), SE_BAR) * SE_BAR;
-    se_clear(&st.s, all ? -1 : st.smp, t, t + SE_BAR);
+    se_clear(&st.s, all ? -1 : st_smp(), t, t + SE_BAR);
     st_edit();
 }
 
@@ -225,7 +232,7 @@ static int st_edit_event(struct event *e) {
             st.page = k < n ? k : n - 1;
         } else if (id == KNOB_CTRL2 && st.held >= 0) {
             k = 1 + ((v * 4) >> 7);
-            if (se_put(&st.s, st.smp, st_step(st.held), g_tick[st.grid], st_off(st.held), k) < 0) st_say(t_ful);
+            if (se_put(&st.s, st_smp(), st_step(st.held), g_tick[st.grid], st_off(st.held), k) < 0) st_say(t_ful);
             st.used = 1; st_edit();
             st.txt[0] = 'R'; st.txt[1] = ' '; st.txt[2] = (char)('0' + k); st.txt[3] = 0; st_say(st.txt);
         } else if (id == KNOB_CTRL2 && R_HELD(BTN_QTZ)) {
@@ -316,7 +323,7 @@ static void st_leds(void) {
     }
     for (i = 0; i < 12; i++) {
         if (i < n) {
-            on = se_count(&st.s, all ? -1 : st.smp, t0 + (unsigned)i * d, t0 + (unsigned)(i + 1) * d) != 0;
+            on = se_count(&st.s, all ? -1 : st_smp(), t0 + (unsigned)i * d, t0 + (unsigned)(i + 1) * d) != 0;
             if (st.playing && pos >= t0 + (unsigned)i * d && pos < t0 + (unsigned)(i + 1) * d) on = !on;
             v = on;
         } else {                                     /* the bar's beats */
@@ -378,7 +385,7 @@ static void st_tick(int ms) {
     st.busy = 1;
     if (w == 1) {
         st_read();
-        st.smp = se_first(&st.s);
+        st.smp = se_first(&st.s, st_slice);
         if (st.smp < 0) st.smp = R_PGET(P_BANK, 0) * 12;
         st.sbank = (int)se_div((unsigned)st.smp, 12);
         st.stage = 2;

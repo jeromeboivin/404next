@@ -3381,6 +3381,28 @@ same.sh holds A's hash (4f744cbe...) and says "same".
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
 
+## Slices in step entry (3.10, stage 6; emulator only)
+
+Code: `steps/steps.h` (se_pad, se_is, se_first), `steps/steps.c` (st_slice, st_smp). Only `STEPS.PLG` changes: 5,628 bytes,
+6,368 of its 12,288 of memory; the update file is the same to the byte.
+
+- **Which pads are slices now** is read from 1.07, not from chop mode: PADPTR[pad] is the pad's own PAD_INFO entry, except
+  while chop_set has it on a slot's entry. That is chop_slot's answer without its address, which the packer chooses, and
+  without a new word in the interface. chop_live's cases agree: when Roland reads PAD_INFO again it puts every pointer
+  back. The one difference: during Roland's own PAD_INFO save, until chop_repoint, a slice reads as a plain pad. build.py
+  checks that plugin.h has roland.h's two addresses.
+- **Asked every time** (st_smp), so a bank whose slices are placed after the pattern was opened, just after power-on, is right too.
+- **A hit keeps its record's bytes 1, 2, 4 and 5** as read, and se_pad says what it is on. Before, a pad's note was written anew:
+  bit 7 of the channel (recorded by MIDI), the release velocity and a velocity of 0 were lost. Byte 3 is written as 0, which is all
+  1.07 puts there.
+- **A chopped bank that is chromatic too:** its pads are keys on the panel, but a pad below the slice count is chosen as a slice.
+- **The pads' lights:** 1.07 lights the pad SUB PAD chooses while it sounds. The page set only what had changed, so that light
+  stayed as a step that wasn't there. On and off are now set at every refresh; a blink still only once.
+- Tests: test_steps.c (test_slices), `crates/four0four-next-machine/tests/steps.rs`.
+
+To try on hardware: chop a bank, enter two slices and a plain pad in a new pattern, REC, CANCEL, and play it; chop again into fewer
+slices: the pattern follows; chop mode off: only the plain pad plays; on again; open a pattern recorded live from slices.
+
 ## Live resample (3.10)
 
 Traced in the emulator on branch `proto/resample-voices` (tests `proto_resample.rs`), and tried on the SP-404A

@@ -92,6 +92,10 @@ struct plg_hdr {
 #define SEQ_TICK  (*(volatile unsigned *)0x0C13B234)                  /* ticks played, 96 a quarter       */
 #define SEQ_BLOCK (*(unsigned char * volatile *)0x0C13B230)           /* +2 the current pattern, +4 next  */
 
+/* Pad n's settings are at PADPTR[n]: PADINFO + 32 n, but for chop mode's slices (roland.h has the same two). */
+#define PADPTR   ((const unsigned char * volatile *)0x0C17B14C)
+#define PADINFO  ((const unsigned char *)0x0C179344)
+
 #define P_PROTECT 5              /* parameters 5..14: bank A..J protected */
 #define P_BANK    53             /* the Play page's bank, 0..9 */
 
