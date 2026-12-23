@@ -17,8 +17,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define VT_PLAY  0x0C12E044u   /* CPagePlay vtable     */
 #define VT_EDIT  0x0C12F3F8u   /* CPageSmplEdit (TIME/BPM page) vtable */
 #define VT_PTNREC 0x0C12EF24u  /* CPagePtnRec (pattern recording) vtable */
-#define VT_RESMP 0x0C12F270u   /* CPageReSmpling vtable; page +8 = state: 1..2 choosing the destination pad
-                                  (pads select it), 3 RDY (armed), 5 REC (pads ignored by the page); its
+#define VT_RESMP 0x0C12F270u   /* CPageReSmpling vtable; page +8 = state: 1 choosing the destination pad, 2 chosen
+                                  (another can still be), 3 REC pressed, 5 REC (pads ignored by the page); its
                                   display has a text for 4 (RDY) but the page never sets 4 */
 #define PG_RESMP 5             /* page slots (R_SETPAGE): resampling, pattern select (CPagePtnSel, vtable 0x0C12EFE0) */
 #define PG_PTNSEL 18
@@ -37,6 +37,21 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_PTNMODE ((void (*)(int on))0x0C0F1A3C)                       /* mode word 0x0CE327C8: 1 = pattern mode (the
                                                                           bank buttons choose pattern banks), 0 = not */
 #endif
+#ifndef R_SYS
+#define R_SYS     ((int  (*)(int id))0x0C0A9E5C)                       /* system settings: 1 effect on, 11 on the input */
+#endif
+#ifndef R_SETN
+#define R_SETN    ((void (*)(int id, int v, int n, int save))0x0C082B98)  /* parameters id .. id + n - 1 to v      */
+#endif
+#ifndef R_RSMBTN               /* the combined resample (resmp.c rsp_first, rsp_extok) */
+#define R_RSMBTN  ((void (*)(void *page, int id, int val))0x0C0CA7C4)  /* its buttons                               */
+#define R_KINDSEL ((int  (*)(int kind))0x0C0BDD28)                     /* may this kind switch EXT SOURCE on?       */
+#define SMPFIRST  (*(volatile int *)0x0CC1CB9C)                        /* 1: an armed sampler starts at the next note */
+#define R_UIWAIT  ((void (*)(int ms))0x0C0BDD00)                       /* the UI task sleeps                        */
+#define R_PTNGET  ((int  (*)(int what, int n))0x0C0B9A8C)              /* 0: one plays; 4: > 0 if pattern n exists  */
+#define R_PTNSET  ((int  (*)(int what, int n, int next))0x0C0B9BD4)    /* 2: choose pattern n                       */
+#define R_PTNGO   ((void (*)(void))0x0C0B9AC0)                         /* start it                                  */
+#endif
 
 /* ---- parameters (R_GET ids), display, tempo */
 #ifndef R_GET
@@ -51,6 +66,9 @@ struct event { int type; unsigned char id; s8 val; };
 #define P_MOD    44
 #define P_NOTM   40                 /* 1: Time Modify not available on this pad (stock shows "---") */
 #define P_BANK   53            /* current bank 0..9: panel pad n of the bank is pad bank * 12 + n */
+#define P_PTNBANK 54           /* current pattern bank 0..9 */
+#define P_RSMDST 61            /* a resample's destination, 0..119 */
+#define P_FXPAD  62            /* + pad 0..119: 1 = the effect is on this pad */
 #define P_MIDICH 2             /* the SP-404SX's MIDI channel (< 0: off); pads 60..119 use the next channel */
 #define K_PTN    2             /* note event source: the sequencer playing a pattern */
 #define K_MIDI   3             /* note event sources that are someone playing: MIDI in, panel pads */

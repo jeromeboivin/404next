@@ -1,0 +1,143 @@
+name = "on the pattern page of a resample that waits, only a pattern starts it: not an empty pattern pad, REC, CANCEL, a note at MIDI IN, or the features menu"
+
+[sounds.first]
+tone = 440.0
+seconds = 0.5
+amplitude = 1500
+
+[sounds.second]
+tone = 330.0
+seconds = 0.5
+amplitude = 6000
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+
+[pads]
+A1 = "first"
+A2 = "second"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1", "A1@1.2.1", "A1@1.3.1", "A1@1.4.1"]
+
+[patterns.A2]
+bars = 2
+hits = ["A2@1.1.1"]
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# The features menu, opened once since power-on: from then on it opens in pattern mode too.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "500ms"
+
+# Pattern A1 plays, with the pads back in sample mode.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+# Resample to pad A5.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "5"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_lit = "PATTERN SELECT"
+
+[[step]]
+tap = "7"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+midi = [0x90, 47, 100]
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+midi = [0x80, 47, 64]
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_steady = ["PATTERN SELECT", "1"]
+
+[[step]]
+expect_blinking = "2"
+
+[[step]]
+expect_dark = "REC"
+
+# The pattern is still heard, and the resample still waits.
+[[step]]
+capture = true
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_peak = ["-27.9 dB", "-25.9 dB"]
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "---"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_steady = ["5", "RESAMPLE"]

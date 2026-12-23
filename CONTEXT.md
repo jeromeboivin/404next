@@ -172,7 +172,7 @@ Roland's stock RESAMPLE feature: recording what the unit plays, effects included
 _Avoid_: bounce, render (that is pattern render)
 
 **Live resample**:
-404Next's resampling: the stock gesture, with the pattern playing on and heard throughout, recording from the final REC wherever the pattern is, with all 12 voices, the effects and the pads played meanwhile.
+404Next's resampling: the stock gesture, with the pattern playing on and heard throughout, recording from the final REC wherever the pattern is, or from the top of a pattern pressed on the pattern page, with all 12 voices, the effects and the pads played meanwhile.
 _Avoid_: pattern resample, bounce, render
 
 **Pattern render**:

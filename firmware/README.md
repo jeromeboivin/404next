@@ -104,8 +104,9 @@ following the sample like the speeds. Turning CTRL 3 while a pad plays glides th
 
 RESAMPLE with a pattern playing: it plays on, and is heard, while you choose the destination, through the recording and
 after it. The final REC records at once. All 12 voices play while recording (Roland's firmware: 4 mono or 2 stereo),
-chords of a `POL` bank among them. While it records, **PATTERN SELECT** opens the patterns to change to another one
-(PATTERN SELECT again goes back), and **EXT SOURCE** adds the input, as on the SP-303.
+chords of a `POL` bank among them. Once the destination is chosen, **PATTERN SELECT** opens the patterns: the one pressed
+starts from its top together with the recording, or takes over if it already records (PATTERN SELECT again goes back).
+**EXT SOURCE** adds the input, as on the SP-303.
 
 ### Backups
 

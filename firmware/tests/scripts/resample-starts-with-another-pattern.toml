@@ -1,0 +1,125 @@
+name = "with a pattern playing, the one pressed on the pattern page starts from its top with the recording, and the first is heard until then"
+
+[sounds.first]
+tone = 440.0
+seconds = 0.5
+amplitude = 1500
+
+[sounds.second]
+tone = 330.0
+seconds = 0.5
+amplitude = 6000
+
+[pads]
+A1 = "first"
+A2 = "second"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1", "A1@1.2.1", "A1@1.3.1", "A1@1.4.1"]
+
+[patterns.A2]
+bars = 2
+hits = ["A2@1.1.1"]
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Pattern A1 plays, with the pads back in sample mode.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+# Resample to pad A5.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "5"
+
+# The pattern page. Nothing records yet: the recording starts with pattern A2, from its top.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_lit = ["PATTERN SELECT", "1", "2"]
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_peak = ["-27.9 dB", "-25.9 dB"]
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1500ms"
+
+# Back to the recording, which runs.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+expect_lit = ["REC", "RESAMPLE"]
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_dark = ["REC", "RESAMPLE"]
+
+# The pattern plays on.
+[[step]]
+capture = true
+
+[[step]]
+wait = "5s"
+
+[[step]]
+expect_peak = ["-15.8 dB", "-13.8 dB"]
+
+# Stopped, the new pad holds the pattern's note as it sounded.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_sample = "A5"
+holds = "second"
+as_played = true

@@ -3403,3 +3403,34 @@ with a binary-patched 3.00 (build A: 11 voices at once through Vinyl Sim and a d
   the standby check (bra at 0x0C08934C). Line-in's page (vtable 0x0C12F4F4) stops the pattern itself at its first REC
   and keeps its pads silent in standby.
 - Space: every code area of the image is full in 3.00, so all of it is in place (16 halfwords, `LIVE_RESAMPLE`).
+
+### The combined resample (3.10, stage 5; emulator only)
+
+Code: `feat/resmp.c`, whose comments say how each part works. What was found on the way:
+
+- **The start** (rsp_first). 1.07's sequencer plays the first note 6 to 8 ms after it is asked to start (state word
+  0x0CDAA508: 1 asked, 2 running a millisecond later, the note up to 6 ms after that). Recording from the press gave 512
+  frames of silence, against 192 with 1.07's own start. So the armed recorder's "start on the first event" word
+  (0x0CC1CB9C) is set, nothing else being able to play by then, and the pattern's first note starts it as on stock. For a
+  pattern that begins with a rest, the page's final REC follows 8 ms after the start is asked.
+- **Over a pattern already playing.** A stop asked of the sequencer waits for its next clock (15 ms and more); choosing a
+  pattern right after it (0x0C0B9BD4) ends it at once. The voices then fade over some 800 frames (18 ms). Without a wait
+  the new pad began with that fade; the UI task waits 20 ms (0x0C0BDD00). An effect's tail is not waited for.
+- **Measured** (`crates/four0four-next-machine/tests/resample.rs`), frames before the first sound of the new pad: 1.07
+  with a pad 192; a pattern alone 192; over another pattern, pressed at four places in it, 192 each. The first 200 frames
+  of the sound are those of 1.07, and nothing of the old pattern is there. A rest of one beat lasts one beat.
+- **The effect buttons.** The word at 0x0CE327C8, called pattern mode here, makes an effect button act on system setting
+  11, which is the **input's** effect, not the pattern's: with it at 1 the button lights and the pattern stays dry. A
+  pattern's notes take the effect by their own pads' flags (parameters 62 + pad), and turning an effect on clears those of
+  every other pad. After the choice of the destination that is all of them, since the empty pad gets none. So upstream's
+  build D, which sets the word, lights the button without an effect on the pattern: rsp_fx then sets the flags of all
+  pads but the destination. In the emulator, all five buttons change what is heard and recorded, on both pages.
+- **EXT SOURCE.** Its handler (0x0C0F194C) asks whether the page shown lets pads sound (0x0C0BDD28, kind 6), which the
+  resampling page refuses until it records. rsp_extok says yes once the destination is chosen; pads stay silent.
+- **A full card** on the pattern page: `FUL`, then the play page, the pad kept, the pattern playing on.
+- `aa5f0`, never run on hardware, stays empty: rsp_ptnmsg and rsp_refresh are placed in `chrd`.
+
+To try on hardware: a pattern started with the recording, alone and over another one, ten times each, listening to the
+start of the pad; the same with a delay or reverb on (its tail is in the pad); each effect button and MFX turned on while
+the destination is chosen, while recording, and on the pattern page, then a pad played and the button again; the effect on
+the input with EXT SOURCE on; EXT SOURCE turned on before the recording; a slow card.

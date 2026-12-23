@@ -67,6 +67,8 @@ static void ptn_stop(void) {}
 #define R_PTNSTOP ptn_stop
 static void ptn_setmode(int on) { ptn_modew = on; }
 #define R_PTNMODE ptn_setmode
+static void setn(int id, int v, int n, int save) {}
+#define R_SETN setn
 #include "mock_chr.h"
 #include "extra.c"
 #include "ratio.c"

@@ -32,7 +32,7 @@ It prints
 
 ```
 404Next v3.10 written to out/sp404sx_up.bin
-SHA-256 69328ea67e5cde86ef77e382002bb97f7512eb12c9625e727b0e4abcbfe58326
+SHA-256 c6d68a8710dac489e7a097f3c58134e264cb54cda534cb675ca1589d19164eee
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs

@@ -345,6 +345,20 @@ you choose the destination, while it records and after it.
 - While you choose the destination, pads that hold a sample stay silent, as on the stock SP-404SX/A.
 - A pattern note for the destination pad is silent (the pad is empty until the recording ends).
 
+### Starting a pattern and the recording together
+
+1. Press **RESAMPLE**, then **REC**, then the destination pad, as above.
+2. Instead of REC, press **PATTERN SELECT**: the pattern screen opens. A pattern already playing plays on, and is heard.
+3. Press a pattern's pad: **the pattern starts from its top, and the recording with it.** A pattern that was playing
+   stops there, and is not in the recording.
+4. Press **PATTERN SELECT** to go back to the resampling screen, where the pads play and **REC** ends the recording.
+
+- The new pad begins as with Roland's own start, 4 ms before the first note. A pattern that begins with a rest keeps it.
+- Over a pattern already playing, the new one starts about 25 ms after the press: the old one's notes fade out first.
+  An effect's tail (a delay, a reverb) lasts longer, and its end is recorded.
+- Changed your mind: **PATTERN SELECT** again, without choosing, goes back to where the resample was, with its
+  destination. REC then records at once, and CANCEL leaves.
+
 ### Changing the pattern while resampling
 
 1. While it records, press **PATTERN SELECT**: the pattern screen opens and the recording goes on.
@@ -352,18 +366,27 @@ you choose the destination, while it records and after it.
    while resampling.
 3. Press **PATTERN SELECT** again to go back to the resampling screen, where the pads play and REC ends the recording.
 
-- PATTERN SELECT does nothing while you choose the destination.
-- **Effects** act on the pattern from when you open the pattern screen, on both screens, until you play a pad; then
-  they act on that pad, as on the stock SP-404SX/A.
+- PATTERN SELECT does nothing until the destination is chosen.
+- The features menu (SHIFT + SUB PAD) doesn't open from the pattern screen while resampling.
 - If the recording reaches the time limit or the card is full while the pattern screen is shown, it ends as usual.
+
+### Effects while resampling
+
+An effect turned on once the destination is chosen, or while it records, acts on **everything you hear**: the pattern,
+the pads and the input. It is recorded, so the new pad itself stays without it. (On Roland's firmware it goes to the
+empty destination pad: nothing changes, and the pads that had the effect lose it.)
+
+- The other pads keep the effect after the resample. Turn it off with its button, or give it to one pad as usual.
+- Once you play a pad, the effect buttons act on that pad alone, as on the stock SP-404SX/A.
 
 ### EXT SOURCE while resampling
 
-As on the SP-303, the external input can be part of a resample. While it records, press **EXT SOURCE** (or send MIDI note
+As on the SP-303, the external input can be part of a resample. Once the destination is chosen, or while it records, press **EXT SOURCE** (or send MIDI note
 46 on the SP-404SX/A's channel): the input is heard and recorded together with the pads and patterns, and the button
 lights. Press it again to switch the input off.
 
-- Starting to resample switches the input off (Roland's set-up): turn EXT SOURCE on again once it records.
+- Starting to resample switches the input off (Roland's set-up): turn EXT SOURCE on again once the
+  destination is chosen. It starts nothing by itself.
 - On the pattern screen EXT SOURCE presses are ignored, as in stock pattern mode; an input already on stays on.
 
 ## Backups
