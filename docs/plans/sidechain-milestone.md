@@ -99,7 +99,7 @@ ducking is in what a resample records, since it acts before the mix.
   loader's room in the update file is full (1024 of 1024 bytes), so no new combination can open it without moving
   code; the browser already owns SHIFT + SUB PAD, and the step-entry work owns pattern mode's entry. SUB PAD is the
   one button the browser didn't use.
-- **Kept across a power cycle,** in `/404NEXT/SIDECHN.BIN` (132 bytes: `SCH1`, on, the four settings, three spare
+- **Kept across a power cycle,** in `/404NEXT/SIDECHN.BIN` (in `/ROLAND/SP-404SX/SMPL` since 3.10's stage 6; 132 bytes: `SCH1`, on, the four settings, three spare
   bytes, the 120 pads' roles), written half a second after the last change while the extension is open, and read
   the first time it opens after power-on. A file with anything out of range is ignored (the defaults instead). Why
   a file of its own: ADR 0007's single `404NEXT.BIN` isn't in the code yet; the sidechain's settings move into it

@@ -4,18 +4,21 @@
    A plugin is a file in /404NEXT, linked for its own slot of the extension RAM (the PG_ list below; the slots are in
    src/tools/build.py and host.c). It starts with struct plg_hdr. The host loads the ones that are there the first
    time the extension opens, and calls:
-   - init(host): once, from the tick, before anything else (card access allowed, lock 14 not held); not 0: the plugin
-     stays out.
+   - init(host): before anything else, from the tick or the UI task (card access allowed, lock 14 not held); not 0: the
+     plugin stays out. And again after a Backup Load, its page off, from the UI task with the tick off: it reads its file
+     again, with the audio interrupt running.
    - open(): its page comes on. From the tick or the UI task.
    - event(page, e): every Play page event while its page is on. Always 0: a page closes by putting away what it
      changed and calling menu(), on CANCEL from its first screen and on SHIFT + SUB PAD from anywhere.
    - refresh(page): every 100 ms while its page is on, in the UI task: the display and the LEDs are its own.
-   - tick(ms): every 100 ms from init on, its page on or not (card access allowed, lock 14 not held).
+   - tick(ms): every 100 ms from init on, its page on or not (card access allowed, lock 14 not held). Before a Backup
+     Save or Load, once with 1000: what waits to be written is written now.
    The host's menu is the only way from one page to another. */
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
-#define PLG_VERSION 2u               /* bumped whenever this interface changes: a mismatched file is left out */
+#define PLG_VERSION 3u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
+                                        after a Backup Load */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
 enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_N };
@@ -78,6 +81,7 @@ struct plg_hdr {
 #define R_CLOSE   ((void (*)(int fd))0x0C0D2B8C)
 #define R_MKDIR   ((int (*)(const char *path))0x0C0D28A8)
 #define R_DELETE  ((int (*)(const char *path))0x0C0D2C50)
+#define R_STAT    ((int (*)(const char *path, unsigned *st))0x0C0D306C)  /* < 0: not there; st: 5 words, the 2nd its size */
 #define R_MALLOC  ((void *(*)(unsigned n))0x0C0EFF70)
 #define R_FREE    ((void (*)(void *p))0x0C0F0010)
 #define R_OPURGE  ((void (*)(unsigned a, unsigned n))0x0C080828)       /* operand cache purge over a range */

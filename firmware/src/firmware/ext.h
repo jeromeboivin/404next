@@ -10,12 +10,15 @@
    - event(page, e): from the Play page event handler, for every event while open; < 0 = closed (the extension
      has put the Play page back itself).
    - refresh(page): the Play page refresh while open, in place of Roland's and the fork's (returns what they do).
-   - tick(ms): from the 100 ms tick while open (card access allowed, lock 14 not held). */
+   - tick(ms): from the 100 ms tick while open (card access allowed, lock 14 not held).
+   - backup(slot, cb, job): 1.07's Backup Save or Load, `job`, with what the extension adds to it; returns what the job
+     does. From the backup page in the UI task, 1.07's tick loop off, open or not (lock 14 not held). */
 #ifndef EXT_H
 #define EXT_H
 
-#define EXT_VERSION 2u               /* bumped whenever this interface changes: a mismatched file is refused. 2: the update
-                                        file keeps 128 KB for the extension, not 16: the plugins (plugin.h) need it */
+#define EXT_VERSION 3u               /* bumped whenever this interface changes: a mismatched file is refused. 2: the update
+                                        file keeps 128 KB for the extension, not 16: the plugins (plugin.h) need it.
+                                        3: backup() */
 #define EXT_MAGIC   (0x53505800u | EXT_VERSION)   /* "SPX" and the version: one word for the loader to check */
 #define EXT_BASE    0x0CE34C54u      /* = CHOPRAM + CHOPRAM_LEN in src/tools/build.py */
 #define EXT_MAX     0x4000u          /* EXT_MAX in src/tools/build.py: the plugins' slots come after it */
@@ -28,6 +31,7 @@ struct ext_hdr {
     int  (*event)(void *page, struct event *e);
     int  (*refresh)(void *page);
     void (*tick)(int ms);
+    int  (*backup)(int slot, int cb, int (*job)(int slot, int cb));
 };
 
 #endif

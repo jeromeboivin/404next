@@ -1,0 +1,350 @@
+name = "Backup Save and Load bring back the sidechain and the drums, at once, even with the drums playing"
+
+# The target: a tone 6 dB under full scale as a pad at level 127 plays it. The key: a short burst of noise.
+[sounds.target]
+tone = 330.0
+seconds = 4.0
+amplitude = 16000
+
+[sounds.key]
+noise = true
+seconds = 0.3
+amplitude = 16000
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"
+"/404NEXT/DRUMS.PLG" = "DRUMS.PLG"
+
+[pads]
+A1 = "target"
+A2 = "key"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# The sidechain on, pad 2 a key (the settings of the sidechain's own sessions); the menu's features: LIB, SDC, DRU.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 500
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "S.oF"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "S.on"
+
+[[step]]
+turn = "CTRL 1"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+turn = "CTRL 2"
+to = 260
+
+[[step]]
+until_display = " 62"
+within = "1s"
+
+[[step]]
+turn = "CTRL 3"
+to = 600
+
+[[step]]
+until_display = "151"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+# The drums on pattern 3.
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 1"
+
+[[step]]
+hold = "PATTERN SELECT"
+
+[[step]]
+tap = "3"
+
+[[step]]
+until_display = "P 3"
+
+[[step]]
+release = "PATTERN SELECT"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+# Backup Save, slot 1.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "6"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "SAU"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+# Changed: the sidechain off with no key, the drums on pattern 5, playing.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 1"
+to = 500
+
+[[step]]
+until_display = "SdC"
+within = "1s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "S.on"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "S.oF"
+
+[[step]]
+tap = "2"
+
+[[step]]
+tap = "2"
+
+[[step]]
+expect_dark = "2"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 3"
+
+[[step]]
+hold = "PATTERN SELECT"
+
+[[step]]
+tap = "5"
+
+[[step]]
+until_display = "P 5"
+
+[[step]]
+release = "PATTERN SELECT"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_peak = ["-25 dB", "0 dB"]
+
+# Backup Load: the drums stop, and the key turns the target down again.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "5"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "Lod"
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "4s"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "2"
+
+# The key over, the target still down.
+[[step]]
+wait = "250ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "20ms"
+
+[[step]]
+expect_peak = ["-40 dB", "-14 dB"]
+
+[[step]]
+wait = "4s"
+
+# The drums are on pattern 3 and play.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "drU"
+within = "1s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "P 3"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_lit = "SUB PAD"
+
+[[step]]
+expect_peak = ["-25 dB", "0 dB"]

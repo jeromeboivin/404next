@@ -70,8 +70,9 @@ While the targets are turned down, the display shows by how many dB.
 
 ## Good to know
 
-- The settings and roles are saved on the card.
-- **NOTE:** After power-on, the sidechain starts only once you have opened the features menu.
+- The settings and roles are saved on the card, and in [backups](12-other-changes.md#backups).
+- **NOTE:** After power-on, the sidechain starts only once you have opened the features menu, or used
+  Backup Save or Backup Load.
 - It works before the effects: the tail of a delay or reverb is not turned down.
 - The line input cannot be a key or a target.
 - Resampling records the effect of the sidechain.

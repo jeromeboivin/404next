@@ -9,8 +9,7 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   - **Chords** on a chromatic bank: CTRL 2 `POL` in its menu, up to 12 notes of a mono sample, 6 of a stereo one, each at
     its own velocity.
   - **Patterns record chromatic notes and chop slices** and play them on the bank. The notes stop with the pattern.
-  - **Backup Save and Load keep the settings:** speeds, chromatic banks, chopped banks, mute groups and pans. The
-    sidechain's settings and the drums, in `/404NEXT`, are not in backups yet, and a Load leaves them as they are.
+  - **Backup Save and Load keep the settings:** speeds, chromatic banks, chopped banks, mute groups and pans.
   - **EXT SOURCE while resampling**, and **PATTERN SELECT while resampling** to change to another pattern.
   - Chromatic keys light their own pad, SUB PAD on a chromatic bank replays the last pitch, CANCEL does nothing in the
     pan menu.
@@ -18,6 +17,10 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
 - **What differs from theirs while resampling:** 12 voices play, not 4, chords included; the pattern plays on when the
   recording starts and when it ends; the final REC records at once, so there is no wait at `RDY`.
   PATTERN SELECT works before the recording too, and so does EXT SOURCE (below).
+- **Backups hold the sidechain's settings and the drums too**, back at once after a Load. A backup without them (Roland's,
+  3.00's) puts the sidechain at its defaults and leaves the drums as they are. The sidechain's file is now
+  `/ROLAND/SP-404SX/SMPL/SIDECHN.BIN`; one in `/404NEXT`, from a test version, is moved.
+- Fixed: after a Backup Load the sidechain turned nothing down until power-off, though its page said it was on.
 - **A menu for the features on the card:** SHIFT + SUB PAD now opens a menu instead of the sample browser. CTRL 1 chooses
   (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums), REC enters, CANCEL comes back to the menu,
   and CANCEL there closes it. It opens in pattern mode too, on step entry, once it has been opened since power-on.

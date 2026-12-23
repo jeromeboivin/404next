@@ -115,7 +115,7 @@ destination pad or sampling from the inputs. To record a pattern, start it befor
 
 **Settings came back at their defaults after a Backup Load.** The backup was made with 3.00 or Roland's
 firmware, which leave the settings files out, or it was loaded on 3.00, which erases them. Backups saved and loaded with 3.10
-keep them. The sidechain's settings and the drums, in `/404NEXT`, are never in a backup.
+keep them, the sidechain's and the drums too if `BROWSER.BIN` was in `/404NEXT` when saving.
 
 **Pads in a mute group don't cut each other.** Both pads must show the same group (`M 1` … `M10`) in their
 SHIFT + MARK menu; `OFF` is no group.

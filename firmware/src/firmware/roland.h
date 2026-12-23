@@ -201,6 +201,9 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_CARDOK ((int  (*)(void))0x0C0EF484)
 #define PADINFO  ((const unsigned char *)0x0C179344)
 #endif
+#ifndef R_MKDIR
+#define R_MKDIR  ((int  (*)(const char *))0x0C0D28A8)
+#endif
 #ifndef R_MEMCPY
 #define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
 #endif

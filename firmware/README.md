@@ -111,8 +111,8 @@ starts from its top together with the recording, or takes over if it already rec
 ### Backups
 
 Roland's **Backup Save / Load** include the settings files above, so a Backup Load brings back speeds, chromatic and
-chopped banks, mute groups and pans together with the samples. The sidechain's settings and the drums, in `/404NEXT`, are
-neither saved nor erased.
+chopped banks, mute groups and pans together with the samples, and the sidechain's settings and the drums too. An older
+backup puts the settings at their defaults and leaves the drums as they are.
 
 ### Sample browser
 

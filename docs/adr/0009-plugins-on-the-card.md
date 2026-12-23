@@ -35,4 +35,6 @@ path and one address, which was ADR 0007's reason against a second file.
   last CANCEL comes back to it. At first each feature had a shortcut of its own from the browser (SUB PAD, PATTERN
   SELECT, SHIFT + SUB PAD), which the owner found unclear, and each plugin had to know the others'. A new one needs a line in
   the menu and no button.
+- Both interfaces are at version 3 since 3.10's stage 6: a Backup Save or Load loads the extension if need be and gives it the job
+  (`backup` in `ext.h`), and after a Load the host calls each plugin's `init` again, so that it reads its file again.
 - The four places fill the 128 KB; 28 KB of the drums' are unused. A fifth plugin takes from those, or from the heap.

@@ -34,24 +34,29 @@ NOINLINE int ext_pref(void *page, pgfn orig) {
     return mute_page_refresh(page, orig);
 }
 
-/* 100 ms tick (tick_stub): the fork's tick, then the card work: loading and opening on request (a missing or bad
-   file does nothing; the extension shows its own errors once open), the extension's own tick while it is open. */
-NOINLINE int ext_tick(int ret, int ms) {
+/* Reads the extension, the first time only; 0 when it isn't there (a missing or bad file: nothing changes). */
+NOINLINE int ext_load(void) {
     int n = 0, fd;
+    if (!ext_st.state) {
+        R_LOCK(14);
+        fd = R_OPEN(ext_path, 1);
+        if (fd >= 0) { n = R_READ(fd, (void *)EXT_BASE, EXT_MAX); R_CLOSE(fd); }
+        R_UNLOCK(14);
+        if (n >= (int)sizeof(struct ext_hdr) && EXT_HDR->magic == EXT_MAGIC && EXT_HDR->size == (unsigned)n) {
+            R_OPURGE(EXT_BASE, n);
+            ext_st.state = 1;
+        }
+    }
+    return ext_st.state;
+}
+
+/* 100 ms tick (tick_stub): the fork's tick, then the card work: loading and opening on request (the extension shows
+   its own errors once open), the extension's own tick while it is open. */
+NOINLINE int ext_tick(int ret, int ms) {
     ret = chop_tick(ret, ms);
     if (ext_st.want) {
         ext_st.want = 0;
-        if (!ext_st.state) {
-            R_LOCK(14);
-            fd = R_OPEN(ext_path, 1);
-            if (fd >= 0) { n = R_READ(fd, (void *)EXT_BASE, EXT_MAX); R_CLOSE(fd); }
-            R_UNLOCK(14);
-            if (n >= (int)sizeof(struct ext_hdr) && EXT_HDR->magic == EXT_MAGIC && EXT_HDR->size == (unsigned)n) {
-                R_OPURGE(EXT_BASE, n);
-                ext_st.state = 1;
-            }
-        }
-        if (ext_st.state == 1) { EXT_HDR->open(); ext_st.state = 2; }
+        if (ext_load() == 1) { EXT_HDR->open(); ext_st.state = 2; }
     }
     if (ext_st.state == 2) EXT_HDR->tick(ms);
     return ret;

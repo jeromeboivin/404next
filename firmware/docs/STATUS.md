@@ -20,7 +20,8 @@ on, the final REC records at once).
 
 In the emulator, the flash gate passes with every session (`tests/scripts/`, `firmware/tests/scripts/`), among them new ones
 for chords, 12 voices and 12 notes while resampling, another pattern chosen while resampling, EXT SOURCE, and the settings
-through a Backup Save and Load. Rust tests (`crates/four0four-next-machine/tests/new_base.rs`) cover chromatic notes and
+through a Backup Save and Load, the sidechain's and the drums' too (`backups.rs` has the cases around it: older backups,
+missing files, a full card). Rust tests (`crates/four0four-next-machine/tests/new_base.rs`) cover chromatic notes and
 slices in patterns, the sound of EXT SOURCE in a resample, and a backup made by 1.07, which loads with every setting at its
 default.
 
