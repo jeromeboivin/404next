@@ -1,22 +1,36 @@
 /* SP-404SX/A EXTRAfirmware: patterns while resampling (one translation unit: included by extra.c; DEV_NOTES "Patterns
-   while resampling"). With resampling armed (RDY) or recording (REC), PATTERN SELECT opens Roland's pattern select
-   page; a pattern chosen there starts, and an armed recording starts with it. PATTERN SELECT goes back to the
-   resampling page, where REC ends the recording, as stock; the pattern plays on (404Next, ADR 0008: upstream stops it;
-   our final REC also records at once, so RDY is not waited in: build.py LIVE_RESAMPLE). Roland's own code does the rest:
-   the sampler doesn't depend on the page shown, and the resampling page's enter keeps an armed or running recording.
-   chr_st.rsp: the pattern page was opened from resampling; set here, cleared when the play page is entered (every end
-   of resampling goes there: chr_page_enter). All of it runs in the UI task but rsp_idle (Roland's MIDI sync start / continue). */
+   while resampling"). Once the destination of a resample is chosen, and while it records, PATTERN SELECT opens Roland's
+   pattern select page. Pressed before the recording runs, a pattern starts from its top with it; PATTERN SELECT goes
+   back to the resampling page, where REC starts or ends the recording, as stock; the pattern plays on (404Next, ADR
+   0008: upstream stops it, and starts the recording from RDY, which our final REC doesn't wait in: build.py
+   LIVE_RESAMPLE). Roland's own code does the rest: the sampler doesn't depend on the page shown, and the resampling
+   page's enter keeps an armed or running recording.
+   chr_st.rsp: bit 0: the pattern page was opened from resampling; bit 1: pattern mode was set on the resampling page.
+   Cleared when the play page is entered (every end of resampling goes there: chr_page_enter). All of it runs in the UI
+   task but rsp_idle (Roland's MIDI sync start / continue) and rsp_extok (the panel's input task). */
 typedef int (*pmsgfn)(void *page, int msg);
 typedef int (*pmidifn)(void *page, const unsigned char *m);
 typedef int (*idlefn)(void);
-/* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT at RDY / REC (page states 3..5: Roland arms at
-   3 and records at 5; 4 is never set) opens the pattern page, in pattern mode as stock enters it: the effect buttons
-   act on the pattern in that mode (effect on 0x0C0D14CC), on the current pad otherwise (on the resampling page the
-   destination: empty), and the resampling page's set-up left it off. A pad played turns it off again (play_pad), as
-   on stock. */
+/* An effect button (25..29) or MFX (30) while resampling. Roland's effect on (0x0C0D0B10) acts on the pad chosen last or,
+   in pattern mode, on the input alone (system setting 11); either way it takes the effect from every other pad
+   (0x0C0D0710). Choosing the destination makes that empty pad the one chosen last: on 1.07 the effect goes to nothing,
+   and a pattern's pads lose theirs. So the destination's choice sets pattern mode, and an effect turned on in it goes to
+   what is heard: the input and every pad, but the destination (its new sound has the effect in it). A pad played turns
+   pattern mode off (play_pad), and the effect button is that pad's, as on stock. */
+NOINLINE int rsp_fx(void *page, struct event *e, evfn orig) {
+    int r = orig(page, e);
+    if (e->type == 0 && (unsigned)(e->id - BTN_FX) < 6 && e->val && R_SYS(11) && R_SYS(1)) {
+        R_SETN(P_FXPAD, 1, 120, 0);
+        R_SETN(P_FXPAD + R_GET(P_RSMDST, -1), 0, 1, 0);
+    }
+    return r;
+}
+/* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT once the destination is chosen (page states 2..5;
+   4 is never set) opens the pattern page. Pattern mode is on from that choice, before any pad can be heard (rsp_fx). */
 NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
-    unsigned st = ((const u32 *)page)[2] - 3;
-    if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 3) {
+    const u32 *st = (const u32 *)page + 2;
+    int r;
+    if (e->type == 0 && e->id == BTN_PTNSEL && e->val && *st - 2 < 4) {
         DIAG_TRACE(1, e->id);
         chr_st.rsp = 1;
         R_PTNMODE(1);
@@ -24,13 +38,41 @@ NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
         return 1;
     }
 #if DIAG                                            /* a press here after the pattern page was opened: before / after */
-    if (chr_st.rsp && e->type == 0 && e->val) {
-        int r;
-        DIAG_TRACE(6, e->id); r = orig(page, e); DIAG_TRACE(7, e->id);
-        return r;
-    }
+    int tr = chr_st.rsp && e->type == 0 && e->val;
+    if (tr) DIAG_TRACE(6, e->id);
 #endif
-    return orig(page, e);
+    r = rsp_fx(page, e, orig);
+#if DIAG
+    if (tr) DIAG_TRACE(7, e->id);
+#endif
+    if (*st == 2) {
+        chr_st.rsp |= 2;
+        R_PTNMODE(1);
+    }
+    return r;
+}
+/* A pattern pressed before the recording runs starts from its top, one already playing or not (Roland's pattern page
+   would queue it, or stop it if it is the one playing), and the recording with it. An empty pattern: nothing.
+   The one playing stops first (at once, not at the sequencer's next clock: choosing a pattern after the stop does that),
+   and has 20 ms to fade out: 1.07 takes 18, which the recording would begin with. The sequencer plays its first note 6
+   to 8 ms after it is asked to start, and that note starts the recording as on stock (SMPFIRST: nothing else can play by
+   then), so the new pad begins as after 1.07's own start. A pattern that begins with a rest: the resampling page's own
+   final REC starts the recording at that moment (it does nothing more to one that runs, and gives the page its state). */
+#define RSP_FADE 20
+#define RSP_TOP  8
+NOINLINE int rsp_first(int id) {
+    int n = R_GET(P_PTNBANK, -1) * 12 + id - 1;
+    if (R_PTNGET(4, n) > 0) {
+        int plays = R_PTNGET(0, 0);
+        if (plays) R_PTNSTOP();
+        R_PTNSET(2, n, 0);
+        if (plays) R_UIWAIT(RSP_FADE);
+        SMPFIRST = 1;
+        R_PTNGO();
+        R_UIWAIT(RSP_TOP);
+        R_RSMBTN(RSMPAGE, BTN_REC, 1);
+    }
+    return 0;
 }
 /* Pattern page event (ptnev_stub): while resampling, only what plays patterns is Roland's: the pads (choose, start,
    stop, queue), the bank buttons (15..19: Roland's bank select takes the pattern bank on this page), the effect
@@ -45,15 +87,16 @@ NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
     int id = e->id;
     if (!chr_st.rsp || e->type == 1) return orig(page, e);
     if (e->type != 0 || R_HELD(BTN_SHIFT)) return 0;
+    if ((unsigned)(id - 1) < 12 && e->val && SMPSTATE == 1) return rsp_first(id);
 #if DIAG                                            /* a pad, bank or effect press: before / after Roland's handler */
     if (RSP_KEEP(id) && e->val) {
         int r;
-        DIAG_TRACE(2, id); r = orig(page, e); DIAG_TRACE(3, id);
+        DIAG_TRACE(2, id); r = rsp_fx(page, e, orig); DIAG_TRACE(3, id);
         return r;
     }
     if (e->val && id != BTN_PTNSEL) DIAG_TRACE(4, id);
 #endif
-    if (RSP_KEEP(id)) return orig(page, e);
+    if (RSP_KEEP(id)) return rsp_fx(page, e, orig);
     if (id == BTN_PTNSEL && e->val) {
         DIAG_TRACE(5, id);
         if (SMPSTATE == 3) RSMPAGE[2] = 5;
@@ -75,15 +118,17 @@ NOINLINE int rsp_ptnmidi(void *page, const unsigned char *m, pmidifn orig) {
     return chr_st.rsp ? 0 : orig(page, m);
 }
 /* Roland's "sampler idle" check before a pattern starts (0x0C08FD50; on the UI's start, idleui_stub, and in the
-   sequencer, idleseq_stub): yes while resampling. The UI's start first starts an armed recording, so it begins with
-   the pattern (Roland's own kick: it does nothing unless armed). */
-NOINLINE int rsp_start(idlefn orig) {
-    if (!chr_st.rsp) return orig();
-    R_SMPKICK();
-    return 1;
-}
+   sequencer, idleseq_stub): yes while resampling with the pattern page opened. */
 NOINLINE int rsp_idle(idlefn orig) {
-    return chr_st.rsp ? 1 : orig();
+    return chr_st.rsp & 1 ? 1 : orig();
+}
+/* May the panel switch EXT SOURCE on? Roland's EXT SOURCE handler asks as for a pad (0x0C0BDD28, its literal
+   0x0C0F1AC0: this function itself), and the resampling page keeps pads silent until the recording runs. Yes once the
+   destination is chosen; otherwise Roland's answer. */
+NOINLINE int rsp_extok(int kind) {
+    const u32 *p = CURPAGE;
+    if (p == RSMPAGE && p[2] == 2) return 1;
+    return R_KINDSEL(kind);
 }
 /* The resampling page's refresh (rsmref_stub, its vtable slot; Roland's UI loop calls the page shown's refresh every
    other pass, 0x0C0D1A4E): Roland's, then the EXT SOURCE light from the input state, as the play, pattern and MFX

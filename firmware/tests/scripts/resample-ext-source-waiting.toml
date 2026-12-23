@@ -1,0 +1,111 @@
+name = "EXT SOURCE turns on once the destination is chosen, starts nothing, and stays on through the recording"
+
+[sounds.first]
+tone = 440.0
+seconds = 0.5
+amplitude = 1500
+
+[sounds.second]
+tone = 330.0
+seconds = 0.5
+amplitude = 6000
+
+[pads]
+A1 = "first"
+A2 = "second"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1", "A1@1.2.1", "A1@1.3.1", "A1@1.4.1"]
+
+[patterns.A2]
+bars = 2
+hits = ["A2@1.1.1"]
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Not while the destination is being chosen.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "EXT SOURCE"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "EXT SOURCE"
+
+[[step]]
+tap = "5"
+
+[[step]]
+tap = "EXT SOURCE"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_lit = "EXT SOURCE"
+
+[[step]]
+expect_display = "---"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_steady = ["5", "RESAMPLE"]
+
+[[step]]
+tap = "EXT SOURCE"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "EXT SOURCE"
+
+[[step]]
+tap = "EXT SOURCE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_lit = ["EXT SOURCE", "REC"]
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_sample = "A5"
+holds = "second"
+as_played = true

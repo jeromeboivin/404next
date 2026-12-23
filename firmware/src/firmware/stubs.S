@@ -680,7 +680,7 @@ idleseq_stub:                           /* "sampler idle" for the MIDI sync star
 .Lptnmidi_orig: .long 0x0C0C9CD0
 .Lc_ptnmsg:     .long rsp_ptnmsg
 .Lptnmsg_orig:  .long 0x0C0C9D18
-.Lc_start:      .long rsp_start
+.Lc_start:      .long rsp_idle
 .Lc_idle:       .long rsp_idle
 .Lidle_orig:    .long 0x0C08FD50
         .global rsmev_stub, ptnev_stub, ptnmidi_stub, ptnmsg_stub, idleui_stub, idleseq_stub

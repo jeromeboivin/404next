@@ -16,8 +16,8 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
     pan menu.
   - Known issue: rarely, under heavy `POL` load, a note can keep sounding; CTRL 2 `OFF` in the chromatic menu ends it.
 - **What differs from theirs while resampling:** 12 voices play, not 4, chords included; the pattern plays on when the
-  recording starts and when it ends; the final REC records at once, so there is no wait at `RDY`. Starting a recording
-  together with a pattern is not there yet.
+  recording starts and when it ends; the final REC records at once, so there is no wait at `RDY`.
+  PATTERN SELECT works before the recording too, and so does EXT SOURCE (below).
 - **A menu for the features on the card:** SHIFT + SUB PAD now opens a menu instead of the sample browser. CTRL 1 chooses
   (`Lib` the browser, `StP` step entry, `SdC` the sidechain, `drU` the drums), REC enters, CANCEL comes back to the menu,
   and CANCEL there closes it. It opens in pattern mode too, on step entry, once it has been opened since power-on.
@@ -34,6 +34,13 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   at once, wherever the pattern is (1.07 stopped the pattern, and waited for the next pad or note). All 12 voices play
   while recording (1.07: 4 mono or 2 stereo); line-in sampling gets the 12 voices too, and still stops the pattern.
   With nothing playing, a resample also records from its final REC, as sampling does.
+- **A pattern and the recording together:** once the destination of a resample is chosen, PATTERN SELECT opens the
+  patterns, and the one pressed starts from its top with the recording, also when another was playing. The new pad begins
+  as with 1.07's own start. PATTERN SELECT again without choosing goes back, the destination kept.
+- **EXT SOURCE** can be turned on as soon as the destination is chosen.
+- **Effects while resampling** act on all that is heard (pattern, pads, input). On 1.07 one turned on before a pad was
+  played went to the empty destination, and the pads that had it lost it. The other pads keep the effect afterwards.
+- The features menu no longer opens over the pattern screen of a resample.
 
 ## v3.00
 

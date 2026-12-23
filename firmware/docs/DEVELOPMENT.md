@@ -121,6 +121,7 @@ The areas our code takes are `AREAS` there.
 | play_pad: sampler mode (busy-pad refusal) | literal | `0x0c084a44` | `0x0c08f4f4` | `smpmode_stub` | chroma | sample task: waits for the start task's event 0x8000, after the update check; Roland's answer unless chr_play is starting a POL note (chr_st.polst, 0 in the image) |
 | resampling page refresh (EXT SOURCE light) | slot | `0x0c12f2a4` | `0x0c0cb158` | `rsmref_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's refresh, then LED 61 from the input state (0x0C0F1A58), as the play page draws it |
 | EXT SOURCE: refused while resampling | literal | `0x0c0f1abc` | `0x0c08fd60` | `extok_stub` | resmp | task not traced; a constant answer (0): no RAM read, nothing of ours called |
+| EXT SOURCE: may the page shown play it | literal | `0x0c0f1ac0` | `0x0c0bdd28` | `rsp_extok` | resmp | task not traced; reads the page shown (no write), then Roland's answer |
 | stop the pads of one kind (a pattern's stop) | literal | `0x0c088d70` | `0x0c083f3c` | `kstop_stub` | chroma | sample task: waits for the start task's event 0x8000, after the update check; chromatic tables are 0 until loaded (no POL source: Roland's stop as it is) |
 <!-- patch sites: end -->
 

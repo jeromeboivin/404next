@@ -140,8 +140,9 @@ static unsigned char playing[120]; static int stopped[120];
 static int multi_playing(int pad) { return pad >= 0 && pad < 120 && playing[pad]; }
 static void multi_stop(int pad, int how) { if (pad >= 0 && pad < 120) { playing[pad] = 0; stopped[pad]++; } }
 static int mock_ui = 1;                                  /* the first page has been shown */
+static const void *mock_shown;                           /* another page object shown instead (0: mock_page) */
 #undef CURPAGE
-#define CURPAGE (mock_ui ? (const void *)mock_page : (const void *)0)
+#define CURPAGE (mock_shown ? mock_shown : mock_ui ? (const void *)mock_page : (const void *)0)
 #undef R_PLAYING
 #undef R_STOPPAD
 #define R_PLAYING multi_playing

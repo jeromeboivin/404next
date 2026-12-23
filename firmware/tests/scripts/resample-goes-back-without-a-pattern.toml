@@ -1,0 +1,167 @@
+name = "PATTERN SELECT twice goes back to a resample that waits, its destination kept: the final REC records at once, and CANCEL leaves nothing armed"
+
+[sounds.first]
+tone = 440.0
+seconds = 0.5
+amplitude = 1500
+
+[sounds.second]
+tone = 330.0
+seconds = 0.5
+amplitude = 6000
+
+[pads]
+A1 = "first"
+A2 = "second"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1", "A1@1.2.1", "A1@1.3.1", "A1@1.4.1"]
+
+[patterns.A2]
+bars = 2
+hits = ["A2@1.1.1"]
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Pattern A1 plays, with the pads back in sample mode.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+# Resample to pad A5.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "5"
+
+# To the pattern page and back, with the pattern playing: nothing records, and the destination stays.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_lit = "PATTERN SELECT"
+
+[[step]]
+wait = "2500ms"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "---"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_steady = ["5", "RESAMPLE"]
+
+[[step]]
+expect_dark = "PATTERN SELECT"
+
+# The final REC records at once.
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_peak = ["-27.9 dB", "-25.9 dB"]
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_dark = ["REC", "RESAMPLE"]
+
+[[step]]
+expect_sample = "A5"
+holds = "first"
+as_played = true
+
+# The same to pad A6, left with CANCEL: the pattern plays on, and nothing records.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "6"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_dark = ["REC", "RESAMPLE"]
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_peak = ["-15.8 dB", "-11.5 dB"]
+
+# Another resample goes as ever: nothing was left behind.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+expect_display = "LEU"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "6"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"

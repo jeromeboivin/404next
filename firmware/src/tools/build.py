@@ -353,6 +353,8 @@ SMPMODE_PTR, SMPMODE_FN, SMPMODE_LOADS = 0x0C084A44, 0x0C08F4F4, (0x0C084A20, 0x
 # sampler's source is resampling" 0x0C08FD60, loaded at 0x0C0F1996 only (0x0C08FD60's other pool word 0x0C08F4B0,
 # loaded at 0x0C08F378, stays Roland's).
 EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
+# 404Next: the same handler's literal of Roland's "does the page shown let this kind play" 0x0C0BDD28 (panel presses only)
+EXTPG_PTR, EXTPG_FN, EXTPG_LOAD = 0x0C0F1AC0, 0x0C0BDD28, 0x0C0F19A4
 # A pattern's stop (v2.41): the sequencer posts command 8 (kind 2) to the sample task (0x0C08FE04), whose handler
 # 0x0C088D40 calls Roland's stop of the pads of one kind 0x0C083F3C through its own literal, loaded at 0x0C088D4A only
 KSTOP_PTR, KSTOP_FN, KSTOP_LOAD = 0x0C088D70, 0x0C083F3C, 0x0C088D4A
@@ -612,6 +614,8 @@ HOOKS = (
       UI + '; Roland\'s refresh, then LED 61 from the input state (0x0C0F1A58), as the play page draws it', only=True),
     H('EXT SOURCE: refused while resampling', 'literal', {EXTOK_PTR: (EXTOK_LOAD,)}, EXTOK_FN, 'extok_stub', 'resmp',
       UNTRACED + 'a constant answer (0): no RAM read, nothing of ours called', at=((2, '434b'), (4, '8801'))),
+    H('EXT SOURCE: may the page shown play it', 'literal', {EXTPG_PTR: (EXTPG_LOAD,)}, EXTPG_FN, 'rsp_extok', 'resmp',
+      UNTRACED + 'reads the page shown (no write), then Roland\'s answer', at=((2, '430b'), (4, 'e406'))),
     H('stop the pads of one kind (a pattern\'s stop)', 'literal', {KSTOP_PTR: (KSTOP_LOAD,)}, KSTOP_FN, 'kstop_stub',
       'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
       at=((2, '34418001'), (6, '434b')), only=True),
@@ -884,7 +888,8 @@ PLACEMENT = (
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),
-    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode', 'pol_fill')),
+    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode', 'pol_fill', 'rsp_ptnmsg',
+                        'rsp_refresh')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
     ('.chrl', 'chrl', ('file_io',)),

@@ -13,7 +13,7 @@
 
    In pattern mode the menu opens once the extension has been open since power-on: m_ptnev then stands in the pattern
    page's event slot (the update file has no room to do it earlier). It goes to the Play page and hands the press to
-   the loader there. */
+   the loader there. Not while a resample uses that page. */
 #include "mixchain.h"
 
 static const char p_sidechain[] = "/404NEXT/SIDECHN.PLG";
@@ -28,6 +28,7 @@ static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
     { p_drums,     0x0CE3DC54u, 0x17000 },
 };
 #define PLG(p) ((struct plg_hdr *)slots[p].base)
+#define SAMPLER (*(volatile const int *)0x0CC1CB8C)     /* 1.07's sampler: 0 idle, 1 armed, 3 recording */
 
 /* 1.07's timer task keeps the tick's address (the fork's tick_stub, ../stubs.S) in a register from power-on, but the
    stub loads the C function it calls each time, from the fourth of the words after its code. The third is 1.07's own
@@ -201,9 +202,10 @@ static int m_refresh(void) {
     return 0;
 }
 
-/* FUNC + SUB PAD in pattern mode: on to the Play page, where the loader takes the same press and opens the menu. */
+/* FUNC + SUB PAD in pattern mode: on to the Play page, where the loader takes the same press and opens the menu. Not on
+   the pattern page of a resample (the sampler armed or recording): the Play page would leave it running there. */
 static int m_ptnev(void *page, struct event *e) {
-    if (e->type == 0 && e->id == BTN_SUBPAD && e->val && R_HELD(BTN_FUNC)) {
+    if (e->type == 0 && e->id == BTN_SUBPAD && e->val && R_HELD(BTN_FUNC) && !SAMPLER) {
         hs.asked = 1;
         R_SETPAGE(0, 1);
         return (*PLAY_EVENT)(PAGES[1], e);

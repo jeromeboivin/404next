@@ -38,8 +38,7 @@ struct diag_snap { u32 tick; unsigned char why, spare[3]; u32 slots[12 * 8]; uns
    0x0CDAF944 / 48 not zero; the low bytes of the three words at 0x0C138D2C. 16 B. */
 struct diag_tr { unsigned char seq, where, id, mode; s8 sys1, sys11, sys23, p52, p53, p54, bankw;
                  unsigned char sr, pick, st[3]; };
-#ifndef R_SYS
-#define R_SYS    ((int (*)(int id))0x0C0A9E5C)          /* Roland's system settings, by id */
+#ifndef PTNMODEW
 #define PTNMODEW (*(volatile const int *)0x0CE327C8)
 #define BANKW    (*(volatile const int *)0x0CDAFDCC)
 #define PICKW    ((volatile const int *)0x0CDAF944)
