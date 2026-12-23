@@ -11,6 +11,8 @@ struct de; struct de_lane;
 static void log_hit(struct de *e, struct de_lane *l);
 #define DE_HIT(e, l) log_hit(e, l)
 #include "../firmware/drums/modem.h"
+#include "../firmware/drums/kit.h"
+#include "../firmware/drums/extra_kit.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("%s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -235,9 +237,152 @@ static void test_modem(void) {
     }
 }
 
+/* The metal and the partials with morph and the effects. */
+static struct dx_mem mem[DR_SOUNDS][2];
+static void kit(int snd, int morph, int fx) {
+    int i;
+    bank = dr_kit;
+    bank.knob[snd][1] = (u8)morph;
+    de_init(&eng, &bank);
+    for (i = 0; !mem[2][0].ready && i < 2 * DR_SOUNDS; i++) {
+        static struct px p;
+        const struct ps_sound *s = dx_kit[i >> 1][i & 1].ps;
+        struct ps_ready *r;
+        void *room;
+        if (!s || (i >> 1) == 2) continue;       /* the third sound last: it says all are made */
+        r = calloc(1, PX_SIZE(s)); room = malloc(8192 * 8);
+        px_begin(&p, s, room, r, DX_SEED(i >> 1, i & 1));
+        while (!px_step(&p)) ;
+        free(room);
+        mem[i >> 1][i & 1] = (struct dx_mem){ r, (short *)(r + 1) };
+    }
+    for (i = 0; !mem[2][0].ready && i < 2; i++) {
+        static struct px p;
+        const struct ps_sound *s = dx_kit[2][1 - i].ps;
+        struct ps_ready *r = calloc(1, PX_SIZE(s));
+        void *room = malloc(8192 * 8);
+        px_begin(&p, s, room, r, DX_SEED(2, 1 - i));
+        while (!px_step(&p)) ;
+        free(room);
+        mem[2][1 - i] = (struct dx_mem){ r, (short *)(r + 1) };
+    }
+    eng.dx = dx_kit; eng.mem = (const struct dx_mem (*)[2])mem;
+    eng.hold = (u8)fx;
+    if (fx) de_setfx(&eng, fx, 0);
+    de_sound(&eng, snd, 127, 0, 0);
+    de_hit(&eng, &eng.lane[snd & 3]);
+}
+/* n blocks of 32 samples: their power, the largest step between two samples in *step. */
+static double play(int n, float *step) {
+    static float last;
+    float top = 0;
+    double p = 0;
+    int i;
+    if (step) *step = 0;
+    for (; n > 0; n--) {
+        memset(out, 0, sizeof out);
+        de_render(&eng, out, 8, 1.0f, -1);
+        for (i = 0; i < 32; i++) {
+            p += (double)out[i] * out[i];
+            top = dm_max(top, dm_abs(out[i]));
+            if (step) *step = dm_max(*step, dm_abs(out[i] - last));
+            last = out[i];
+        }
+    }
+    CHECK(top < 1.0f, "a peak of %g", top);      /* at a knob's level of 1 every sound is under a half */
+    return p;
+}
+/* The 32-sample blocks until all but a twentieth of the sound is out. */
+static int lasts(int snd, int morph, int fx) {
+    static double p[12000];
+    double all = 0, sum = 0;
+    int i;
+    kit(snd, morph, fx);
+    for (i = 0; i < 12000; i++) all += p[i] = play(1, 0);
+    for (i = 0; i < 12000 && sum < 0.95 * all; i++) sum += p[i];
+    return i;
+}
+static void test_extra(void) {
+    static const int which[10] = { 2, 2, 6, 6, 7, 7, 10, 10, 14, 14 };
+    struct mt_sound mix;
+    double a;
+    int len[5], x, y;
+    float d, was;
+    int i, k, m, s;
+
+    /* two metals: the ends are the sounds themselves, the frequencies go by their ratio, the rest straight */
+    for (k = 0; k < 3; k++) {
+        const struct mt_sound *x = dx_kit[6][0].mt, *y = dx_kit[6][1].mt;
+        mt_blend(&mix, x, y, k * 0.5f);
+        if (k != 1) CHECK(!memcmp(&mix, k ? y : x, sizeof mix), "morph's end %d is not that sound", k);
+        else {
+            CHECK(fabs(mix.hz[3] / sqrt((double)x->hz[3] * y->hz[3]) - 1) < 1e-5, "%g Hz between %g and %g", mix.hz[3], x->hz[3], y->hz[3]);
+            CHECK(fabs(mix.t2 / ((x->t2 + y->t2) / 2) - 1) < 1e-6, "a decay of %g between %g and %g", mix.t2, x->t2, y->t2);
+        }
+    }
+    /* closed to open: longer all the way */
+    for (k = 0; k < 5; k++) {
+        len[k] = lasts(6, k * 255 / 4, 0);
+        CHECK(!k || len[k] > len[k - 1], "hats: morph %d of 4 is no longer than the one before (%d, %d)", k, len[k], len[k - 1]);
+    }
+    /* partials: a note keeps its side when the knob crosses the middle, the next hit takes the other */
+    kit(14, 0, 0);
+    play(100, 0);
+    bank.knob[14][1] = 255; de_touch(&eng, 14);
+    play(20, &d);
+    CHECK(eng.ps[2].s == dx_kit[14][0].ps && eng.ps[2].st == 1, "the ride became something else while it rang");
+    de_hit(&eng, &eng.lane[2]);
+    CHECK(eng.ps[2].s == dx_kit[14][1].ps, "the next hit is not the cymbal");
+    /* one side partials, the other metal */
+    kit(7, 0, 0); play(4, 0);
+    bank.knob[7][1] = 255; de_touch(&eng, 7); play(4, &d);
+    CHECK(eng.ps[3].st == 1 && !eng.mt[3].st, "clave: another sound while it rang");
+    de_hit(&eng, &eng.lane[3]); play(1, &d);
+    CHECK(eng.ps[3].st != 1 && eng.mt[3].st == 1, "cowbell: not heard after the clave");
+    /* effect 7 sweeps morph: each half of the bar is its side */
+    kit(14, 0, 7);
+    CHECK(eng.ps[2].s == dx_kit[14][0].ps, "effect 7 begins with the other side");
+    eng.fxt = DR_BAR / 2; de_hit(&eng, &eng.lane[2]);
+    CHECK(eng.ps[2].s == dx_kit[14][1].ps, "effect 7's second half is not the other side");
+
+    for (i = 0; i < 10; i++) {
+        s = which[i]; m = i & 1 ? 255 : 0;
+        /* effect 3: longer. Held from the hit, or while it rings, without a jump */
+        x = lasts(s, m, 0); y = lasts(s, m, 3);
+        CHECK(y > x * 2, "sound %d%c lasts %d with effect 3, %d without", s + 1, 'A' + (i & 1), y, x);
+        for (k = 2; k <= 9; k++) {
+            if (k == 2 || (k > 3 && k != 6 && k != 9)) continue;
+            kit(s, m, 0); play(3, 0); play(10, &was);
+            eng.hold = (u8)k; play(10, &d);
+            CHECK(d < was * 2.5f + 1e-5f, "sound %d%c: effect %d comes with a jump of %g, %g before", s + 1, 'A' + (i & 1), k, d, was);
+            eng.hold = 0; was = dm_max(d, was); play(10, &d);
+            CHECK(d < was * 2.5f + 1e-5f, "sound %d%c: effect %d goes with a jump of %g, %g before", s + 1, 'A' + (i & 1), k, d, was);
+            play(4000, &d);
+        }
+        /* effect 2: the drive makes the tail louder against the start */
+        y = lasts(s, m, 2);
+        CHECK(y > x, "sound %d%c lasts %d with effect 2, %d without", s + 1, 'A' + (i & 1), y, x);
+        /* effect 6 begins flat: through the voice or not is the same */
+        if (dx_kit[s][i & 1].ps) {
+            static float x[32];
+            kit(s, m, 0); memset(out, 0, sizeof out); de_render(&eng, out, 8, 1.0f, -1); memcpy(x, out, sizeof x);
+            kit(s, m, 6); memset(out, 0, sizeof out); de_render(&eng, out, 8, 1.0f, -1);
+            CHECK(eng.ps[s & 3].thru, "effect 6 passes by the partials");
+            for (k = 0; k < 32; k++) CHECK(fabsf(x[k] - out[k]) <= 2e-6f, "sound %d: sample %d is %g through the voice, %g", s + 1, k, out[k], x[k]);
+        }
+        /* all of it ends, whatever the effect */
+        for (k = 2; k <= 9; k++) {
+            kit(s, m, k); play(40, 0); eng.hold = 0;
+            for (a = 0; a < 200 && de_active(&eng); a++) play(1378, &d);
+            CHECK(!de_active(&eng), "sound %d%c rings after 200 s (effect %d)", s + 1, 'A' + (i & 1), k);
+        }
+    }
+}
+
 int main(void) {
     test_sequencer();
     test_effects();
+    test_extra();
     test_modem();
     printf("test_drums       %d checks, %d failed\n", checks, fails);
     return fails != 0;

@@ -38,12 +38,18 @@ struct ps_sound {
     unsigned char env[PS_LOOPS][PS_KNOTS];       /* half dB under ngain, at the blocks of ps_at; 255: silent */
     unsigned char mix[PS_LOOPS][PS_BANDS];       /* half dB: each band's part in a loop; 255: none */
 };
-/* The blocks where the levels are given: between them they go straight in dB, after the last one as before it. */
+/* The blocks where the levels are given: between them they go straight in dB, after the last one as over the three
+   stretches before it, and never up. */
 static const unsigned short ps_at[PS_KNOTS] = { 0, 1, 2, 3, 4, 6, 8, 11, 16, 23, 33, 47, 68, 98, 141, 203, 292, 420, 605, 871,
                                                 1255, 1807, 2602, 3747, 5396, 7770, 11189, 16112 };
 
 /* One of the two, and the drum's own 21 numbers: metal adds to that voice, a section takes its level. */
 struct dx_sound { const struct mt_sound *mt; const struct ps_sound *ps; unsigned short n[21]; };
+
+/* 2^x, one copy for what runs at a hit or now and then: inlined everywhere it would not fit in the plugin's memory. */
+static __attribute__((noinline)) float de_exp2(float x) { return dm_exp2(x); }
+DM_INLINE float de_exp10(float x) { return de_exp2(x * DM_LOG2_10); }
+DM_INLINE float de_exp(float x) { return de_exp2(x * DM_LOG2_E); }
 
 DM_INLINE float dx_velg(float vel, float sens) {              /* as voice.h's dv_velg */
     float x = dm_max(0.0f, 1.0f - (1.0f - (vel - 1.0f) * (1.0f / 126.0f)) * sens);
@@ -59,7 +65,7 @@ struct mt {
     float z[6];
     float dc[2], ls[2], lvl[2], curve, drive, keep;           /* a block's decay; keep: 1 - split */
     float zs, z0, t0, k;                         /* the drive: k (tanh at zs u + z0 of the table, less t0) */
-    float x[2], l[2], vel;
+    float x[2], l[2], vel, sens;                 /* sens: what velocity does, 0..2 */
     unsigned char st;                            /* 0 off, 1 on, 2 released */
 };
 #define MT_DUTY  2104533975u                     /* 0.49 of a turn */
@@ -89,7 +95,22 @@ DM_INLINE float mt_tanh(float z) {
     return t + z * (1.0f - t * t) * (1.0f - z * t);
 }
 
-static __attribute__((noinline)) void mt_derive(struct mt *m, const struct mt_sound *s, float ratio) {
+/* Between two sounds, m of the way: frequencies by their ratio, the rest straight, as pythonic's morph. */
+static __attribute__((noinline)) float mt_ratio(float a, float b, float m) { return a > 0.0f && b > 0.0f ? a * de_exp2(m * dm_log2(b / a)) : a + (b - a) * m; }
+static __attribute__((noinline)) void mt_blend(struct mt_sound *o, const struct mt_sound *a, const struct mt_sound *b, float m) {
+    const float *x = (const float *)a, *y = (const float *)b;
+    float *z = (float *)o;
+    int i;
+    for (i = 0; i < (int)(sizeof *o / sizeof *z); i++) z[i] = m <= 0.0f ? x[i] : m >= 1.0f ? y[i] : x[i] + (y[i] - x[i]) * m;
+    if (m <= 0.0f || m >= 1.0f) return;
+    for (i = 0; i < 6; i++) o->hz[i] = mt_ratio(a->hz[i], b->hz[i], m);
+    o->f1 = mt_ratio(a->f1, b->f1, m);
+    o->f2 = mt_ratio(a->f2, b->f2, m);
+    o->hp = mt_ratio(a->hp, b->hp, m);
+}
+
+/* ratio: of its pitch; len: of its decays. */
+static __attribute__((noinline)) void mt_derive(struct mt *m, const struct mt_sound *s, float ratio, float len) {
     float c, al, ia, w;
     int i;
     for (i = 0; i < 6; i++) {
@@ -103,8 +124,11 @@ static __attribute__((noinline)) void mt_derive(struct mt *m, const struct mt_so
     m->b2 = al * ia; m->a21 = -2.0f * c * ia; m->a22 = (1.0f - al) * ia;
     mt_rbj(s->hp * ratio * (1.0f / 44100.0f), 0.70710678f, &c, &al, &ia);
     m->bh = (1.0f + c) * 0.5f * ia; m->ah1 = -2.0f * c * ia; m->ah2 = (1.0f - al) * ia;
-    m->dc[0] = dm_exp2(-39.86313714f / s->t1); m->dc[1] = dm_exp2(-39.86313714f / s->t2);     /* 4 log2(1000) */
-    m->ls[0] = 4.0f / s->t1; m->ls[1] = 4.0f / s->t2;
+    m->sens = s->vel;
+    w = 1.0f / (s->t1 * len);
+    m->dc[0] = de_exp2(-39.86313714f * w); m->ls[0] = 4.0f * w;                               /* 4 log2(1000) */
+    w = 1.0f / (s->t2 * len);
+    m->dc[1] = de_exp2(-39.86313714f * w); m->ls[1] = 4.0f * w;
     m->lvl[0] = s->l1 * 0.6f; m->lvl[1] = s->l2 * 0.6f;
     m->curve = s->curve; m->drive = w = 20.0f * s->drive; m->keep = 1.0f - s->split;
     if (w != 0.0f) {
@@ -114,7 +138,7 @@ static __attribute__((noinline)) void mt_derive(struct mt *m, const struct mt_so
         m->k = MT_KNEE / w;
     }
 }
-static void mt_start(struct mt *m, const struct mt_sound *s, float vel) {
+static void mt_start(struct mt *m, float vel) {
     int i, j;
     for (i = 0; i < 6; i++) {                                 /* free-running; copies of a note are one oscillator */
         dm_noise(&m->seed);
@@ -122,7 +146,7 @@ static void mt_start(struct mt *m, const struct mt_sound *s, float vel) {
         for (j = 0; j < i; j++) if (m->inc[i] == m->inc[j]) { m->ph[i] = m->ph[j]; break; }
     }
     m->x[0] = m->x[1] = m->l[0] = m->l[1] = 1.0f;
-    m->vel = dx_velg(vel, s->vel);
+    m->vel = dx_velg(vel, m->sens);
     m->st = 1;
 }
 DM_INLINE void mt_release(struct mt *m) { if (m->st == 1) m->st = 2; }
@@ -230,14 +254,18 @@ struct ps {
     float level;                                 /* at the sound's level */
     float vel, rel, fall;                        /* rel: what is left of a release; fall: of the cut's fade */
     float ratio, to, want;                       /* the pitch, what it is going to, what is asked for; 1: the sound's own */
+    float len, lento, lenwant, longest;          /* the same for their decays; the longest they were in this note */
+    float nlen, nlenwant;                        /* and for the noise's levels */
+    float next, span, cut, fade;                 /* the block of the levels' next knot, and how far from the last; s->cut and s->fade at that length */
     int tuned;                                   /* the partials already there */
     float ahead[4];                              /* the partials' next block, when they went eight samples at a time past the end */
     int t, m, knot;                              /* blocks since the hit; partials left; the levels' next knot */
-    unsigned char st, has;                       /* 0 off, 1 on, 2 released; 1: ahead is made */
+    unsigned char st, has, thru;                 /* 0 off, 1 on, 2 released; 1: ahead is made; 1: plays through the
+                                                    lane's voice, for its shaper and its EQ (dv_render) */
 };
 
 DM_INLINE float ps_cos(float w) { w -= (float)(int)(w + (w < 0.0f ? -0.5f : 0.5f)); return dm_sin1(w < 0.25f ? w + 0.25f : w - 0.75f); }
-DM_INLINE float ps_w(const struct ps_partial *p) { return PS_HZ0 * dm_exp2((float)(int)p->f * (1.0f / 6000.0f)); }
+DM_INLINE float ps_w(const struct ps_partial *p) { return PS_HZ0 * de_exp2((float)(int)p->f * (1.0f / 6000.0f)); }
 
 DM_INLINE u32 ps_step(const struct ps_sound *s, float ratio) { return ratio == 1.0f ? 1u << (32 - s->lg) : (u32)(int)(ratio * (float)(1 << (32 - s->lg))); }
 /* Its next sample: a cos(2 pi ph); w: turns a sample; q: what a sample does to its level. */
@@ -249,20 +277,22 @@ static void ps_osc_set(struct ps_osc *o, float w, float q, float a, float ph) {
     q = 1.0f / q;
     for (k = 3; k >= 0; k--) { a *= q; ph -= w; o->y[k] = a * ps_cos(ph); }
 }
+DM_INLINE float ps_q(const struct ps_partial *p, float len) { return de_exp2(-1.442695041f * 0.25f / len * de_exp2((float)(int)p->d * (-1.0f / 3000.0f))); }     /* exp(-1 / decay) */
 static void ps_work_out(struct ps_ready *r, const struct ps_sound *s, int i) {
     const struct ps_partial *p = &s->p[i];
-    float q = dm_exp2(-1.442695041f * 0.25f * dm_exp2((float)(int)p->d * (-1.0f / 3000.0f)));                   /* exp(-1 / decay) */
-    ps_osc_set(&r->o[i], ps_w(p), q, dm_exp2((float)(int)p->a * (0.1660964047f / 256.0f)), (float)(int)p->ph * (1.0f / 65536.0f));
+    float q = ps_q(p, 1.0f);
+    ps_osc_set(&r->o[i], ps_w(p), q, de_exp2((float)(int)p->a * (0.1660964047f / 256.0f)), (float)(int)p->ph * (1.0f / 65536.0f));
 }
 
-/* The next n partials go to another pitch, each from where it is: the level and the phase of its last two samples. A few
-   at a time, all of them in 128 samples: it takes far longer than playing them. */
+/* The next n partials go to another pitch or decay, each from where it is: the level and the phase of its last two samples. A few
+   at a time, all of them in 128 samples, or 384 for the decay alone: it takes far longer than playing them. */
 static __attribute__((noinline)) void ps_retune(struct ps *x, int n) {
     int i, k;
     float w, c, sn, q, a, b, u;
-    if (x->to == x->ratio) {
-        if (x->want == x->ratio) return;
+    if (x->to == x->ratio && x->lento == x->len) {
+        if (x->want == x->ratio && x->lenwant == x->len) return;
         x->to = x->want;
+        x->lento = x->lenwant;
         x->tuned = 0;
         x->step = ps_step(x->s, x->to);
     }
@@ -277,6 +307,7 @@ static __attribute__((noinline)) void ps_retune(struct ps *x, int n) {
         a = o->y[3];
         b = (a * c - o->y[2] * q) / dm_max(sn, 1e-5f);        /* a quarter of a turn from it: a sin where a is a cos */
         w *= x->to;
+        if (x->lento != x->len) { q = ps_q(&x->s->p[i], x->lento); o->c2 = -q * q * q * q; }
         o->c1 = 2.0f * q * q * ps_cos(2.0f * w);
         c = ps_cos(w); sn = dm_sin1(w);
         q = 1.0f / q;
@@ -288,21 +319,59 @@ static __attribute__((noinline)) void ps_retune(struct ps *x, int n) {
         }
     }
     x->tuned = i;
-    if (i >= x->m) x->ratio = x->to;
+    if (i >= x->m) { x->ratio = x->to; x->len = x->lento; }
 }
 
 DM_INLINE float ps_db2(unsigned v) { return (float)(int)v * (-0.5f * 0.1660964047f); }        /* half dB down, as log2 */
 
-DM_INLINE void ps_knot(struct ps *x) {           /* the levels' next stretch begins */
-    int k = x->knot, j;
-    if (k >= PS_KNOTS - 1) return;
+/* What a block does to the levels from knot k on, and how long that lasts: nlen times as long where they fall. Where
+   they rise it is the bands' filters answering the hit, which takes its own time. */
+static __attribute__((noinline)) float ps_slopes(struct ps *x, int k) {
+    float n = (float)(ps_at[k + 1] - ps_at[k]), rise = 0.0f;
+    int j;
+    if (x->nlen != 1.0f) {
+        for (j = 0; j < x->s->loops; j++) rise += de_exp2(2.0f * ps_db2(x->s->env[j][k + 1])) - de_exp2(2.0f * ps_db2(x->s->env[j][k]));
+        if (rise <= 0.0f) n *= x->nlen;
+    }
     for (j = 0; j < x->s->loops; j++) {
         unsigned a = x->s->env[j][k], b = x->s->env[j][k + 1];
-        if (a == 255) x->g[j] = 0.0f;
-        else x->g[j] = x->s->ngain * dm_exp2(ps_db2(a));
-        x->d[j] = a == 255 || b == 255 ? 1.0f : dm_exp2((float)((int)a - (int)b) * (0.5f * 0.1660964047f) / (float)(ps_at[k + 1] - ps_at[k]));
+        x->d[j] = a == 255 || b == 255 ? 1.0f : de_exp2((float)((int)a - (int)b) * (0.5f * 0.1660964047f) / dm_max(n, 1.0f));
     }
+    x->span = n;
+    return n;
+}
+static __attribute__((noinline)) void ps_knot(struct ps *x) {           /* the levels' next stretch begins */
+    int k = x->knot, j;
+    if (k == PS_KNOTS - 1) {                     /* the last: one stretch alone may rise, and would go on rising */
+        for (j = 0; j < x->s->loops; j++) {
+            unsigned a = x->s->env[j][k - 3], b = x->s->env[j][k];
+            x->d[j] = a >= b || a == 255 || b == 255 ? 1.0f :
+                      de_exp2((float)((int)a - (int)b) * (0.5f * 0.1660964047f) / ((float)(ps_at[k] - ps_at[k - 3]) * x->nlen));
+        }
+        x->knot = PS_KNOTS;
+        return;
+    }
+    for (j = 0; j < x->s->loops; j++) {
+        unsigned a = x->s->env[j][k];
+        x->g[j] = a == 255 ? 0.0f : x->s->ngain * de_exp2(ps_db2(a));
+    }
+    x->next += ps_slopes(x, k);
     x->knot = k + 1;
+}
+
+/* Asks for decays len times the sound's own, and nlen times for its noise: at once for what sounds, from where it is. */
+static __attribute__((noinline)) void ps_lengthen(struct ps *x, float len, float nlen) {
+    float r, t = (float)x->t;
+    if (x->st && (len != x->lenwant || nlen != x->nlenwant)) {
+        r = x->s->np ? len / x->lenwant : nlen / x->nlenwant;                     /* the cut goes with what there is most of */
+        x->cut = t + (x->cut - t) * r;
+        x->fade *= r;
+        x->longest = dm_max(x->longest, len);
+        r = x->span;
+        x->nlen = nlen;
+        x->next = t + (x->next - t) * (ps_slopes(x, x->knot - 1) / r);
+    }
+    x->lenwant = len; x->nlenwant = nlen;
 }
 
 static __attribute__((noinline)) void ps_start(struct ps *x, const struct ps_sound *s, const struct ps_ready *r, const short *loops, float vel) {
@@ -319,6 +388,11 @@ static __attribute__((noinline)) void ps_start(struct ps *x, const struct ps_sou
     x->m = s->np;
     x->t = 0;
     x->knot = 0;
+    x->next = 0.0f;
+    x->len = x->lento = 1.0f;
+    x->longest = dm_max(x->lenwant, 1.0f);
+    x->nlen = x->nlenwant;
+    { float r = s->np ? x->lenwant : x->nlenwant; x->cut = s->cut * r; x->fade = s->fade * r; }
     ps_knot(x);
     x->vel = dx_velg(vel, s->vel) * s->gain;
     x->rel = x->fall = 1.0f;
@@ -435,10 +509,10 @@ DM_INLINE void ps_noise(struct ps *x, float *t, int nb) {
     int at = x->t, n, j;
     float g, d;
     while (nb > 0) {
-        while (x->knot < PS_KNOTS - 1 && at >= ps_at[x->knot]) ps_knot(x);
+        while (x->knot < PS_KNOTS && (float)at >= x->next) ps_knot(x);
         n = at < 16 ? 1 : nb;                                 /* a level's curve is straight enough over 32 samples by then */
         if (n > nb) n = nb;
-        if (x->knot < PS_KNOTS - 1 && n > ps_at[x->knot] - at) n = ps_at[x->knot] - at;
+        if (x->knot < PS_KNOTS && (float)(at + n) > x->next) n = (int)(x->next - (float)at + 0.999f);
         for (j = 0; j < x->s->loops; j++) {
             g = d = x->g[j];
             if (n & 1) d *= x->d[j];
@@ -451,26 +525,27 @@ DM_INLINE void ps_noise(struct ps *x, float *t, int nb) {
     }
 }
 
-/* Adds nb blocks (8 at most) to out, times gain. */
+/* Adds nb blocks (8 at most) to out, times gain, and times its level unless the voice it goes through does that. */
 static __attribute__((noinline)) void ps_render(struct ps *x, float *out, int nb, float gain) {
     float t[36], g, h;
     const struct ps_sound *s = x->s;
     int i, b;
     if (!x->st) return;
-    while (x->m && (int)s->p[x->m - 1].life * 16 <= x->t) x->m--;
-    ps_retune(x, 3 * nb);
+    while (x->m && (float)((int)s->p[x->m - 1].life * 16) * x->longest <= (float)x->t) x->m--;
+    ps_retune(x, x->want == x->ratio && x->to == x->ratio ? nb : 3 * nb);        /* a decay alone can take its time */
     ps_partials(x, t, nb);
     if (x->loop[0]) ps_noise(x, t, nb);
-    gain *= x->level * x->vel;
-    if (x->st == 1 && (float)x->t >= s->rise && (s->cut == 0.0f || (float)(x->t + nb) < s->cut)) {
+    gain *= x->vel;
+    if (!x->thru) gain *= x->level;
+    if (x->st == 1 && (float)x->t >= s->rise && (s->cut == 0.0f || (float)(x->t + nb) < x->cut)) {
         for (i = 0; i < 4 * nb; i++) out[i] += t[i] * gain;
         x->t += nb;
     } else for (b = 0; b < nb; b++, out += 4) {
         g = x->rel * x->fall;
         if (x->st == 2) x->rel = dm_max(x->rel - DX_RELEASE, 0.0f);
-        if (s->cut > 0.0f && (float)x->t >= s->cut) {
-            h = (float)x->t + 1.0f - s->cut;
-            x->fall = h >= s->fade ? 0.0f : dm_exp2(-9.965784285f * h / s->fade);
+        if (s->cut > 0.0f && (float)x->t >= x->cut) {
+            h = (float)x->t + 1.0f - x->cut;
+            x->fall = h >= x->fade ? 0.0f : dm_exp2(-9.965784285f * h / x->fade);
         }
         h = x->rel * x->fall;
         if ((float)x->t < s->rise) { float k = 1.0f / s->rise; g *= (float)x->t * k; h *= dm_min((float)(x->t + 1) * k, 1.0f); }

@@ -987,7 +987,16 @@ fn estimated_cycles() {
             all.push((format!("heaviest, effect {fx}{with}"), m, Play::Heavy, fx));
         }
         all.push((format!("pattern 4, effect 5{with}"), m, Play::Kit(4), 5));
-        for fx in [0, 5] {
+        // The effects that work on the new sounds: drive, longer, the EQ's sweep; and the hats' morph.
+        for (n, fx) in [(6, 2), (6, 3), (6, 6), (2, 3), (2, 7)] {
+            all.push((
+                format!("pattern {n}, effect {fx}{with}"),
+                m,
+                Play::Kit(n),
+                fx,
+            ));
+        }
+        for fx in [0, 2, 3, 5, 6] {
             all.push((
                 format!("partials, effect {fx}{with}"),
                 m,

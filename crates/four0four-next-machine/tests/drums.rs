@@ -388,6 +388,28 @@ fn the_page_writes_patterns() {
     assert!(Saved::of(&bank, 16).0.iter().all(|x| *x == 0));
 }
 
+/// A bank whose sounds all play as their 21 numbers: DEL gives the hats their metal back, and them alone.
+#[test]
+fn clearing_a_sound_brings_its_metal_back() {
+    const EXTRA: usize = 4 + 16 * 84 + 16 * 226 + 37;
+    let Some(mut m) = machine(None) else { return };
+    open(&mut m);
+    with(&mut m, "TIME/BPM", &["5"]); // the level: something to save
+    wait(&mut m, ms(1500)).unwrap();
+    let mut bank = read_card(&mut m, "/404NEXT/DRUMS.BIN");
+    assert_eq!(bank[EXTRA..EXTRA + 2], [0x44, 0xC4]);
+    bank[EXTRA..EXTRA + 2].fill(0);
+    let mut m = machine(Some(&bank)).unwrap();
+    open(&mut m);
+    m.bus.button(b("DEL"), true);
+    wait(&mut m, ms(100)).unwrap();
+    with(&mut m, "EXT SOURCE", &["7", "1"]);
+    m.bus.button(b("DEL"), false);
+    wait(&mut m, ms(1500)).unwrap();
+    let bank = read_card(&mut m, "/404NEXT/DRUMS.BIN");
+    assert_eq!(bank[EXTRA..EXTRA + 2], [0, 0x40]);
+}
+
 #[test]
 fn playing_by_hand_effects_and_knobs_are_recorded() {
     let Some(mut m) = machine(None) else { return };

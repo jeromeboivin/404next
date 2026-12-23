@@ -13,7 +13,7 @@ void drum_render(const float *norm, const float *vel, const int *at, int hits, i
     for (i = 0; i < nb * 4; i++) out[i] = 0.0f;
     for (b = 0, i = 0; b < nb; b++) {
         while (i < hits && at[i] == b) dv_trigger(&v, vel[i++]);
-        dv_render(&v, 0, out + b * 4, 1, (u32)b, 1.0f);
+        dv_render(&v, 0, 0, out + b * 4, 1, (u32)b, 1.0f);
     }
 }
 

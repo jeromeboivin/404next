@@ -353,7 +353,11 @@ static void key_down(int k) {
         B.level = (u8)(k * 8 + 7); u.bpmused = 1; changed();
         say(num('L', k + 1));
     } else if (R_HELD(BTN_EXT)) {
-        if (R_HELD(BTN_DEL)) { copy(&B.sound[k], &dr_kit.sound[k], sizeof B.sound[k]); put(C_TOUCH, k, 0); changed(); say(t_clr); }
+        if (R_HELD(BTN_DEL)) {
+            copy(&B.sound[k], &dr_kit.sound[k], sizeof B.sound[k]);
+            B.extra[k < 8] |= dr_kit.extra[k < 8] & 1 << (k & 7);
+            put(C_TOUCH, k, 0); changed(); say(t_clr);
+        }
         a.sel = (u8)k;
         if (E.playing && !u.write) { u.solokey = k; E.mute = (u8)(15 & ~(1 << (k & 3))); }
         else hit(k, 64);
@@ -580,7 +584,7 @@ static void leds(void) {
             t = here(i);
             v = t && (!R_HELD(BTN_ACC) || *t & DR_ACCENT);
             if (i == pos) v = !v;
-        } else if (E.playing) v = E.lane[i & 3].snd == i && dv_active(&E.lane[i & 3].v);
+        } else if (E.playing) v = E.lane[i & 3].snd == i && de_sounds(&E, i & 3);
         else v = i == a.sel;
         led(key_led(i), v);
     }

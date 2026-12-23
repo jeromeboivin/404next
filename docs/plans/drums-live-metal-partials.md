@@ -35,12 +35,18 @@ transfer to a PO-32 sends, and what plays when the bit in the bank (`extra`) is 
 and sounds as it did: **to hear the new sounds, `/404NEXT/DRUMS.BIN` must not be on the card.** A sound received by
 transfer turns its bit off, unless it is the same sound.
 
-What the knobs and effects do to them, for now:
+What the knobs and effects do to them (the owner's choice, 2026-12-23):
 
 - Pitch, level, hits and repeats work as for the other sounds. A big cymbal takes 3 ms to reach a new pitch.
-- **Morph** picks the nearer side instead of blending the two.
-- **The effects on the envelope, the filter and the shaper** act on the classic voice under the metal, not on the metal. A
-  sound with partials ignores them.
+- **Morph is pythonic's.** Two metals blend, frequencies by their ratio and the rest in a straight line: the hats go from
+  closed to open. Partials don't blend: the other four sounds are each side's up to the middle of the knob, and a note
+  keeps its side until the next hit. Effect 7, which sweeps morph, changes side at half a bar.
+- **Distortion (2) and the EQ's sweep (6)** act on all of them. Partials go through their lane's voice, its shaper and its
+  EQ, while one of these is held; the shaper's and EQ's settings of the sound itself are left out, as they are in its partials.
+- **The effects that change the decays** (3, 4 and 9) change the metal's, the partials' and the noise's too, by as much as
+  a classic sound's: 5.6 times as long for effect 3. The noise's first milliseconds, while it rises, keep their own time.
+- Not on partials: the slower attacks of 4, 13 and 15, the vibrato of 13, and 9's louder noise.
+- **DEL + EXT SOURCE + a key** brings the bank's sound back with its metal or partials.
 
 ## How close to pythonic
 
@@ -52,7 +58,11 @@ What the knobs and effects do to them, for now:
 | Metal: the error against the sound | −67 dB | −36 dB |
 | Partials: the same | −50 dB | −38 dB |
 | Noise: rms difference of its power, by band and stretch of time | 0.5 dB | 10.9 dB |
+| Metal, morphed part of the way to another drum's | −68 dB | −43 dB |
+| Partials 5.6 times as long: their power against pythonic's | 0.0 dB | 0.5 dB |
+| Noise 5.6 times as long: as the noise above | 1.6 dB | 15.5 dB |
 
+The longer noise's worst are the shortest drums, rims of a few milliseconds, which come out too soft; none is in the bank.
 The partials' figure leaves out the rounding of the tables (a tenth of a cent): given pythonic's exact numbers, phases drift
 apart over a second. The worst noise is a conga's (808 Low Conga 02). None of the ten sounds chosen is like that: through the whole engine they
 are all within 0.2 dB of pythonic's in all, 0.5 dB rms by band and time.
@@ -79,6 +89,9 @@ As a share of a block. "In all" counts 1.07's mixer; the longest block is what m
 The first three columns are estimates; [all that was measured](drums-performance.md#the-second-run-on-chip-ram-and-live-metal-and-partials)
 is with the rest. The crash and the cymbal are in no pattern, so the machine's test played only the ride of the big ones.
 
+**With an effect held**, estimated, in all, longest: the ride's pattern 6 takes 65 % with the distortion, 78 % with the longer decays,
+66 % with the sweep; with 12 pads ringing 90, 93 and 95 %. That is **at the limit of 92 %**: a block may be lost there.
+
 Twelve pads stopping at the same moment still go past a block (148 % with pattern 2, 24 blocks lost), as they did before: that
 is 1.07's own fade.
 
@@ -94,8 +107,8 @@ is 1.07's own fade.
 
 | Where | Now | Room |
 |---|---|---|
-| The plugin, in the extension's memory | 88 KB | 94 KB |
-| On-chip RAM: code | 26 KB | 32 KB |
+| The plugin, in the extension's memory | 92 KB (all but 100 bytes) | 92 KB |
+| On-chip RAM: code | 30 KB | 32 KB |
 | On-chip RAM: data | 16 KB | 16 KB |
 | The interrupt's stack, at the worst seen | 1.1 KB | 3 KB |
 | 1.07's heap: loops and partials of seven sounds | 288 KB | about 1.3 MB free |
@@ -115,11 +128,20 @@ is 1.07's own fade.
 | The bank's tables, and the tool that fits them | `extra_kit.h`, `firmware/src/tools/make_extra.py` |
 | Against pythonic | `firmware/src/tests/test_drums_extra.py` |
 
+## Two bugs found on the way
+
+- **The ride, hit once and left alone, grew into a burst of noise** after 1.6 seconds: past the last of its levels the noise went on as
+  over the last stretch, which rose. It is in the build measured on 2026-12-23, whose patterns hit the ride again in time.
+  Now the noise goes on as over the last three stretches, and never up. `test_drums.c` lets every sound ring to its end.
+- **Letting go of the distortion** made any sound ringing at the time jump, a kick by 20 times: its drive took some
+  milliseconds to go, its shaper none. Classic sounds had it too, since the first version. The drive now goes at once.
+
 `build.py` changed in two lines: its check of the instructions took a `;` inside a table for a separator.
 
-## Before this could be merged
+## Decided, and left
 
-1. **Listen**, on the SP-404 or in the WAV files: is it worth it, are the loops heard?
-2. ~~Run the machine's test~~: done, 2026-12-23. No pattern lost a block.
-3. Decide what morph and the effects should do to these sounds.
-4. Decide how an existing bank gets them.
+1. The owner keeps the sounds (2026-12-23), with pythonic's morph and the effects above.
+2. The machine's test ran before the morph and the effects were made. They are not measured on an SP-404 yet.
+3. A bank saved before keeps its sounds as they were. No release had the drums, so nothing converts it: DEL brings each sound back.
+4. **The plugin's memory is full.** The next thing added needs room: the bounce's engine (12 KB) could come from 1.07's heap.
+5. By ear: is the noise's loop heard on a long ride?

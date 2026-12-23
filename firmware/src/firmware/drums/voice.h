@@ -88,8 +88,8 @@ DM_INLINE void dv_steps(float *t, float x, float n) {
 DM_INLINE int dv_pick(float n) {                              /* one of three, rounded as the transfer's are */
     return n <= 0.25f ? 0 : n < 0.75f ? 1 : 2;
 }
-DM_INLINE float dv_hz(float n) { return 523.25f * dm_exp2((n - 0.4725600599f) * 9.965784285f); }
-DM_INLINE float dv_attack(float n) { return n <= 0.0f ? 0.0f : n * dm_exp(n * 5.526204586f - 3.223619223f); }
+DM_INLINE float dv_hz(float n) { return 523.25f * de_exp2((n - 0.4725600599f) * 9.965784285f); }
+DM_INLINE float dv_attack(float n) { return n <= 0.0f ? 0.0f : n * de_exp(n * 5.526204586f - 3.223619223f); }
 
 static void dv_derive(struct dv_drv *d, const float *n) {
     float x, f, k, t, G, gn, mix;
@@ -103,7 +103,7 @@ static void dv_derive(struct dv_drv *d, const float *n) {
     d->atk = t > 0.0f;
     d->ofade = -1.0f / dm_max(dm_min(t, 0.01f * DV_SR), 1.0f);
     dv_steps(d->oup, 1.0f, t);
-    dv_steps(d->odn, -1.0f, dm_exp10(3.0f * n[DV_DCY] - 2.0f) * DV_SR);
+    dv_steps(d->odn, -1.0f, de_exp10(3.0f * n[DV_DCY] - 2.0f) * DV_SR);
 
     /* the pitch modulation */
     d->mod_a = 2.0f * n[DV_MAMT] - 1.0f;
@@ -114,14 +114,14 @@ static void dv_derive(struct dv_drv *d, const float *n) {
     if (d->mmode == DVM_DECAY) {
         t = x <= 0.0f ? 10.0f : (1.03f - x) / (3.0f * x);                                 /* seconds */
         t = -9.965784285f / dm_max(t * (DV_SR * 2.0f), 1.0f);
-        d->mod_dc1 = dm_abs(t) < 0.5f ? dm_exp2m1(t) : dm_exp2(t) - 1.0f;                 /* after one, and eight */
+        d->mod_dc1 = dm_abs(t) < 0.5f ? dm_exp2m1(t) : de_exp2(t) - 1.0f;                 /* after one, and eight */
         t *= 8.0f;
-        d->mod_dc8 = dm_abs(t) < 0.5f ? dm_exp2m1(t) : dm_exp2(t) - 1.0f;                 /* oversampled samples */
+        d->mod_dc8 = dm_abs(t) < 0.5f ? dm_exp2m1(t) : de_exp2(t) - 1.0f;                 /* oversampled samples */
     } else if (d->mmode == DVM_SINE) {
-        t = x <= 0.0f ? 0.0f : 2000.0f * x * dm_exp10(3.5f * (x - 1.0f));
+        t = x <= 0.0f ? 0.0f : 2000.0f * x * de_exp10(3.5f * (x - 1.0f));
         d->mod_b0 = dm_min(t * (0.5f / DV_SR), DV_MAX_INC);
     } else {
-        t = x <= 0.0f ? 0.0f : 20000.0f * x * dm_exp10(4.0f * (x - 1.0f));
+        t = x <= 0.0f ? 0.0f : 20000.0f * x * de_exp10(4.0f * (x - 1.0f));
         t = dm_min(t * (0.5f / DV_SR), DV_MAX_INC);
         f = 2.0f * t;
         if (t <= 0.0015f) { f *= 4.0f; d->mhold8 = 1; }
@@ -131,7 +131,7 @@ static void dv_derive(struct dv_drv *d, const float *n) {
 
     /* the noise */
     f = dm_clamp(dv_hz(n[DV_FFREQ]) * (1.0f / DV_SR), 1e-4f, 2.0f * DV_MAX_INC);
-    x = dm_clamp(0.1f * dm_exp2(n[DV_FQ] * 16.60978471f), 0.1f, 10000.0f);                /* log2(100010) */
+    x = dm_clamp(0.1f * de_exp2(n[DV_FQ] * 16.60978471f), 0.1f, 10000.0f);                /* log2(100010) */
     k = 1.0f / x;
     dv_svf_coefs(&d->nf, f, k, d->fmode);
     if (d->fmode == DVF_BP) d->ngain = dm_sqrt((1.0f / 6.0f) * k / ((0.5f - f) * f));
@@ -139,7 +139,7 @@ static void dv_derive(struct dv_drv *d, const float *n) {
     else d->ngain = dm_sqrt(k / (((4.0f * k - 6.0f) * f + 3.0f) * f));
     x = n[DV_NATK];
     t = dv_attack(x);
-    f = dm_exp10(3.0f * n[DV_NDCY] - 2.0f);
+    f = de_exp10(3.0f * n[DV_NDCY] - 2.0f);
     if (d->nenv == DVE_LINEAR) { t *= 1.0f / 1.5f; f *= 1.0f / 1.5f; }
     d->bursts = 1;
     if (d->nenv == DVE_MOD && t > 0.0f) {
@@ -158,8 +158,8 @@ static void dv_derive(struct dv_drv *d, const float *n) {
     /* the mix, the shaper, the EQ, the level */
     mix = dm_clamp(n[DV_MIX], 0.0f, 1.0f);                                                /* 1: noise alone */
     x = mix * 2.0f - 1.0f;
-    d->g[DVG_OSC] = x > 0.0f ? dm_exp(x * -2.878231525f) * (1.0f - x) : 1.0f;
-    d->g[DVG_NOISE] = x < 0.0f ? dm_exp(x * 2.878231525f) * (1.0f + x) : 1.0f;
+    d->g[DVG_OSC] = x > 0.0f ? de_exp(x * -2.878231525f) * (1.0f - x) : 1.0f;
+    d->g[DVG_NOISE] = x < 0.0f ? de_exp(x * 2.878231525f) * (1.0f + x) : 1.0f;
     x = dm_clamp(n[DV_DIST], 0.0f, 1.0f);
     t = 1.0f;                                                                             /* the makeup gain */
     d->sh_d = 0.0f; d->sh_k = 1.0f; d->sh_dc = 0.0f; d->g[DVG_DRIVE] = 1.0f;
@@ -175,7 +175,7 @@ static void dv_derive(struct dv_drv *d, const float *n) {
         }
     }
     gn = dm_clamp(n[DV_EQGAIN], 0.0f, 1.0f);
-    G = dm_exp10(2.0f * gn - 1.0f);
+    G = de_exp10(2.0f * gn - 1.0f);
     k = gn >= 0.5f ? 2.0f : 0.5f;
     x = k / G;
     d->g[DVG_EQ] = dm_abs(gn - 0.5f) < 1e-5f ? 0.0f : G * k - x;
@@ -184,7 +184,7 @@ static void dv_derive(struct dv_drv *d, const float *n) {
     if (gn > 0.5f) t /= G;
     x = n[DV_LEVEL];
     d->g[DVG_OUT] = x <= 0.0666667f ? 0.0f :                                                 /* -60 dB is off */
-                    dm_exp10((60.0f * x - 49.0f - 1.0f / x) * 0.05f) * t * (0.5f * 0.75f);
+                    de_exp10((60.0f * x - 49.0f - 1.0f / x) * 0.05f) * t * (0.5f * 0.75f);
 }
 
 /* ------------------------------------------------------------------ a hit */
@@ -261,13 +261,16 @@ static void dv_init(struct dv *v, u32 seed) {
 
 DM_INLINE int dv_active(const struct dv *v) { return v->ost != DVS_OFF || v->nst != DVS_OFF || v->tail; }
 
+/* A strong drive that ends goes at once: the shaper that held it down is gone already, and it would come out as it is. */
+DM_INLINE void dv_undrive(struct dv *v) { if (v->d.sh_d < 1.0f) v->g[DVG_DRIVE] = v->d.g[DVG_DRIVE]; }
+
 /* New constants for the voice (v->d is filled in): while it sounds the gains glide to them. */
 static void dv_changed(struct dv *v, const float *n) {
     int i;
     v->ovels = 2.0f * n[DV_OVEL];
     v->nvels = 2.0f * n[DV_NVEL];
     v->mvel = 2.0f * n[DV_MVEL];
-    if (dv_active(v)) { v->smooth = 1; dv_set_amount(v); dv_set_smode(v); }
+    if (dv_active(v)) { dv_undrive(v); v->smooth = 1; dv_set_amount(v); dv_set_smode(v); }
     else for (i = 0; i < DVG_N; i++) v->g[i] = v->d.g[i];
 }
 
@@ -533,15 +536,18 @@ DM_INLINE float dv_shaper(const struct dv_drv *d, float x) {
     return (m + 1.0f) * c + 0.407407403f;
 }
 
-/* Adds nb blocks to out[0..4 nb), times gain; blk: the first block's number since power-on; mt: the sound's metal, or 0. */
-static void dv_render(struct dv *v, struct mt *mt, float *out, int nb, u32 blk, float gain) {
+/* Adds nb blocks to out[0..4 nb), times gain; blk: the first block's number since power-on; mt: the sound's metal, or 0;
+   ps: the partials that go through this voice's shaper and EQ, or 0. */
+static void dv_render(struct dv *v, struct mt *mt, struct ps *ps, float *out, int nb, u32 blk, float gain) {
     const struct dv_drv *d = &v->d;
     float oe[4], ne[4], os[4], me[32], *mp = me, s, u, w, g;
     int i, k, noise, osc, reset, metal;
     if (mt && !mt->st) mt = 0;
-    if (!dv_active(v) && !mt) return;
-    metal = mt != 0;
-    if (metal) mt_render(mt, me, nb);            /* 8 blocks at most */
+    if (!dv_active(v) && !mt && !ps) return;
+    metal = mt || ps;
+    if (mt) mt_render(mt, me, nb);               /* 8 blocks at most */
+    else if (ps) for (i = 0; i < 4 * nb; i++) me[i] = 0.0f;
+    if (ps) ps_render(ps, me, nb, 1.0f);
     for (; nb > 0; nb--, blk++, out += 4, mp += 4) {
         osc = v->ost != DVS_OFF;
         reset = 0;

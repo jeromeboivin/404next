@@ -35,6 +35,19 @@ DM_INLINE float dm_exp2(float x) {
     i = (int)(x + (x < 0.0f ? -0.5f : 0.5f));
     return dm_bits((u32)(i + 127) << 23) * (1.0f + dm_exp2m1(x - (float)i));
 }
+/* log2 x, x > 0: 3e-7. */
+DM_INLINE float dm_log2(float x) {
+    union { u32 u; float f; } v;
+    int e;
+    float t, y;
+    v.f = x;
+    e = (int)((v.u - 0x3F3504F3u) >> 23);                     /* the mantissa in 0.707..1.414 */
+    if (v.u < 0x3F3504F3u) e -= 512;
+    v.u -= (u32)e << 23;
+    t = (v.f - 1.0f) / (v.f + 1.0f);
+    y = t * t;
+    return (float)e + t * (2.885390082f + y * (0.9617966939f + y * (0.5770780164f + y * 0.4121985831f)));
+}
 #define DM_LOG2_10 3.321928095f
 #define DM_LOG2_E  1.442695041f
 DM_INLINE float dm_exp10(float x) { return dm_exp2(x * DM_LOG2_10); }
