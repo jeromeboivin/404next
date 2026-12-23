@@ -61,9 +61,6 @@ Each value shows for a second as you turn its knob.
 
 ![Gain](images/sidechain-gain.png)
 
-> **NOTE: leave Gain at 0.0.** In the emulator, any higher value makes the target pads silent. This looks like a fault
-> in the software. It has not been tried on the machine.
-
 **MEMO:** To start, try threshold about 150, ratio about 60 and release about 150 with a kick on a key pad. A release
 that fits the tempo gives the classic pump.
 

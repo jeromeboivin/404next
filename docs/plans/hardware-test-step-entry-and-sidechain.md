@@ -95,6 +95,8 @@ heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two t
 ## 7. The sidechain: the sound
 
 - [ ] Hold A1 and hit A2: A1 dips and comes back. No clicks at the dip or the return, no dropouts.
+- [ ] Hit A2 and, while the dip lasts, press A1: A1 is heard, turned down, and comes back.
+- [ ] SHIFT + CTRL 3 at 6.0: A1 is louder, with and without A2; at 0.0, as before.
 - [ ] With REC dark, or no key: A1 sounds as before.
 - [ ] Note how the ranges feel: the threshold where a kick starts to duck, the ratio where it gets extreme, a release
   in time with the tempo.

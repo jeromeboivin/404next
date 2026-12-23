@@ -208,6 +208,54 @@ fn sidechain_off_leaves_the_pads_bit_for_bit() {
 }
 
 #[test]
+fn the_makeup_gain_makes_the_target_louder() {
+    let level = |gain: u8| {
+        let mut f = settings(true, &[]);
+        f[8] = gain; // in tenths of a dB
+        let mut m = machine(Some(&f), false)?;
+        open_and_close(&mut m);
+        let o = play(&mut m, &["1"], ms(100), ms(800));
+        let loudest = o.iter().map(|f| f[0].unsigned_abs()).max().unwrap();
+        Some(f64::from(loudest))
+    };
+    let Some(plain) = level(0) else {
+        return;
+    };
+    let louder = level(30).unwrap();
+    assert!(
+        (db(louder, plain) - 3.0).abs() < 0.2,
+        "3 dB of makeup gain: {plain} became {louder}"
+    );
+}
+
+/// The mixer sets each voice's level for the next block: the hook must not put the old one back over it.
+#[test]
+fn a_target_started_while_ducked_plays_turned_down() {
+    let Some(mut m) = machine(Some(&settings(true, &[])), false) else {
+        return;
+    };
+    open_and_close(&mut m);
+    // The tone about 0.5 s after the key was pressed, with the target started before the key or just after
+    // it. A tap takes 0.2 s.
+    let mut ducked = |first: &str, then: &str, rest: u64| {
+        m.bus.wsp.take_output();
+        tap(&mut m, b(first)).unwrap();
+        tap(&mut m, b(then)).unwrap();
+        wait(&mut m, ms(rest)).unwrap();
+        let o = m.bus.wsp.take_output();
+        let o = from_sound(&o);
+        let level = tone(&o[o.len() - s(0.1)..]);
+        wait(&mut m, ms(5000)).unwrap();
+        level
+    };
+    let (before, during) = (ducked("1", "2", 400), ducked("2", "1", 200));
+    assert!(
+        during > 0.0 && db(during, before).abs() < 3.0,
+        "started before the key {before}, while ducked {during}"
+    );
+}
+
+#[test]
 fn the_key_turns_the_target_down_and_it_comes_back() {
     let Some(mut m) = machine(Some(&settings(true, &[])), false) else {
         return;
