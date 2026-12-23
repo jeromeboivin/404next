@@ -1,4 +1,5 @@
 //! What the pattern render's tests play and render: pads with every setting a voice has, and patterns that use them.
+#![allow(dead_code)] // each test file uses a part of it
 
 use four0four_next_machine::Machine;
 use four0four_next_machine::card::{Card, DEFAULT_SIZE};
