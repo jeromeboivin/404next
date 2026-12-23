@@ -8,13 +8,12 @@
 #define DT_MAGIC 0x53505801u     /* ../ext.h at version 1, 3.00's: "SPX" and 1 */
 #define DT_BLOCK 0x90000u
 
-static struct { struct plg_hdr *p; const char *err; unsigned block; } dt;
+static struct { struct plg_hdr *p; const char *err; unsigned block; int closing; } dt;
 
-static int none(int x) { (void)x; return 0; }
-static void nothing(int x) { (void)x; }
+static void dt_menu(void) { dt.closing = 1; }          /* there is none here: back to 1.07's page */
 static int no_import(const char *path, int pad, int keep) { (void)path; (void)pad; (void)keep; return -1; }
 static int not_importing(void) { return 0; }
-static const struct host dt_host = { none, nothing, nothing, mix_link, mix_unlink, no_import, not_importing };
+static const struct host dt_host = { dt_menu, mix_link, mix_unlink, no_import, not_importing };
 
 /* From the tick: card access allowed. */
 static const char *dt_load(void) {
@@ -41,8 +40,12 @@ static void dt_open(void) {
     if (dt.p) dt.p->open();
 }
 static int dt_event(void *page, struct event *e) {
-    if (dt.p) return dt.p->event(page, e);
-    if (e->type || e->id != BTN_CANCEL || !e->val) return 0;
+    int r;
+    if (dt.p) {
+        r = dt.p->event(page, e);
+        if (!dt.closing) return r;
+        dt.closing = 0;
+    } else if (e->type || e->id != BTN_CANCEL || !e->val) return 0;
     R_SETPAGE(0, 1);
     return -1;
 }
