@@ -1,0 +1,30 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/05-pan.toml
+name = "manual: pan"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { tap = "1" },
+  { hold = "FUNC" },
+  { tap = "START/END/LEVEL" },
+  { release = "FUNC" },
+  { expect_blinking = ["START/END/LEVEL"] },
+  { turn = "CTRL 3", to = 512 },
+  { expect_display = "C 0" },
+  { screenshot = "pan-menu", mark = ["FUNC", "START/END/LEVEL"] },
+  { turn = "CTRL 3", to = 0 },
+  { expect_display = "L50" },
+  { screenshot = "pan-left", mark = ["CTRL 3"], crop = "display" },
+  { turn = "CTRL 3", to = 800 },
+  { screenshot = "pan-right", mark = ["CTRL 3"], crop = "display" },
+  { tap = "START/END/LEVEL" },
+  { screenshot = "pan-closed", mark = ["START/END/LEVEL"], crop = "lower" },
+]
+
+[sounds.loop]
+tone = 220.0
+seconds = 2.0
+
+[pads]
+A1 = "loop"

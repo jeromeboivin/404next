@@ -1,0 +1,94 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/09-step-entry.toml
+name = "manual: step entry"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { until_display = "Lib", within = "1s" },
+  { turn = "CTRL 1", to = 700 },
+  { until_display = "StP", within = "2s" },
+  { screenshot = "step-menu", mark = ["CTRL 1", "REC"] },
+  { tap = "REC" },
+  { until_display = "A--", within = "2s" },
+  { screenshot = "step-patterns", mark = ["1"] },
+  { tap = "1" },
+  { until_display = " 1.1", within = "2s" },
+  { screenshot = "step-empty-pattern" },
+  { tap = "1" },
+  { tap = "5" },
+  { expect_lit = ["1", "5"] },
+  { screenshot = "step-kick", mark = ["1", "5"] },
+  { hold = "SUB PAD" },
+  { tap = "2" },
+  { expect_display = "A 2" },
+  { screenshot = "step-choose-sample", mark = ["SUB PAD", "2"] },
+  { release = "SUB PAD" },
+  { tap = "1" },
+  { tap = "2" },
+  { tap = "3" },
+  { tap = "4" },
+  { tap = "5" },
+  { tap = "6" },
+  { tap = "7" },
+  { tap = "8" },
+  { screenshot = "step-hats", mark = ["1", "2", "3", "4"] },
+  { hold = "HOLD" },
+  { screenshot = "step-all-sounds", mark = ["HOLD"] },
+  { release = "HOLD" },
+  { hold = "3" },
+  { turn = "CTRL 2", to = 800 },
+  { screenshot = "step-ratchet", mark = ["3", "CTRL 2"] },
+  { release = "3" },
+  { tap = "LENGTH" },
+  { expect_display = "  1" },
+  { turn = "CTRL 3", to = 48 },
+  { expect_display = "  2" },
+  { screenshot = "step-length", mark = ["LENGTH", "CTRL 3"] },
+  { tap = "LENGTH" },
+  { tap = "11" },
+  { wait = "300ms" },
+  { screenshot = "step-page", mark = ["11"] },
+  { tap = "QUANTIZE" },
+  { expect_display = " 32" },
+  { screenshot = "step-grid", mark = ["QUANTIZE"] },
+  { tap = "QUANTIZE" },
+  { tap = "QUANTIZE" },
+  { tap = "QUANTIZE" },
+  { wait = "1.2s" },
+  { hold = "QUANTIZE" },
+  { turn = "CTRL 2", to = 600 },
+  { screenshot = "step-swing", mark = ["QUANTIZE", "CTRL 2"] },
+  { release = "QUANTIZE" },
+  { wait = "1.2s" },
+  { tap = "REC" },
+  { wait = "700ms" },
+  { screenshot = "step-playing", mark = ["REC"] },
+  { tap = "REC" },
+  { hold = "DEL" },
+  { screenshot = "step-clear", mark = ["DEL", "BANK A/F", "HOLD"] },
+  { release = "DEL" },
+  { tap = "CANCEL" },
+  { until_display = "A--", within = "3s" },
+  { expect_lit = ["1"] },
+  { screenshot = "step-saved", mark = ["CANCEL", "1"] },
+]
+
+[sounds.kick]
+tone = 80.0
+seconds = 0.2
+
+[sounds.hat]
+noise = true
+seconds = 0.1
+
+[pads]
+A1 = "kick"
+A2 = "hat"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/STEPS.PLG" = "STEPS.PLG"

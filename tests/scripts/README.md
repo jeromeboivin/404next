@@ -95,6 +95,7 @@ step cannot pass unnoticed.
 | `power_cycle = true`, `held = ["MARK"]` | Switches off and on: the flash and the card stay as they are; `held` are down at power-on. |
 | `midi = [0x90, 47, 100]` | Sends bytes to MIDI IN (here a note-on, channel 1). |
 | `line_in = "noise"`, `after = "100ms"` | Plays a sound into the line input, starting after `after` (default at once). A 44.1 kHz, 16-bit sound. |
+| `screenshot = "varispeed-bpm"`, `mark = "CTRL 3"`, `crop = "display"` | With `script --shots <dir>`, saves the panel as `<dir>/varispeed-bpm.png`: the display, the LEDs (a blinking one with a dashed outline) and a blue frame on each control `mark` names. `crop` keeps a part of it: `panel` (default), `display` (knobs and display), `buttons`, `pads` or `lower` (buttons and pads). It lets the machine run about 1 s. Without `--shots`, it does nothing. |
 | `capture = true` | Starts recording what the SP-404 plays. |
 | `expect_plays = "tone"` | Since `capture`, the SP-404 played the sound exactly as a pad at level 127 plays it, its default. The first and last 128 frames are left out, where 1.07 fades. Any dropout fails. The sound must be at 44.1 kHz, of 16 or 24 bits. |
 | `expect_silence = true` | Since `capture`, the SP-404 played nothing: every frame is zero. |

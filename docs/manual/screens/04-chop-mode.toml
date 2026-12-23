@@ -1,0 +1,40 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/04-chop-mode.toml
+name = "manual: chop mode"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { tap = "1" },
+  { hold = "FUNC" },
+  { tap = "MARK" },
+  { release = "FUNC" },
+  { expect_blinking = ["MARK"] },
+  { turn = "CTRL 2", to = 1023 },
+  { wait = "200ms" },
+  { screenshot = "chop-menu", mark = ["FUNC", "MARK", "CTRL 2"] },
+  { turn = "CTRL 3", to = 560 },
+  { screenshot = "chop-count", mark = ["CTRL 3", "REC"] },
+  { expect_blinking = ["REC"] },
+  { tap = "REC" },
+  { wait = "2s" },
+  { screenshot = "chop-done", mark = ["REC"] },
+  { tap = "3" },
+  { expect_display = "H.on" },
+  { screenshot = "chop-slice", mark = ["3"] },
+  { hold = "FUNC" },
+  { tap = "MARK" },
+  { release = "FUNC" },
+  { expect_blinking = ["MARK"] },
+  { turn = "CTRL 2", to = 0 },
+  { screenshot = "chop-off", mark = ["CTRL 2", "REC"] },
+  { tap = "REC" },
+  { wait = "2s" },
+]
+
+[sounds.loop]
+tone = 220.0
+seconds = 2.0
+
+[pads]
+A1 = "loop"

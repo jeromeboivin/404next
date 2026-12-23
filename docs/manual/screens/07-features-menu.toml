@@ -1,0 +1,46 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/07-features-menu.toml
+name = "manual: the features menu"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { until_display = "Lib", within = "1s" },
+  { expect_blinking = ["REC"] },
+  { screenshot = "menu-open", mark = ["FUNC", "SUB PAD"] },
+  { turn = "CTRL 1", to = 100 },
+  { until_display = "Lib", within = "1s" },
+  { screenshot = "menu-lib", mark = ["CTRL 1", "REC"], crop = "display" },
+  { turn = "CTRL 1", to = 380 },
+  { until_display = "StP", within = "1s" },
+  { screenshot = "menu-stp", mark = ["CTRL 1"], crop = "display" },
+  { turn = "CTRL 1", to = 640 },
+  { until_display = "SdC", within = "1s" },
+  { screenshot = "menu-sdc", mark = ["CTRL 1"], crop = "display" },
+  { turn = "CTRL 1", to = 900 },
+  { until_display = "drU", within = "1s" },
+  { screenshot = "menu-dru", mark = ["CTRL 1"], crop = "display" },
+  { turn = "CTRL 1", to = 100 },
+  { tap = "REC" },
+  { screenshot = "menu-entered", mark = ["CANCEL"] },
+  { tap = "CANCEL" },
+  { until_display = "Lib", within = "2s" },
+  { tap = "CANCEL" },
+  { wait = "300ms" },
+]
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[files]
+"/LIBRARY/DRUMS/KICK.WAV" = "tone"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/STEPS.PLG" = "STEPS.PLG"
+"/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"
+"/404NEXT/DRUMS.PLG" = "DRUMS.PLG"

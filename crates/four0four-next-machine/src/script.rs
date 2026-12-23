@@ -52,6 +52,20 @@ const FADE: usize = 128;
 /// The default amplitude of a sound: twelve at once stay clear of clipping in the mix.
 const AMPLITUDE: f64 = 2000.0;
 
+/// What a `screenshot` step asks for.
+#[derive(Debug, Clone)]
+pub struct Shot {
+    /// The image's name, without extension.
+    pub name: String,
+    /// Controls to mark in the image: button names, or `CTRL 1`–`CTRL 3`.
+    pub mark: Vec<String>,
+    /// The part of the panel to keep: `panel`, `display`, `buttons`, `pads` or `lower`.
+    pub crop: String,
+}
+
+/// Saves a `screenshot` step's image. Without one the step only lets the machine run.
+pub type Shooter<'a> = &'a (dyn Fn(&mut Machine, &Shot) -> Result<(), String> + Sync);
+
 /// A script, checked and ready to run.
 #[derive(Debug, Clone)]
 pub struct Script {
@@ -154,6 +168,7 @@ enum Action {
         pad: PadId,
         sound: String,
     },
+    Screenshot(Shot),
 }
 
 fn names(bs: &[&Button]) -> String {
@@ -227,6 +242,7 @@ impl fmt::Display for Action {
             Action::ExpectSilence => write!(f, "expect_silence = true"),
             Action::ExpectSound(t) => write!(f, "expect_sound = {:?}", duration(*t)),
             Action::ExpectPeak(lo, hi) => write!(f, "expect_peak = [\"{lo} dB\", \"{hi} dB\"]"),
+            Action::Screenshot(s) => write!(f, "screenshot = {:?}", s.name),
             Action::PutOnPad { pad, sound } => {
                 write!(f, "put_on_pad = \"{pad}\", holds = {sound:?}")
             }
@@ -341,6 +357,9 @@ struct RawStep {
     expect_pattern: Option<String>,
     bars: Option<u16>,
     hits: Option<Vec<String>>,
+    screenshot: Option<String>,
+    mark: Option<Names>,
+    crop: Option<String>,
 }
 
 fn buttons(names: Names) -> Result<Vec<&'static Button>, String> {
@@ -455,6 +474,7 @@ impl RawStep {
             ("expect_sample", self.expect_sample.is_some()),
             ("put_on_pad", self.put_on_pad.is_some()),
             ("expect_pattern", self.expect_pattern.is_some()),
+            ("screenshot", self.screenshot.is_some()),
         ];
         let given: Vec<&str> = actions.iter().filter(|a| a.1).map(|a| a.0).collect();
         let action = match given[..] {
@@ -479,6 +499,8 @@ impl RawStep {
             ("as_played", self.as_played.is_some(), &["expect_sample"]),
             ("bars", self.bars.is_some(), &["expect_pattern"]),
             ("hits", self.hits.is_some(), &["expect_pattern"]),
+            ("mark", self.mark.is_some(), &["screenshot"]),
+            ("crop", self.crop.is_some(), &["screenshot"]),
         ];
         for (key, set, owners) in modifiers {
             if set && !owners.contains(&action) {
@@ -501,7 +523,32 @@ impl RawStep {
             }
         };
         let within = |w: Option<String>| w.map_or(Ok(WITHIN), |w| parse_duration(&w));
-        Ok(if let Some(n) = self.tap {
+        Ok(if let Some(name) = self.screenshot {
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            if name.is_empty() || !name.chars().all(plain) {
+                return Err(format!(
+                    "{name:?}: a screenshot's name is letters, digits, - and _"
+                ));
+            }
+            let mark = match self.mark {
+                None => Vec::new(),
+                Some(Names::One(n)) => vec![n],
+                Some(Names::Many(ns)) => ns,
+            };
+            if let Some(n) = mark
+                .iter()
+                .find(|n| button(n).is_none() && !KNOBS.iter().any(|k| k.0.eq_ignore_ascii_case(n)))
+            {
+                return Err(format!("mark: no control {n:?} on the panel"));
+            }
+            let crop = self.crop.unwrap_or_else(|| "panel".into());
+            if !["panel", "display", "buttons", "pads", "lower"].contains(&crop.as_str()) {
+                return Err(format!(
+                    "crop {crop:?}: panel, display, buttons, pads or lower"
+                ));
+            }
+            Action::Screenshot(Shot { name, mark, crop })
+        } else if let Some(n) = self.tap {
             Action::Tap(buttons(n)?)
         } else if let Some(n) = self.hold {
             Action::Hold(buttons(n)?)
@@ -804,6 +851,7 @@ impl Script {
 /// Runs scripts on one build. The card the build formats is made once and shared.
 pub struct Runner<'a> {
     build: &'a [u8],
+    shooter: Option<Shooter<'a>>,
     sp404_card: OnceLock<Result<Card, String>>,
 }
 
@@ -834,8 +882,15 @@ impl<'a> Runner<'a> {
     pub fn new(build: &'a [u8]) -> Runner<'a> {
         Runner {
             build,
+            shooter: None,
             sp404_card: OnceLock::new(),
         }
+    }
+
+    /// Saves the scripts' screenshots with `shooter`.
+    pub fn shooter(mut self, shooter: Option<Shooter<'a>>) -> Runner<'a> {
+        self.shooter = shooter;
+        self
     }
 
     fn card(&self, source: Source) -> Result<Card, String> {
@@ -974,6 +1029,10 @@ impl<'a> Runner<'a> {
                     .map_err(|e| format!("{pad}: {e}"))
             }
             Action::PowerCycle(_) => unreachable!("run() power cycles"),
+            Action::Screenshot(shot) => match self.shooter {
+                Some(save) => save(m, shot),
+                None => Ok(()),
+            },
             Action::Wait(t) => wait(m, *t),
             Action::UntilDisplay { text, within } => {
                 let end = m.bus.now + within;
@@ -1242,8 +1301,12 @@ impl<'a> Runner<'a> {
 
 /// Runs `scripts` on `build`, as many at once as the host has cores; the results are in the
 /// order of `scripts`.
-pub fn run_all(build: &[u8], scripts: &[Script]) -> Vec<Result<String, String>> {
-    let runner = Runner::new(build);
+pub fn run_all<'a>(
+    build: &'a [u8],
+    scripts: &[Script],
+    shooter: Option<Shooter<'a>>,
+) -> Vec<Result<String, String>> {
+    let runner = Runner::new(build).shooter(shooter);
     let next = AtomicUsize::new(0);
     let results = Mutex::new(vec![None; scripts.len()]);
     let workers = std::thread::available_parallelism()
