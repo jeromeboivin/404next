@@ -1,7 +1,8 @@
 /* SP-404SX/A EXTRAfirmware: patterns while resampling (one translation unit: included by extra.c; DEV_NOTES "Patterns
    while resampling"). With resampling armed (RDY) or recording (REC), PATTERN SELECT opens Roland's pattern select
    page; a pattern chosen there starts, and an armed recording starts with it. PATTERN SELECT goes back to the
-   resampling page, where REC ends the recording, as stock; the pattern then stops. Roland's own code does the rest:
+   resampling page, where REC ends the recording, as stock; the pattern plays on (404Next, ADR 0008: upstream stops it;
+   our final REC also records at once, so RDY is not waited in: build.py LIVE_RESAMPLE). Roland's own code does the rest:
    the sampler doesn't depend on the page shown, and the resampling page's enter keeps an armed or running recording.
    chr_st.rsp: the pattern page was opened from resampling; set here, cleared when the play page is entered (every end
    of resampling goes there: chr_page_enter). All of it runs in the UI task but rsp_idle (Roland's MIDI sync start / continue). */

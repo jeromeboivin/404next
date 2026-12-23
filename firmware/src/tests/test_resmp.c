@@ -135,11 +135,11 @@ int main(void) {
   /* ---- the end: the play page */
   pens = 0; ptn_stops = 0; chr_st.rsp = 1; mock_page[0] = 0x0C12E044u; ptn_mode = 1; pen_mode = -2;
   chr_page_enter(mock_page, pen_orig);
-  CHECK(pens == 1 && ptn_stops == 1 && !chr_st.rsp, "the play page after resampling: the pattern stops, the flag goes");
+  CHECK(pens == 1 && !ptn_stops && !chr_st.rsp, "the play page after resampling: the pattern plays on (404Next), the flag goes");
   CHECK(pen_mode == 0, "  pattern mode off before the play page's enter (which sets its own), as resampling left it");
   ptn_modes = 0;
   chr_page_enter(mock_page, pen_orig);
-  CHECK(pens == 2 && ptn_stops == 1 && !ptn_modes, "  any other time: no pattern stopped, the mode untouched");
+  CHECK(pens == 2 && !ptn_stops && !ptn_modes, "  any other time: no pattern stopped, the mode untouched");
   chr_st.rsp = 0; smp_state = 3; idle_ans = 0;
   CHECK(rsp_idle(idle_orig) == 0, "  after it, a busy sampler blocks patterns again (Roland's)");
   printf("%d failures\n", fails);

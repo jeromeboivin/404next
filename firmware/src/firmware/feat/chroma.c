@@ -288,20 +288,18 @@ NOINLINE int chr_page_event(void *page, struct event *e, evfn orig) {
 typedef int (*pgfn)(void *page);
 NOINLINE int chr_page_enter(void *page, pgfn orig) {
     int r;
-    if (chr_st.rsp) {                               /* resampling with patterns ends: pattern mode off as resampling
-                                                       left it; the play page's enter sets its own */
+    if (chr_st.rsp) {                               /* resampling with patterns ends (resmp.c): pattern mode off as
+                                                       resampling left it; the play page's enter sets its own. 404Next:
+                                                       the pattern plays on (ADR 0008), where upstream stops it here */
         DIAG_TRACE(8, 0);
         R_PTNMODE(0);
     }
     r = orig(page);
+    chr_st.rsp = 0;
     chr_st.show = 1;
     chr_st.menu = 0;
     mute_st.open = 0;
     mute_st.eat = 0;                                /* a MARK / REC release owed to the mute menu went elsewhere */
-    if (chr_st.rsp) {                               /* resampling with patterns has ended (resmp.c): the pattern stops */
-        chr_st.rsp = 0;
-        R_PTNSTOP();
-    }
     return r;
 }
 NOINLINE int chr_page_refresh(void *page, pgfn orig) {
