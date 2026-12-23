@@ -71,6 +71,7 @@ static int rd(int f, void *b, int n) {
   }
   int k = flen[f] - fpos[f]; if (k > n) k = n; if (k < 0) k = 0; memcpy(b, fdata[f] + fpos[f], k); fpos[f] += k; return k; }
 static int wr(int f, const void *b, int n) { if (fpos[f] + n > 1600) abort(); memcpy(fdata[f] + fpos[f], b, n); fpos[f] += n; if (fpos[f] > flen[f]) flen[f] = fpos[f]; fwrites++; fw[f]++; fseq[f] = fwrites; return n; }
+static char made[40]; static int mkd(const char *p) { strncpy(made, p, 39); return 0; }
 static int cardok(void) { return !card_busy; }
 static unsigned char smp[120];                           /* a sample file exists for this pad number */
 static int bad_close;                                    /* (opens: handles open on each pad's file, 2 per buffer) */
@@ -79,6 +80,7 @@ static void cl(int f) { if (f >= 1000) { if (f >= 1120 || opens[f - 1000] <= 0) 
 #define R_LOCK lk
 #define R_UNLOCK lk
 #define R_CREATE cr
+#define R_MKDIR mkd
 #define R_OPEN op
 #define R_READ rd
 #define R_WRITE wr

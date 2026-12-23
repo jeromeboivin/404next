@@ -483,7 +483,9 @@ static void pr_tick(int ms) {
     }
 }
 
+static int pr_backup(int slot, int cb, int (*job)(int slot, int cb)) { return job(slot, cb); }
+
 /* size and sum are filled in by src/tools/build.py */
 __attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
-    EXT_MAGIC, 0, 0, pr_open, pr_event, pr_refresh, pr_tick,
+    EXT_MAGIC, 0, 0, pr_open, pr_event, pr_refresh, pr_tick, pr_backup,
 };

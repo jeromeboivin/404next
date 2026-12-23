@@ -20,7 +20,7 @@
 | Mute groups | `/ROLAND/SP-404SX/SMPL/MUTEGRP.BIN` |
 | Chopped banks | `/ROLAND/SP-404SX/SMPL/CHOP.BIN` |
 | Pans | `/ROLAND/SP-404SX/SMPL/PAN.BIN` |
-| Sidechain | `/404NEXT/SIDECHN.BIN` |
+| Sidechain | `/ROLAND/SP-404SX/SMPL/SIDECHN.BIN` |
 | Drums | `/404NEXT/DRUMS.BIN` |
 
 The settings go with the card. They are saved about a second after you change them.
@@ -29,15 +29,15 @@ The settings go with the card. They are saved about a second after you change th
 
 | | Version 3.00 | Version 3.10 (coming, not tried on the machine yet) |
 |---|---|---|
-| **Backup Save** | Leaves out all these files | Includes the first five |
-| **Backup Load** | Erases the first five: speeds, chromatic banks, mute groups, chopped banks and pans go back to their defaults | Brings the first five back with the samples, at once |
-| Sidechain and drums | Neither saved nor erased | Neither saved nor erased |
+| **Backup Save** | Leaves out all these files | Includes them all |
+| **Backup Load** | Erases them: speeds, chromatic banks, mute groups, chopped banks and pans go back to their defaults | Brings them all back with the samples, at once |
 
-**NOTE:** In version 3.00, copy the whole card to a computer before a Backup Load. In both versions, copy the `404NEXT`
-folder yourself to keep the sidechain settings and the drums.
+**NOTE:** In version 3.00, copy the whole card to a computer before a Backup Load.
 
-**NOTE:** A backup made with version 3.00 or Roland's software holds no settings. After you load it, they are all at their
-defaults.
+**NOTE:** A backup made with version 3.00 or Roland's software holds no settings and no drums. After you load it, the
+settings are all at their defaults, the sidechain's too. The drums stay as they were.
+
+**NOTE:** The sidechain settings and the drums are in the backup only if `BROWSER.BIN` is in the `404NEXT` folder.
 
 ## Limits
 

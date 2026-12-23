@@ -843,11 +843,13 @@ static void fast_load(void) {
 }
 
 static int dr_init(const struct host *h) {
+    if (u.hooked) H->mix_unlink(&dr_link);       /* after a Backup Load: silent meanwhile */
     fast_load();                                 /* first: the FPU's stack is there too */
     H = h;
     load();
     dr_fp(init_fp, 0, 0);
     a.step = -1;
+    if (u.hooked) H->mix_link(&dr_link);
     ME(me_init();)
     return 0;
 }

@@ -1,7 +1,7 @@
 //! The sidechain (`docs/plans/sidechain-milestone.md`) in the emulator, where a scripted session cannot reach:
 //! the sidechain off leaves a pad bit for bit as it was, the key still turns the target down with an effect
 //! on, and a pattern resampled records the targets turned down. The settings are put on the card as
-//! `/404NEXT/SIDECHN.BIN`, read the first time the extension opens. Skipped when `official/` does not hold
+//! `SMPL/SIDECHN.BIN`, read the first time the extension opens. Skipped when `official/` does not hold
 //! the stock file, or when python3 or the SH cross compiler (`sh4-linux-gnu-gcc`, on PATH) is missing.
 
 use std::sync::OnceLock;
@@ -79,7 +79,8 @@ fn machine(settings: Option<&[u8]>, effects: bool) -> Option<Machine> {
         .clone();
     build.install(&mut card);
     if let Some(s) = settings {
-        card.write_file("/404NEXT/SIDECHN.BIN", s).unwrap();
+        card.write_file("/ROLAND/SP-404SX/SMPL/SIDECHN.BIN", s)
+            .unwrap();
     }
     let mut m = power_on(update, Some(card), &[]).unwrap();
     m.bus.wsp.set_effects(effects);

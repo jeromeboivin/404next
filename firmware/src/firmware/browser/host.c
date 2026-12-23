@@ -1,7 +1,7 @@
 /* 404Next: the host: loads the plugins from the card, keeps track of whose page is on, and gives them what they
    share (../plugin.h). Included by browser.c: the browser is page 0, always there.
 
-   The plugins load when the extension opens for the first time after power-on, and stay. From then on the host's
+   The plugins load when the extension opens for the first time after power-on, or at a Backup Save or Load, and stay. From then on the host's
    entry stands in front of the fork's 100 ms tick, so a plugin gets its tick with its page off too: the sidechain and
    the drums work, and save, while 1.07's own pages are on. A file that is missing, for another version or damaged is
    left out, and its page can't be chosen.
@@ -216,6 +216,7 @@ static int m_ptnev(void *page, struct event *e) {
 /* The fork's tick, then the plugins'. */
 static int h_tick(int ret, int ms) {
     int r = hs.tick(ret, ms), p;
+    mix_keep();
     for (p = 1; p < PG_N; p++) if (h_has(p)) PLG(p)->tick(ms);
     return r;
 }
@@ -241,20 +242,82 @@ static void h_load(int p) {
     if (!h->init(&host)) hs.has |= 1u << p;
 }
 
+/* ------------------------------------------------------------------ backups */
+
+/* 1.07's Backup Save lists the files of SMPL and PTN whose names its filter passes, adds up their sizes, compares that
+   with the card's free space, and packs each file with its path. Backup Load deletes both folders and writes each file
+   back to its path (docs/DEV_NOTES.md, "Backups"; the fork's settings files go in through the same filter). Ours:
+   - The sidechain's file is in SMPL: k_name has the filter pass it. A Load deletes it, so a backup without it gives the
+     defaults.
+   - The drums' is in /404NEXT, which a Load leaves alone: a backup without it leaves the drums as they are. k_free, in
+     place of Save's call for the free space, adds it to the list. At the end of it, though 1.07 sorted the list by path:
+     a Load gives up at a file it can't create, and on a card without /404NEXT all the others are back by then. */
+#define BK_SAVE    0x0C08135Cu   /* 1.07's Backup Save */
+#define BK_NAME    ((void * volatile *)0x0C081138)     /* the filter's strcmp (EXTRAfirmware's bk_stub is there) */
+#define BK_FREE    ((void * volatile *)0x0C081410)     /* Save's call for the free space */
+#define R_CARDFREE ((int (*)(unsigned *hi, unsigned *lo))0x0C0D2E44)
+#define BK_LIST    ((char (*)[256])0x0C164FD4)         /* the files' paths */
+#define BK_MAX     256
+#define BK_HEAD    262           /* what each file takes on top of its bytes: path, length, sum */
+
+static const char p_drbank[] = "/404NEXT/DRUMS.BIN";
+static const char n_sidechain[] = "SIDECHN.BIN";
+static int (*k_strcmp)(const char *name, const char *ref);
+
+static __attribute__((used)) int k_name(const char *name, const char *ref) {
+    const char *a = name, *c = n_sidechain;
+    while (*a && *a == *c) a++, c++;
+    return *a == *c ? 0 : k_strcmp(name, ref);
+}
+ROM_STUB(k_namestub, k_name);
+
+/* Save's words just before the first of the two it gives here: the number of files, their size (high and low word). */
+static __attribute__((used)) int k_free(unsigned *hi, unsigned *lo) {
+    unsigned *n = hi - 4, *size = hi - 3, st[5];
+    const char *s = p_drbank;
+    char *d;
+    if (*n < BK_MAX && R_STAT(p_drbank, st) >= 0) {
+        for (d = BK_LIST[(*n)++]; (*d = *s); d++) s++;
+        st[1] += BK_HEAD;
+        size[1] += st[1];
+        size[0] += size[1] < st[1];
+    }
+    return R_CARDFREE(hi, lo);
+}
+ROM_STUB(k_freestub, k_free);
+
+/* The plugins and the hooks, once. */
+static void h_up(void) {
+    int p;
+    if (hs.up) return;
+    hs.up = 1;
+    hs.ptnev = *PTN_EVENT;
+    *PTN_EVENT = m_ptnev;
+    k_strcmp = (int (*)(const char *, const char *))*BK_NAME;
+    *BK_NAME = (void *)k_namestub;
+    if (*BK_FREE == (void *)R_CARDFREE) *BK_FREE = (void *)k_freestub;
+    if (TICK_LITS[2] == ROM_TICK) {
+        for (p = 1; p < PG_N; p++) h_load(p);
+        hs.tick = (tickfn)TICK_LITS[3];
+        TICK_LITS[3] = (unsigned)h_tick;
+    }
+}
+
+/* Backup Save or Load: the plugins' changes written first; after a Load, whatever came of it, their files read again. */
+static int x_backup(int slot, int cb, int (*job)(int slot, int cb)) {
+    int p, r;
+    h_up();
+    for (p = 1; p < PG_N; p++) if (h_has(p)) PLG(p)->tick(1000);
+    r = job(slot, cb);
+    if ((unsigned)job != BK_SAVE)
+        for (p = 1; p < PG_N; p++) if (h_has(p)) PLG(p)->init(&host);
+    return r;
+}
+
 /* ------------------------------------------------------------------ the extension's entry points (../ext.h) */
 
 static void x_open(void) {
-    int p;
-    if (!hs.up) {
-        hs.up = 1;
-        hs.ptnev = *PTN_EVENT;
-        *PTN_EVENT = m_ptnev;
-        if (TICK_LITS[2] == ROM_TICK) {
-            for (p = 1; p < PG_N; p++) h_load(p);
-            hs.tick = (tickfn)TICK_LITS[3];
-            TICK_LITS[3] = (unsigned)h_tick;
-        }
-    }
+    h_up();
     hs.ptn = hs.asked;
     hs.asked = 0;
     if (hs.ptn && h_has(PG_STEPS)) hs.sel = PG_STEPS;
@@ -272,5 +335,5 @@ static void x_tick(int ms) { if (hs.page == PG_BROWSER) b_tick(ms); }
 
 /* size and sum are filled in by src/tools/build.py */
 __attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
-    EXT_MAGIC, 0, 0, x_open, x_event, x_refresh, x_tick,
+    EXT_MAGIC, 0, 0, x_open, x_event, x_refresh, x_tick, x_backup,
 };

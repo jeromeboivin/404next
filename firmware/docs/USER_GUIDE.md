@@ -392,13 +392,16 @@ lights. Press it again to switch the input off.
 ## Backups
 
 Roland's **Backup Save** includes the settings files (`VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`,
-`PAN.BIN`), and **Backup Load** restores them along with the samples, straight away (no power cycle needed). A
-change made just before Backup Save is written first, so it is in the backup.
+`PAN.BIN`), the sidechain's settings (`SIDECHN.BIN`) and the drums' sounds and patterns (`DRUMS.BIN`). **Backup Load**
+restores them along with the samples, straight away (no power cycle needed). A change made just before Backup Save is
+written first, so it is in the backup. Drums that play stop at the end of a Backup Load.
 
 - **A backup made with 3.00 or Roland's firmware has no settings files:** loading it brings back its samples with every
-  setting at its default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`).
-- **The files in `/404NEXT`** (the sidechain's settings, the drums) are not in backups: a Backup Save leaves them out and a
-  Backup Load leaves those on the card as they are. Copy them on a computer.
+  setting at its default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`, the sidechain off with
+  no key). **The drums stay as they are.**
+- **The sidechain and the drums need `BROWSER.BIN`** in `/404NEXT`: without it, a Backup Save leaves them out.
+- **Loading such a backup with Roland's firmware** brings back the samples and patterns. If the card has no `404NEXT`
+  folder, the drums are left out, and the unit must be switched off and on afterwards.
 - **With 3.00, a Backup Load erases the settings on the card**, also when the backup was made with 3.10. On 3.00, copy the
   whole card to a computer before a Backup Load.
 
@@ -550,13 +553,14 @@ by ear. A release in time with the tempo gives the classic pump.
 
 ### Saving
 
-The settings and roles are saved on the card in `/404NEXT/SIDECHN.BIN`, half a second after your last change,
-and come back after a power cycle.
+The settings and roles are saved on the card in `/ROLAND/SP-404SX/SMPL/SIDECHN.BIN`, half a second after your last
+change, and come back after a power cycle. They are [in backups](#backups). (Test versions of 3.10 kept the file in
+`/404NEXT`; it is moved the first time you open the menu.)
 
 ### How it differs from the MkII
 
 - **It starts when you first open the menu.** After power-on, nothing is turned down until you open the
-  menu once with SHIFT + SUB PAD. From then on it works until power-off, the menu closed or not.
+  menu once with SHIFT + SUB PAD (a Backup Save or Load starts it too). From then on it works until power-off, the menu closed or not.
 - **It acts before the effects.** The MkII turns its target bus down after that bus's effect; here the target pads
   are turned down before the effect, so a delay's or reverb's tail is not ducked, and the keys are heard as the pads
   play, before any effect.
@@ -759,7 +763,7 @@ the chain, tempo and swing. It takes about 35 seconds.
 ### Saving
 
 Everything is saved on the card by itself, half a second after your last change, in `/404NEXT/DRUMS.BIN`. Copy that file
-to keep a set; delete it to go back to the first sounds and patterns.
+to keep a set; delete it to go back to the first sounds and patterns. [Backups](#backups) hold it.
 
 ## What else changes
 
@@ -778,7 +782,6 @@ to keep a set; delete it to go back to the first sounds and patterns.
   each pad's saved speed is matched to its sample by a short fingerprint. Very rarely (about 1 in 255) a
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
-- Backups don't hold the files in `/404NEXT` (the sidechain's settings, the drums): see [Backups](#backups).
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
 - Known issue, rare: under heavy `POL` load (many notes at octave +2 on a long sample, reverse on) a note has once
   kept sounding, with other pads not responding. Turning CTRL 2 to `OFF` in the chromatic menu ends it. If it happens

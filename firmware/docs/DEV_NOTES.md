@@ -3434,3 +3434,33 @@ To try on hardware: a pattern started with the recording, alone and over another
 start of the pad; the same with a delay or reverb on (its tail is in the pad); each effect button and MFX turned on while
 the destination is chosen, while recording, and on the pattern page, then a pad played and the button again; the effect on
 the input with EXT SOURCE on; EXT SOURCE turned on before the recording; a slow card.
+
+## Backups with the sidechain and the drums (3.10, stage 6; emulator only)
+
+Code: `browser/host.c`, "backups", with the loading in `ext.c` (ext_load) and `feat/backup.c` (bk_job). How 1.07's own
+backups work is in "Backups" above; found since:
+
+- **Any path can be packed.** Save (0x0C08135C) builds its list at 0x0C164FD4, 256 paths of 256 characters, sorts it by
+  path, adds up the sizes (262 bytes more a file, and 1 MB), compares the sum with the card's free space (0x0C0D2E44, through its
+  own literal 0x0C081410), then opens each path. In a container the path has no first `/`, and each pair of bits of its
+  bytes is swapped, as in all the container. Load puts the `/` back and creates the file, wherever it is.
+- **Load gives up at the first file it can't create**, and it creates no folder. By then SMPL and PTN are deleted. So a file
+  in another folder must be the last: k_free adds `DRUMS.BIN` in the call for the free space, after the sort (by path,
+  `/404NEXT` would come before `/ROLAND`, and a card without the folder would lose every sample). 1.07 itself, on such a card,
+  restores all but the drums, shows nothing special, and doesn't read PAD_INFO again (the page does that only after a
+  whole Load): a power cycle does. Ours makes the folder first: bk_job, when the extension isn't there.
+- **The words k_free changes** are Save's own, just before the two it passes (its stack: the count at +16, the sum at +20
+  and +24, the free space at +32 and +36).
+- **A Save needs an empty slot;** the page doesn't let a used one be chosen.
+- **1.07 stops and restarts its audio around a Load** (0x0C08FCF0, 0x0C08FCE4), and the mixer pointer 0xFFF80F94 is its own
+  mixer's again afterwards. The sidechain, linked by its own account, was out of the chain until power-off, before this
+  stage too. mix_keep (`browser/mixchain.h`) puts the chain back from the tick. A reverse and a resample leave the pointer
+  alone (checked).
+- **The extension is loaded by a Save or a Load** if it wasn't yet: 9.6 KB, then the plugins, once. This is what takes the
+  code out of the update file, which keeps 108 bytes of it. The tick loop is off, as for the fork's own files.
+- **Not covered:** a change in the drums made while a Load runs (the pads do nothing then), and a card whose folder is there
+  but not `BROWSER.BIN`: its Save leaves both files out, its Load brings both back.
+
+To try on hardware (copy the card first): a Save with a chopped bank, a sidechain and the drums on it, all changed, and a
+Load: all as saved, at once; the sidechain heard; the same with the drums playing during the Load; the Save as the first
+thing after power-on; a backup of 3.00 or 1.07: the drums as they were, the sidechain off; a nearly full card: `FUL`.

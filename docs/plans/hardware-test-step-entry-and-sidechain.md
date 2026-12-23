@@ -10,7 +10,7 @@ heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two t
 ## What you need
 
 - The SP-404A on its AC adaptor, and an SD card it formatted, **backed up first** (step
-  entry writes pattern files, `ROLAND/SP-404SX/PTN/`; the sidechain writes `/404NEXT/SIDECHN.BIN`).
+  entry writes pattern files, `ROLAND/SP-404SX/PTN/`; the sidechain writes `ROLAND/SP-404SX/SMPL/SIDECHN.BIN`).
 - From one build of this branch: the update file, flashed, and `BROWSER.BIN`, `STEPS.PLG` and `SIDECHN.PLG` in the
   card's `/404NEXT` folder. The two features are plugins now ([ADR 0009](../adr/0009-plugins-on-the-card.md)), which
   need the memory this update file sets aside: 3.00's update file refuses this `BROWSER.BIN`, and the other way

@@ -10,8 +10,9 @@
    gain, each shown for a second; REC turns the sidechain on and off (REC lit: on); CANCEL or SHIFT + SUB PAD
    goes back to the menu. The display shows S.on or S.oF, or while the targets are turned down by 1 dB or more,
    by how much (-12). Panel pads don't play on the page; patterns and MIDI do. The settings are kept in
-   /404NEXT/SIDECHN.BIN, written half a second after the last change, and read the first time the extension opens
-   after power-on: the sidechain works from then on, the extension closed or not.
+   /ROLAND/SP-404SX/SMPL/SIDECHN.BIN, where backups take it with the samples (../browser/host.c), written half a second
+   after the last change, and read the first time the extension opens after power-on: the sidechain works from then on,
+   the extension closed or not. Development builds of 3.10 kept them in /404NEXT: found there, they move.
 
    The sound. While the sidechain is on and a pad is a key, the mixer pointer runs sc_stub (mixchain.h). For each
    block of 32 frames it adds up the key voices' samples as 1.07's mixer will (sample x level x gain >> 17), takes
@@ -51,7 +52,8 @@ struct sc_file {
     unsigned char role[PADS];
 };
 
-static const char sc_path[] = "/404NEXT/SIDECHN.BIN";
+static const char sc_path[] = "/ROLAND/SP-404SX/SMPL/SIDECHN.BIN";
+static const char sc_old[] = "/404NEXT/SIDECHN.BIN";
 static const char t_scon[] = "S.ON";
 static const char t_scoff[] = "S.OF";
 
@@ -60,6 +62,7 @@ static struct {
     struct duck d;
     volatile int keys;           /* pads that are keys, with the sidechain on: the hook is linked */
     int dirty;                   /* dirty: ms since an unsaved change, 0 none */
+    int old;                     /* the settings came from the old place: deleted there once written in the new one */
     int bank, leds, show;        /* the bank shown, 0..9; the LEDs need setting; refreshes left showing txt */
     reqfn req;
     char txt[5];
@@ -132,28 +135,47 @@ static void sc_defaults(void) {
     sc.f.set.rel = 128;          /* 160 ms */
 }
 
-static void sc_load(void) {
-    int n = 0, fd, p;
+/* -1: no such file; 0: not good; 1: read. */
+static int sc_read(const char *path) {
+    int n = -1, fd;
     R_LOCK(14);
-    fd = R_OPEN(sc_path, 1);
+    fd = R_OPEN(path, 1);
     if (fd >= 0) { n = R_READ(fd, &sc.f, sizeof sc.f); R_CLOSE(fd); }
     R_UNLOCK(14);
-    if (n != (int)sizeof sc.f || sc.f.magic != SC_MAGIC || sc.f.on > 1 || sc.f.set.gain > 60) sc_defaults();
+    if (fd < 0) return -1;
+    return n == (int)sizeof sc.f && sc.f.magic == SC_MAGIC && sc.f.on <= 1 && sc.f.set.gain <= 60;
+}
+
+static void sc_forget(void) {
+    sc.old = 0;
+    R_LOCK(14);
+    R_DELETE(sc_old);
+    R_UNLOCK(14);
+}
+
+static void sc_load(void) {
+    int p;
+    sc.dirty = sc.old = sc_read(sc_old) == 1;
+    if (sc_read(sc_path) == 1) {
+        if (sc.old) sc_forget();
+        sc.dirty = 0;
+    } else if (!sc.old || sc_read(sc_old) != 1) sc_defaults();
     for (p = 0; p < PADS; p++)
         if (sc.f.role[p] > ROLE_KEEP) sc.f.role[p] = ROLE_TARGET;
     sc_apply();
 }
 
 static void sc_tick(int ms) {
-    int fd;
+    int fd, n = 0;
     if (!sc.dirty) return;
     sc.dirty += ms;
     if (sc.dirty <= SC_QUIET || !R_CARDOK()) return;
     sc.dirty = 0;                /* a change made while writing is written next time */
     R_LOCK(14);
     fd = R_CREATE(sc_path);
-    if (fd >= 0) { R_WRITE(fd, &sc.f, sizeof sc.f); R_CLOSE(fd); }
+    if (fd >= 0) { n = R_WRITE(fd, &sc.f, sizeof sc.f); R_CLOSE(fd); }
     R_UNLOCK(14);
+    if (sc.old && n == (int)sizeof sc.f) sc_forget();
 }
 
 /* ------------------------------------------------------------------ the page (UI task) */

@@ -181,4 +181,4 @@ The PO-32 sends and receives all its sounds and patterns as audio. It takes abou
 ## Saving
 
 Everything is saved by itself in `/404NEXT/DRUMS.BIN`. Copy that file to keep a set. Delete it to get the first sounds
-and patterns back.
+and patterns back. [Backup Save](12-other-changes.md#backups) includes it.
