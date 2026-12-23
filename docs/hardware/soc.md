@@ -79,7 +79,7 @@ boot (E4) has to do the same.
 | ADC | ADDRA–ADDRD, ADCSR (0xFFFE5800) | multi mode on AN0–AN3 every 10 ms, ADI interrupt (vector 171): CTRL 3, CTRL 2, CTRL 1 and the supply voltage (E7, `panel.md`) | yes (MSTP32) |
 | SCIF0 | SCSMR, SCBRR, SCSCR, SCFSR, SCFCR, SCFDR, SCLSR, SCEMR (0xFFFE8000) | MIDI IN only (31,566 baud, receiver and RXI0/ERI0/BRI0; the transmitter is never enabled) (E8, `midi.md`) | yes (MSTP47) |
 | CMT0 | CMSTR, CMCSR0, CMCNT0, CMCOR0 (0xFFFEC000) | 1 ms system tick, interrupt level 7. The handler (0x0C0E6210) reloads CMCOR0 on every tick: 4166 twice, then 4165, a 4,166.67-count average, which is exactly 1 ms at Pφ = 33.333 MHz. | yes (MSTP42) |
-| IIC3 channel 1 | ICCR1, ICCR2, ICMR, ICIER, ICSR, ICDRT (0xFFFEE400) | one device, 7-bit address 0x20, written with a 16-bit register address then data, by polling (no interrupts). Boot writes 10 bytes at register 0x0000; later, register 0x0005 counts down from 0xFE, like a level fade. Likely the audio codec (E9). | yes (MSTP56) |
+| IIC3 channel 1 | ICCR1, ICCR2, ICMR, ICIER, ICSR, ICDRT (0xFFFEE400) | one device, 7-bit address 0x20, written with a 16-bit register address then data, by polling (no interrupts). Boot writes 10 bytes at register 0x0000; then registers 0x0005 and 0x0006 carry the red and blue levels of the illumination around the display: a PWM generator ([panel.md](panel.md)). | yes (MSTP56) |
 | SDHI | 0xFFFF3000–0xFFFF30F0 | SD card: TMIO layout plus EXT_SWAP (0xF0); card detect on SDHI3 (228), access on SDHI0 (229), level 7; PIO through SD_BUF0, no DMA (E6, `sd.md`) | no: the bootloader enables it |
 | Cache | address arrays 0xF0000000 (instruction), 0xF0800000 (operand) | cache purge | – |
 

@@ -1,11 +1,12 @@
 //! I²C bus interface 3 (IIC3, SH7263 hardware manual section 15), master mode only, four
 //! channels.
 //!
-//! A minimal model: bytes go out (or come in) at once, every byte is acknowledged, and no slave
-//! is modelled, so received bytes are 0xFF (an idle bus). Each transfer between a start and a
-//! stop condition is kept in [`Iic3::log`]: E9 and later steps identify the devices from it
-//! (1.07 writes to address 0x20 on channel 1 during boot).
+//! A minimal model: bytes go out (or come in) at once, every byte is acknowledged, and nothing
+//! answers, so received bytes are 0xFF (an idle bus). Each transfer between a start and a stop
+//! condition is kept in [`Iic3::log`]. What 1.07 writes to address 0x20 on channel 1 goes to
+//! [`Iic3::illumination`].
 
+use crate::illum::{self, Illumination};
 use crate::regs::Regs;
 
 pub const BASE: u32 = 0xFFFE_E000;
@@ -76,6 +77,7 @@ impl Channel {
 pub struct Iic3 {
     ch: Vec<Channel>,
     pub log: Vec<Transfer>,
+    pub illumination: Illumination,
 }
 
 impl Default for Iic3 {
@@ -89,6 +91,7 @@ impl Iic3 {
         Iic3 {
             ch: (0..CHANNELS).map(|_| Channel::new()).collect(),
             log: Vec::new(),
+            illumination: Illumination::default(),
         }
     }
 
@@ -188,6 +191,9 @@ impl Iic3 {
         if let Some(bytes) = self.ch[i].current.take()
             && !bytes.is_empty()
         {
+            if i as u8 == illum::CHANNEL {
+                self.illumination.transfer(&bytes);
+            }
             if self.log.len() == LOG_LIMIT {
                 self.log.remove(0);
             }

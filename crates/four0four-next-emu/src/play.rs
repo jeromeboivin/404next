@@ -25,7 +25,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+    self, Align2, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, Rgba, Sense, Shape, Stroke,
+    StrokeKind, Vec2,
 };
 use four0four_next_machine::card::Card;
 use four0four_next_machine::clock::{CPU_HZ, ms};
@@ -203,6 +204,8 @@ struct View {
     /// Each control's LED level and whether it is held, in the order of the controls.
     lights: Vec<(f32, bool)>,
     segments: [u8; 3],
+    /// The red and blue duties of the illumination around the display.
+    illumination: [u8; 2],
     /// CTRL 1–3, by index in [`KNOBS`], 0 to 1.
     knobs: Vec<f32>,
     /// The popups' counters.
@@ -333,7 +336,7 @@ impl Player {
         card_out: Option<String>,
         capture: Option<Capture>,
     ) -> Result<Player, String> {
-        let mut art = Art::load()?;
+        let mut art = Art::load_dark()?;
         let mut controls = Vec::new();
         let all = BUTTONS
             .iter()
@@ -467,6 +470,11 @@ impl Player {
             })
             .collect();
         v.segments = if powered { panel.segments(now) } else { [0; 3] };
+        v.illumination = if powered {
+            m.bus.iic3.illumination.levels()
+        } else {
+            [0; 2]
+        };
         v.knobs = KNOBS
             .iter()
             .map(|(_, i)| m.bus.adc.inputs[*i] as f32 / 1023.0)
@@ -769,6 +777,15 @@ impl Player {
             }
         }
 
+        // The illumination around the display.
+        if let Some(colour) = glow(self.view.illumination)
+            && let (Some(disc), Some(display)) =
+                (self.art.rect("illumination"), self.art.rect("display"))
+        {
+            let (disc, display) = (screen_rect(disc), screen_rect(display));
+            p.add(halo(disc.center(), disc.width() / 2.0, display, colour));
+        }
+
         // The display.
         for (i, bits) in self.view.segments.iter().enumerate() {
             if let Some(r) = self.art.rect(&format!("digit-{i}")) {
@@ -949,6 +966,49 @@ impl Drop for Player {
             Err(e) => eprintln!("{path}: {e}"),
         }
     }
+}
+
+/// The light the illumination adds at its brightest, from the red and blue duties; `None` when
+/// both are off. The duties are shares of light, mixed before the screen's gamma. The red LEDs
+/// look orange-red on the unit.
+fn glow([red, blue]: [u8; 2]) -> Option<Rgba> {
+    if red == 0 && blue == 0 {
+        return None;
+    }
+    let (red, blue) = (f32::from(red) / 255.0, f32::from(blue) / 255.0);
+    Some(
+        Rgba::from(Color32::from_rgb(255, 70, 20)) * red
+            + Rgba::from(Color32::from_rgb(50, 90, 255)) * blue,
+    )
+}
+
+/// `colour` as light added over a disc of `radius` around `centre`, outside the `display`,
+/// fading towards the rim.
+fn halo(centre: Pos2, radius: f32, display: Rect, colour: Rgba) -> Shape {
+    const STEPS: u32 = 96;
+    // How much of the light there is at each share of the way from the display to the rim.
+    const RINGS: [(f32, f32); 4] = [(0.0, 0.9), (0.4, 0.75), (0.75, 0.4), (1.0, 0.08)];
+    let mut mesh = Mesh::default();
+    for step in 0..STEPS {
+        let angle = step as f32 / STEPS as f32 * std::f32::consts::TAU;
+        let dir = Vec2::new(angle.cos(), angle.sin());
+        let half = display.size() / 2.0;
+        let edge = (half.x / dir.x.abs().max(1e-6)).min(half.y / dir.y.abs().max(1e-6));
+        for (at, share) in RINGS {
+            let [r, g, b, _] = Color32::from(colour * share).to_array();
+            let distance = edge + (radius - edge) * at;
+            mesh.colored_vertex(centre + dir * distance, Color32::from_rgb_additive(r, g, b));
+        }
+    }
+    let rings = RINGS.len() as u32;
+    for step in 0..STEPS {
+        let (here, next) = (step * rings, (step + 1) % STEPS * rings);
+        for i in 0..rings - 1 {
+            mesh.add_triangle(here + i, here + i + 1, next + i);
+            mesh.add_triangle(next + i, here + i + 1, next + i + 1);
+        }
+    }
+    Shape::mesh(mesh)
 }
 
 /// Draws a 7-segment digit (segments a–g on bits 0–6, the dot on bit 7) in `r`, slanted.

@@ -144,6 +144,46 @@ fn sub_pad_lights_while_held_and_ext_source_toggles() {
     assert!(!lit(&mut m, b("EXT SOURCE")));
 }
 
+/// The most red and blue the illumination shows over `t`.
+fn brightest(m: &mut Machine, t: u64) -> [u8; 2] {
+    let mut most = [0u8; 2];
+    for _ in 0..t / ms(10) {
+        wait(m, ms(10)).unwrap();
+        let now = m.bus.iic3.illumination.levels();
+        most = [most[0].max(now[0]), most[1].max(now[1])];
+    }
+    most
+}
+
+/// FUNC + pad 7 sets the illumination with CTRL 3, and shows it while the knob turns.
+#[test]
+fn illumination_setting_picks_the_colours() {
+    let Some(stock) = stock() else { return };
+    let mut m = play_page(&stock);
+    m.bus.button(b("FUNC"), true);
+    wait(&mut m, ms(100)).unwrap();
+    tap(&mut m, b("7")).unwrap();
+    m.bus.button(b("FUNC"), false);
+    for (knob, text, colours) in [
+        (0, "oFF", [false, false]),
+        (800, " r ", [true, false]),
+        (600, " b ", [false, true]),
+        (256, "r b", [true, true]),
+    ] {
+        m.bus.knob(2, knob);
+        // Longer than a fade, so the colour before has gone.
+        wait(&mut m, ms(2500)).unwrap();
+        assert!(display(&mut m).reads(text), "{text}: {}", display(&mut m));
+        // A full cycle of the two colours at the card's default tempo.
+        let most = brightest(&mut m, ms(5000));
+        assert_eq!(most.map(|v| v > 200), colours, "{text}: {most:?}");
+        assert!(
+            most.iter().zip(colours).all(|(&v, on)| on || v == 0),
+            "{text}: {most:?}"
+        );
+    }
+}
+
 /// FUNC + pad 3 imports from /ROLAND/IMPORT; with nothing there, 1.07 says `EMP`.
 #[test]
 fn import_with_an_empty_folder_shows_emp() {

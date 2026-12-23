@@ -4,7 +4,8 @@
 //!
 //! So far (milestone steps E4–E10): the memory map with SDRAM, on-chip RAM and the NOR flash,
 //! direct boot and power cycles, latched configuration registers, the interrupt controller, the
-//! CMT and MTU2 timers, the DMAC, a minimal I²C interface, the SD host with an SD card and its
+//! CMT and MTU2 timers, the DMAC, a minimal I²C interface with the illumination's PWM
+//! generator on it, the SD host with an SD card and its
 //! FAT contents, the I/O ports with the panel (keys, LEDs, display) and the A/D converter with
 //! the knobs, MIDI IN on SCIF0 with MIDI files, the WSP's audio path with WAV files, all on a
 //! deterministic clock; operating the panel (`operate`); stand-ins for devices later steps model,
@@ -21,6 +22,7 @@ pub mod dmac;
 pub mod flash;
 pub mod gate;
 pub mod iic3;
+pub mod illum;
 pub mod intc;
 pub mod machine;
 pub mod midi;
