@@ -1,0 +1,41 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/06-live-resample.toml
+name = "manual: live resample"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { tap = "PATTERN SELECT" },
+  { until_display = "Ptn", within = "2s" },
+  { tap = "1" },
+  { wait = "500ms" },
+  { screenshot = "resample-pattern-playing", mark = ["PATTERN SELECT", "1"] },
+  { tap = "PATTERN SELECT" },
+  { wait = "300ms" },
+  { tap = "RESAMPLE" },
+  { expect_display = "LEU" },
+  { screenshot = "resample-start", mark = ["RESAMPLE"] },
+  { tap = "REC" },
+  { screenshot = "resample-destination", mark = ["REC"] },
+  { tap = "2" },
+  { screenshot = "resample-pad", mark = ["2", "REC"] },
+  { tap = "REC" },
+  { expect_display = "rEC" },
+  { screenshot = "resample-recording", mark = ["REC"] },
+  { wait = "3s" },
+  { tap = "REC" },
+  { wait = "2s" },
+  { expect_dark = ["REC"] },
+  { screenshot = "resample-done", mark = ["2"] },
+]
+
+[sounds.hit]
+tone = 330.0
+seconds = 0.5
+
+[pads]
+A1 = "hit"
+
+[patterns.A1]
+bars = 2
+hits = ["A1@1.1.1", "A1@1.3.1", "A1@2.1.1", "A1@2.3.1"]

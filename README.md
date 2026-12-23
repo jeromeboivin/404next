@@ -10,7 +10,7 @@ tape, play a sample as a keyboard, chop a loop across the pads, choke your hi-ha
 
 **[Get v3.00](https://github.com/jeromeboivin/404next/releases/tag/v3.00)** ·
 **[Make the update file in your browser](https://jeromeboivin.github.io/404next/)** ·
-[User guide](firmware/docs/USER_GUIDE.md)
+[User manual](docs/manual/README.md) · [User guide](firmware/docs/USER_GUIDE.md)
 
 ## What it does
 
@@ -89,6 +89,7 @@ Curious, or want to help? The [developer guide](docs/DEVELOPERS.md) shows how to
 
 ## More
 
+- [User manual](docs/manual/README.md): each function step by step, with pictures
 - [User guide](firmware/docs/USER_GUIDE.md): every feature, button by button
 - [Install](firmware/docs/INSTALL.md) and [troubleshooting](firmware/docs/TROUBLESHOOTING.md)
 - [What's new](firmware/CHANGELOG.md) and [what's been tested on hardware](firmware/docs/STATUS.md)
