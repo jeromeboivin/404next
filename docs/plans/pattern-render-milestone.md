@@ -8,7 +8,12 @@
 
 Stock 1.07 stops the pattern when resampling starts and plays at most 4 mono or 2 stereo voices while it
 records. The terms are defined in `CONTEXT.md` (pattern, pass, resampling, live resample, pattern render,
-extension file). Release: **404Next 3.01**.
+extension file). Release: **404Next 3.10**.
+
+**Changed on 2026-12-23** ([3.10 milestone](v3.10-milestone.md)), and not rewritten below: the render opens from the
+features menu, not with RESAMPLE in pattern mode; it is a plugin of its own
+([ADR 0009](../adr/0009-plugins-on-the-card.md)), so R2 falls away; its speed is measured on the SP-404A before it is
+built; R6 is the 3.10 release.
 
 **Inputs:** milestone 2's extension loader and browser; the emulator and flash gate; the fork's C code
 (`firmware/`); Roland's 1.07 update file and the SP-404A manuals (local only).

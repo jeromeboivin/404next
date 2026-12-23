@@ -53,7 +53,7 @@ static int loaded[2], endk[2];           /* chunk each buffer holds (-1 none) / 
 static int target, nextc;                /* buffer the next refill writes, next chunk to read from the card */
 static int qrefill, qload;               /* sample task queues (one voice here) */
 static int underrun, stale, clobber, dbl, released;
-static int playing = 1;
+static int playing = 1, nearly;
 static void refill(void) {               /* 0x0C0912C8: next chunk into the target buffer */
   if (nextc >= NCH) { released++; return; }        /* Roland: -1, the task releases the pad */
   int b = target;
@@ -67,11 +67,11 @@ static void load1(void) {                /* 0x0C091464: buffer 1's first load */
 }
 static void m_runrefill(void){ while (qrefill) { qrefill--; refill(); } }   /* sample task, event 32   */
 static void m_runload(void){ while (qload) { qload--; if (playing) load1(); } }  /* sample task, event 4096 */
-static int ours;                         /* refills vari_fill made itself */
+static int ours, early;                  /* refills vari_fill made itself; of them, during the start */
 static int m_refill(void *feeder){ if (feeder != &o) { printf("bad feeder\n"); exit(1); } ours++; refill(); return 1; }
 #define R_REFILL m_refill
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 #include "ratio.c"
 
@@ -98,6 +98,7 @@ static int rfill(void *o_, s16 *L, s16 *R, int *flag, int *frames) {
 static int play(int stereo, int nstart, u32 *ratio) {
   H = stereo ? 16384 : 32768; C = stereo ? 6144 : 12288; NCH = 72; LEN = H + NCH * C;
   memset(&o, 0, sizeof o); o.voice = 4; o.pad = 7; o.chunks = NCH; memset(vari_vs, 0, sizeof vari_vs);
+  padinfo[7 * 32 + 22] = stereo ? 2 : 1;                                                  /* the pad's channels */
   loaded[0] = 0; endk[0] = 0; loaded[1] = -1; endk[1] = 1; target = 1; nextc = 1; o.load1 = 1;   /* init 0x0C0913A0 */
   qrefill = qload = underrun = stale = clobber = dbl = released = ours = 0; playing = 1;
   *ratio = chr_ratio(7, pad_ratio(7));
@@ -109,6 +110,7 @@ static int play(int stereo, int nstart, u32 *ratio) {
     if (b == 1) { if (o.load1) qload++; if (flag) refill(); }
     else if (b > 1 && flag) qrefill++;
   }
+  early = ours;                                      /* card reads vari_fill made itself inside the start */
   m_runrefill(); m_runload();                        /* the start buffered ~0.46 s: the task runs its queues first */
   while (rv) {                                       /* playback: fill a block, refill a flagged buffer */
     flag = 0; fr = 4096; rv = vari_fill(&o, L, R, &flag, &fr, rfill); blocks++;
@@ -117,6 +119,10 @@ static int play(int stereo, int nstart, u32 *ratio) {
     if (blocks > 100000) { printf("runaway\n"); exit(1); }
   }
   if (*ratio <= UNITY && ours) { printf("x%.3f: vari_fill refilled itself (%d)\n", *ratio / 65536.0, ours); exit(1); }
+  /* a faster note whose start (5 blocks at most) can't get past buffer 0 leaves buffer 1's first load to Roland's queue:
+     no card read of its own inside the start (chords of long samples start without a flam) */
+  if ((double)*ratio * 5 * 4096 / 65536 + 2 < H + C && early) {
+    printf("%s x%.3f: an early load inside the start\n", stereo ? "stereo" : "mono", *ratio / 65536.0); nearly++; }
   return !underrun && !stale && !clobber && !dbl && o.cursor >= LEN;
 }
 
@@ -138,6 +144,7 @@ int main() {
                                  nstart, stereo ? "stereo" : "mono", key, r / 65536.0, underrun, stale, clobber, dbl, o.cursor, LEN); }
     }
   }
+  if (nearly) { printf("%d notes read the card early inside their start\n", nearly); fails++; }
   printf("%d cases, %d failures\n", cases, fails);
   return fails != 0;
 }

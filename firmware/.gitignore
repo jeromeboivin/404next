@@ -5,10 +5,7 @@ official/*
 out/
 
 # build products
-src/firmware/ratio.c
-src/firmware/*.o
-src/firmware/*.elf
-src/firmware/*.map
+build/
 src/firmware/browser/*.o
 src/firmware/browser/*.elf
 src/firmware/browser/*.map

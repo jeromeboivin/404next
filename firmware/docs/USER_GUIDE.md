@@ -1,20 +1,27 @@
 # 404Next user guide
 
+> **This guide is for 3.10, in preparation**, which has only run in the emulator. The release, 3.00, has
+> [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
+
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds nine things, each with its own controls;
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds ten things, each with its own controls;
 everything else works as with Roland's firmware. The last four are in one [menu](#the-features-menu):
 
 | Feature | How to open it | Control |
 |---|---|---|
 | [Varispeed](#varispeed-ctrl-3) | Select a pad, press **TIME/BPM** | CTRL 3 |
-| [Chromatic mode](#chromatic-mode) | Play a pad, press **SHIFT + TIME/BPM** | CTRL 1 (MIDI channel), CTRL 2 (on / off), CTRL 3 (octave) |
+| [Chromatic mode](#chromatic-mode) | Play a pad, press **SHIFT + TIME/BPM** | CTRL 1 (MIDI channel), CTRL 2 (`OFF` / `MON` / `POL`), CTRL 3 (octave) |
 | [Mute groups](#mute-groups) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 1 |
 | [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
+| [Live resample](#live-resample) | **RESAMPLE** while a pattern plays | PATTERN SELECT (another pattern), EXT SOURCE (the input) |
 | [Sample browser](#sample-browser) | **SHIFT + SUB PAD**, CTRL 1 to `Lib`, **REC** | Pads, bank buttons, CTRL 1, REC, CANCEL |
 | [Step entry](#step-entry) | **SHIFT + SUB PAD**, CTRL 1 to `StP`, **REC** | Pads (steps), CTRL 1–3, REC, CANCEL |
 | [Drums](#drums) | **SHIFT + SUB PAD**, CTRL 1 to `drU`, **REC** | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
 | [Sidechain](#sidechain) | **SHIFT + SUB PAD**, CTRL 1 to `SdC`, **REC** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
+
+Also: chromatic notes and chop slices [in patterns](#chromatic-notes-and-slices-in-patterns), and the settings files [in
+Roland's backups](#backups).
 
 Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`, sidechain off) play bit-for-bit as stock.
 
@@ -73,12 +80,12 @@ semitone higher, up to pad 12 (+11). Empty pads in the bank play too.
 | Control | Display | Sets |
 |---|---|---|
 | CTRL 1 | `C 1` … `C16` | MIDI channel for this bank. Only channels that are free are offered (not the SP-404SX/A's own two MIDI channels: its channel for banks A–E and the next one for banks F–J; not another chromatic bank's). Picking a channel never turns the bank on or off. |
-| CTRL 2 | `OFF`, `MON` | Fully left (the left third) = `OFF`: the bank goes back to normal pads at once. `MON` = on, mono playback (poly will be added later); turning it back to `MON` uses CTRL 1's channel, or the first free one if another bank has taken it meanwhile. |
+| CTRL 2 | `OFF`, `MON`, `POL` | Left third = `OFF`: the bank goes back to normal pads at once. Middle third = `MON`: on, one note at a time. Right third = `POL`: on, polyphonic (see below). Turning the bank back on uses CTRL 1's channel, or the first free one if another bank has taken it meanwhile. |
 | CTRL 3 | `o-2` … `o 2` | Octave of the 12 pads: two octaves down to two octaves up |
 
 Press **TIME/BPM** to leave the menu (SHIFT + TIME/BPM in the menu keeps it open and turns the bank back on if it
-is `OFF`). With CTRL 2 at `OFF`, pressing another pad also leaves
-it, as on the TIME/BPM page; while the bank is chromatic, pads in the menu just play. To change the settings later, play a pad of that bank and press
+is `OFF`). With CTRL 2 at `OFF`, pressing another pad also leaves it, as on the TIME/BPM page; while the bank is
+chromatic, pads in the menu just play. To change the settings later, play a pad of that bank and press
 SHIFT + TIME/BPM again; opening the menu on a different pad of the bank makes that pad the source.
 
 ### Turning it off
@@ -90,8 +97,8 @@ SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM 
 
 ### Playing
 
-- **Pads:** the bank's 12 pads, as above, on the main screen, the TIME/BPM page and while resampling (`RDY` /
-  `REC`). The main screen shows `C.ON` when you select a chromatic bank and after each key you play.
+- **Pads:** the bank's 12 pads, as above, on the main screen, the TIME/BPM page and while
+  resampling (`rEC`). The main screen shows `C.ON` when you select a chromatic bank and after each key you play.
 - **MIDI:** on the bank's channel, note 60 (middle C) plays the sample at its own pitch; every note up or down
   is a semitone. The highest note that can play is B6 (note 95, about 7.5× speed); notes above it are silent.
   Low notes go all the way down to note 0 (very slow and dark). The octave setting applies to the pads only.
@@ -100,16 +107,37 @@ SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM 
 - **TIME/BPM and START/END/LEVEL pages:** pressing a pad of a chromatic bank plays it and keeps the page open.
 - **HOLD** works on every pad of a chromatic bank (it follows the source pad's GATE setting): each key latches
   like a normal pad, and pressing the sounding key again releases it.
-- **One note at a time per bank** for now: a new note cuts the previous one. With a loop pad, another key
+- **`MON`: one note at a time per bank**: a new note cuts the previous one. With a loop pad, another key
   switches to its note; the key that is sounding stops the loop when pressed again.
+- **`POL`: chords.** See [Polyphonic banks](#polyphonic-banks-pol) below.
+- **SUB PAD** replays the pitch last played from the bank's pads (not the source's own pitch).
 - **Varispeed** (CTRL 3 on the TIME/BPM page) of the source still applies and moves the whole keyboard.
 - **MARK** while a key sounds keeps that note's pitch.
 - **Recording a melody:** use RESAMPLE. Choose the destination as usual (pads behave as stock while you
-  choose); once the display shows `RDY` or `REC`, the pads are keys again and MIDI notes on chromatic banks'
-  channels play too. In fact every MIDI note plays there, like a pad press (the SP-404SX/A's own channel plays its
-  pads), and at `RDY` the first pad or MIDI note starts the recording. While choosing the destination, and while
-  sampling an external input, MIDI notes are ignored as on the stock SP-404SX/A. (Other MIDI notes are ignored while sampling or resampling, as on the stock SP-404SX/A.)
-- Pattern mode and pattern recording use normal pads; patterns record pads, not pitches.
+  choose); once it records, the pads are keys again and MIDI notes on chromatic banks' channels play too. In fact
+  every MIDI note plays there, like a pad press (the SP-404SX/A's own channel plays its pads). While choosing the
+  destination, and while sampling an external input, MIDI notes are ignored as on the stock SP-404SX/A. A pattern can be
+  recorded too: see [Live resample](#live-resample).
+- **Patterns** record the notes you play: see [Chromatic notes and slices in patterns](#chromatic-notes-and-slices-in-patterns).
+
+### Polyphonic banks (`POL`)
+
+With CTRL 2 in its right third (`POL`), the bank plays chords: from the pads, from MIDI on the bank's channel, or
+both, up to the SP-404SX/A's 12 voice channels: 12 notes of a mono sample, 6 of a stereo one (or of a mono one that
+is panned, which plays as two channels). As many play while resampling.
+
+- Each note is its pitch: a key and a MIDI note at the same pitch are the same note, and the latest one to start it
+  owns it, so only its release stops it (with GATE on). The same MIDI note twice restarts it.
+- Each note keeps its own velocity: a soft note stays soft when a louder one joins it.
+- **HOLD** latches pad keys as usual. MIDI notes ignore HOLD; a MIDI note at a latched key's pitch takes that note
+  over and the latch goes.
+- Changing the octave and pressing the same key again starts a new note at the new pitch alongside the old one.
+- **The bank's other 11 pads become a sample cache.** About a second after you choose `POL`, those pads go silent
+  (in patterns too): their memory holds the next ~9 seconds of the source (~4.5 s for a stereo sample), so chords of
+  long samples start together even at high octaves. About a second after you go back to `MON` or `OFF`, the 11 pads
+  play their own samples again, with their own settings. Delete, copy and exchange on them work as usual.
+- `POL` and chop mode exclude each other: the chop menu offers nothing on a `POL` bank (REC doesn't blink), and
+  `POL` on a chopped bank gives `MON`.
 
 ### Saving
 
@@ -193,7 +221,9 @@ them the same way.
 
 As in a chromatic bank, **only the slices play** from the pads and from MIDI on the SP-404SX/A's own channel: the
 pads above the last slice are silent, even those with a sample of their own, until chop mode is turned off.
-Pattern playback still plays every pad (patterns record pads, as with chromatic mode).
+A pattern recorded from slices plays the bank's slices (see
+[Chromatic notes and slices in patterns](#chromatic-notes-and-slices-in-patterns)); other pads in a pattern play as
+recorded.
 
 The main screen shows `X.ON` when you come to it on a chopped bank, when you select the bank with its bank button,
 and after each pad you press there (`C.ON` if the bank is also chromatic).
@@ -262,6 +292,7 @@ you turn CTRL 3.
 
 - **START/END/LEVEL** closes the menu for the main screen.
 - **The pad you're editing** plays and the menu stays open; so does a key of a chromatic bank.
+- **CANCEL** does nothing: the menu stays open with the pan as you set it.
 - **Any other pad or button** closes the menu and does what it normally does.
 - **SHIFT + TIME/BPM** switches to the chromatic menu, and SHIFT + START/END/LEVEL there comes back.
 
@@ -280,6 +311,73 @@ How it sounds:
 Pans are saved on the card in `/ROLAND/SP-404SX/SMPL/PAN.BIN`, about a second after a change, and come back at
 power-on. Like the speeds, a pan follows the **sample**: **copy** gives the new pad the same pan, **exchange** swaps
 them with the samples, and **deleting, recording over or importing** onto a pad sets it back to `C`.
+
+## Chromatic notes and slices in patterns
+
+Patterns record what you play on chromatic and chopped banks, including on the pattern record page:
+
+- **Chromatic notes** are recorded as pitches: the keys you play (with their octave), chords on `POL` banks, and MIDI
+  notes at any pitch on a chromatic bank's channel. When the pattern plays, each note plays the bank's source at
+  that pitch, and the pad of its key lights. If you change the bank's source, speed or start point, the pattern
+  follows. When the pattern stops, its notes stop with it, as its pads do (also one-shot ones); on a `POL` bank,
+  notes you play yourself on the keys or by MIDI keep playing.
+- **Chop slices** are recorded as slices: the pattern plays the bank's slices as they are when it plays, so after a
+  re-chop it plays the new slices, and notes for pads above the last slice are silent.
+- With chromatic mode or chop mode **turned off** on that bank, those notes are silent; turn it back on and the
+  pattern plays them again. Other pads in the same pattern play as usual.
+- Patterns recorded with 3.00 or Roland's firmware hold plain pad notes and play as before.
+- On Roland's firmware, 404Next 3.00 or an EXTRAfirmware before v2.40, these chromatic and slice notes are silent.
+
+## Live resample
+
+You can resample a pattern, with pads and the input over it. The pattern keeps playing, and you keep hearing it, while
+you choose the destination, while it records and after it.
+
+1. Start the pattern (PATTERN SELECT, then its pad), and press **PATTERN SELECT** again to go back to sample mode.
+2. Press **RESAMPLE**, set the level with CTRL 3 as usual, and press **REC**: the free pads blink.
+3. Press the destination pad, then **REC**: **the recording starts at once**, wherever the pattern is, and also when
+   nothing is playing. There is no wait at `RDY` for a first sound.
+4. Play pads over the pattern if you like.
+5. Press **REC** to end the recording. The pattern plays on.
+
+- **All 12 voices play** while recording, chords of a `POL` bank among them (Roland's firmware: 4 mono voices or 2 stereo
+  ones). This also applies to sampling from the inputs, which still stops the pattern.
+- While you choose the destination, pads that hold a sample stay silent, as on the stock SP-404SX/A.
+- A pattern note for the destination pad is silent (the pad is empty until the recording ends).
+
+### Changing the pattern while resampling
+
+1. While it records, press **PATTERN SELECT**: the pattern screen opens and the recording goes on.
+2. Choose a pattern with its pad (bank buttons work as usual). Effects and MFX work there too; other buttons do nothing
+   while resampling.
+3. Press **PATTERN SELECT** again to go back to the resampling screen, where the pads play and REC ends the recording.
+
+- PATTERN SELECT does nothing while you choose the destination.
+- **Effects** act on the pattern from when you open the pattern screen, on both screens, until you play a pad; then
+  they act on that pad, as on the stock SP-404SX/A.
+- If the recording reaches the time limit or the card is full while the pattern screen is shown, it ends as usual.
+
+### EXT SOURCE while resampling
+
+As on the SP-303, the external input can be part of a resample. While it records, press **EXT SOURCE** (or send MIDI note
+46 on the SP-404SX/A's channel): the input is heard and recorded together with the pads and patterns, and the button
+lights. Press it again to switch the input off.
+
+- Starting to resample switches the input off (Roland's set-up): turn EXT SOURCE on again once it records.
+- On the pattern screen EXT SOURCE presses are ignored, as in stock pattern mode; an input already on stays on.
+
+## Backups
+
+Roland's **Backup Save** includes the settings files (`VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`,
+`PAN.BIN`), and **Backup Load** restores them along with the samples, straight away (no power cycle needed). A
+change made just before Backup Save is written first, so it is in the backup.
+
+- **A backup made with 3.00 or Roland's firmware has no settings files:** loading it brings back its samples with every
+  setting at its default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`).
+- **The files in `/404NEXT`** (the sidechain's settings, the drums) are not in backups: a Backup Save leaves them out and a
+  Backup Load leaves those on the card as they are. Copy them on a computer.
+- **With 3.00, a Backup Load erases the settings on the card**, also when the backup was made with 3.10. On 3.00, copy the
+  whole card to a computer before a Backup Load.
 
 ## The features menu
 
@@ -513,9 +611,9 @@ again from the top.
   to the menu, and once more closes it. In pattern mode the pattern plays from its pad as any other.
 - **SHIFT + CANCEL** goes back to the pattern pads without saving.
 - A pattern saved with no steps left is deleted: its pad shows as empty.
-- Chromatic notes and chop slices recorded in a pattern by EXTRAfirmware 2.40 or later belong to no sample here. They are
-  kept when the pattern is saved, though 404Next doesn't play them. HOLD shows their steps; only what clears every sample
-  removes them, and swing moves them with the rest.
+- [Chromatic notes and chop slices](#chromatic-notes-and-slices-in-patterns) recorded in a pattern belong to no sample
+  here. They play, and are kept when the pattern is saved. HOLD shows their steps; only what clears every sample removes
+  them, and swing moves them with the rest.
 
 While step entry is open, the pads choose steps and play nothing, except with SUB PAD held. MIDI notes and the
 pattern still play.
@@ -645,7 +743,7 @@ to keep a set; delete it to go back to the first sounds and patterns.
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `3.00` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `3.10` instead of `1.07`.
 
 ## Limits and notes
 
@@ -657,7 +755,11 @@ to keep a set; delete it to go back to the first sounds and patterns.
   each pad's saved speed is matched to its sample by a short fingerprint. Very rarely (about 1 in 255) a
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
+- Backups don't hold the files in `/404NEXT` (the sidechain's settings, the drums): see [Backups](#backups).
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
+- Known issue, rare: under heavy `POL` load (many notes at octave +2 on a long sample, reverse on) a note has once
+  kept sounding, with other pads not responding. Turning CTRL 2 to `OFF` in the chromatic menu ends it. If it happens
+  to you, please report what was playing.
 - Step entry enters every step at full velocity, and keeps no swing setting of its own: swing is kept in where the
   steps fall, so a pattern opened again starts at `S50` and a new swing moves only the steps on the straight
   second sixteenth.

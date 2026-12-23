@@ -1,18 +1,23 @@
 # 404Next
 
 **404Next** is custom system firmware for the **Roland SP-404SX and SP-404A**, built on
-[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware) v2.30. The two machines are
+[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware) v2.41. The two machines are
 the same instrument in a different case and run the same firmware, so it works on both in exactly the same
 way. It adds tape-style **varispeed** to every pad (pitch and tempo change together, like speeding up or
 slowing down a tape or a turntable), a **chromatic mode** that turns a bank into a keyboard for one of its
-samples, playable from the pads and over MIDI, a **chop mode** that cuts a sample into equal slices across
-its bank's pads, per-pad **mute groups** (choke), per-pad **pan**, and a **sample browser** that plays WAV and
-AIFF files from a library on the card and loads them onto any pad, without a computer.
+samples, playable from the pads and over MIDI, one note at a time or in chords, a **chop mode** that cuts a sample
+into equal slices across its bank's pads, per-pad **mute groups** (choke), per-pad **pan**, and a **sample browser**
+that plays WAV and AIFF files from a library on the card and loads them onto any pad, without a computer. Patterns
+record chromatic notes and slices, and Roland's backups keep these settings.
 
 > **Current release: v3.00** (the version screen shows `3.00`), based on Roland's system 1.07.
 > Output file: `sp404sx_up.bin`, SHA-256 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`.
 > The sample browser's file: `BROWSER.BIN` from the release page, SHA-256
 > `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.
+
+> **The source here is 3.10, in preparation:** `patch.py`, the web patcher's files in `docs/` and the guides are its. It
+> has only run in the emulator, not on an SP-404. For the release, use the
+> [web patcher](https://jeromeboivin.github.io/404next/) or the files of tag `v3.00`.
 
 ## What it adds
 
@@ -44,7 +49,7 @@ sample at its own pitch, each next pad one semitone higher. A menu opens (TIME/B
 | Control | Sets |
 |---|---|
 | CTRL 1 | MIDI channel for the bank (only free channels) |
-| CTRL 2 | Fully left `OFF` turns chromatic mode off at once (or hold SHIFT + TIME/BPM and press CANCEL); `MON` = on, one note at a time (poly is planned) |
+| CTRL 2 | Left third `OFF` turns chromatic mode off at once (or hold SHIFT + TIME/BPM and press CANCEL); `MON` = on, one note at a time; `POL` = on, chords (up to 12 notes of a mono sample, 6 of a stereo one) |
 | CTRL 3 | Octave of the pads, −2 to +2 |
 
 - Several banks can be chromatic at once, each with its own sample and MIDI channel. The main screen shows
@@ -52,8 +57,12 @@ sample at its own pitch, each next pad one semitone higher. A menu opens (TIME/B
 - **MIDI:** on the bank's channel, middle C (note 60) plays the sample at its own pitch; every note is a
   semitone, up to B6.
 - Works on the main screen, the TIME/BPM page and while **resampling**: play a melody into a new sample.
-  While resampling, any MIDI note plays and the first one starts the recording.
-- HOLD works on every key, MARK keeps the note's pitch, and varispeed still applies on top.
+  While resampling, any MIDI note plays.
+- HOLD works on every key, MARK keeps the note's pitch, and varispeed still applies on top. Each key lights its
+  own pad.
+- `POL`: pads and MIDI play chords. The bank's other 11 pads hold a cache of the source (they are silent while the
+  bank is `POL`), so chords of long samples start together even two octaves up.
+- Patterns record the notes you play, as pitches, and play them on the bank (silent while chromatic mode is off).
 - Settings are saved on the card (`/ROLAND/SP-404SX/SMPL/CHROMA.BIN`).
 
 ### Mute groups
@@ -77,6 +86,7 @@ changing anything).
   count, resets every slice.
 - As in a chromatic bank, only the slices play; the bank's other samples are hidden until chop mode is turned
   off. The main screen shows `X.ON` on a chopped bank.
+- Patterns record slices as slices and play the bank's current slices (silent while chop mode is off).
 - Up to three banks at once, one chopped sample per bank. **COPY** turns a slice into a sample of its own on an
   empty pad. Delete and exchange are refused on slices and on the chopped sample.
 - Turn it off with CTRL 2 at `OFF` and REC, or SHIFT + MARK and CANCEL. Saved on the card
@@ -90,10 +100,22 @@ stereo and mono pads, wherever the pad plays: pads, MIDI, patterns, resampling, 
 chromatic mode. Pads at `C` play bit-for-bit as stock. Saved on the card (`/ROLAND/SP-404SX/SMPL/PAN.BIN`),
 following the sample like the speeds. Turning CTRL 3 while a pad plays glides the pan smoothly, with no clicks.
 
+### Live resample
+
+RESAMPLE with a pattern playing: it plays on, and is heard, while you choose the destination, through the recording and
+after it. The final REC records at once. All 12 voices play while recording (Roland's firmware: 4 mono or 2 stereo),
+chords of a `POL` bank among them. While it records, **PATTERN SELECT** opens the patterns to change to another one
+(PATTERN SELECT again goes back), and **EXT SOURCE** adds the input, as on the SP-303.
+
+### Backups
+
+Roland's **Backup Save / Load** include the settings files above, so a Backup Load brings back speeds, chromatic and
+chopped banks, mute groups and pans together with the samples. The sidechain's settings and the drums, in `/404NEXT`, are
+neither saved nor erased.
+
 ### Sample browser
 
 <img src="docs/images/sample-browser.png" width="220" align="right" alt="The sample browser in the emulator: P.1 on the display and seven file pads lit">
-
 
 Put WAV and AIFF files in folders inside `/LIBRARY` on the card, and the browser's file in `/404NEXT/BROWSER.BIN`.
 **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen opens the features menu, and **REC** enters the browser (`Lib`): the pads show the folders, then
@@ -145,8 +167,9 @@ See [docs/STATUS.md](docs/STATUS.md) for what has been confirmed on hardware.
 ## Disclaimer
 
 Unofficial and not affiliated with or endorsed by Roland. Installing custom firmware is at your own risk.
-The update process is Roland's own and Roland's original update file always restores the stock firmware,
-but never power off while the display shows `UPd`. Please don't post `sp404sx_up.bin` files (stock or
+The update process is Roland's own, and installing Roland's original update file the same way puts the stock
+firmware back. Never power off while the display shows `UPd`: an interrupted update may not be recoverable from
+the card. Please don't post `sp404sx_up.bin` files (stock or
 modified); they are Roland's code. Share the patcher instead.
 
 The code in this repository is MIT licensed (see [LICENSE](LICENSE)). Roland, SP-404SX and SP-404A are

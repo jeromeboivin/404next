@@ -25,6 +25,20 @@
 
 The settings go with the card. They are saved about a second after you change them.
 
+## Backups
+
+| | Version 3.00 | Version 3.10 (coming, not tried on the machine yet) |
+|---|---|---|
+| **Backup Save** | Leaves out all these files | Includes the first five |
+| **Backup Load** | Erases the first five: speeds, chromatic banks, mute groups, chopped banks and pans go back to their defaults | Brings the first five back with the samples, at once |
+| Sidechain and drums | Neither saved nor erased | Neither saved nor erased |
+
+**NOTE:** In version 3.00, copy the whole card to a computer before a Backup Load. In both versions, copy the `404NEXT`
+folder yourself to keep the sidechain settings and the drums.
+
+**NOTE:** A backup made with version 3.00 or Roland's software holds no settings. After you load it, they are all at their
+defaults.
+
 ## Limits
 
 - Varispeed works on 12 voices, the most the sampler plays.

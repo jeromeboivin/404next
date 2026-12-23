@@ -1,5 +1,5 @@
 /* Host test: mute groups (SHIFT + MARK menu on the play page, CTRL 1 OFF / 1..10, MARK blinking, closing by MARK or
-   another pad / button, the edited pad playing, choke on every pad start). Roland functions are mocks; vari.c is
+   another pad / button, the edited pad playing, choke on every pad start). Roland functions are mocks; extra.c is
    compiled for the PC. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +55,7 @@ static int multi_playpad(int kind, int pad, int vel){ started = pad; playing[pad
 #define R_PLAYING multi_playing
 #define R_STOPPAD multi_stop
 #define R_PLAYPAD multi_playpad
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
@@ -71,7 +71,7 @@ static int refreshes; static int mock_pg(void *page){ refreshes++; return 5; }
 /* saving */
 static const char *MPATH = "/ROLAND/SP-404SX/SMPL/MUTEGRP.BIN";
 static void setfp(int pad, unsigned end){ *(unsigned*)(padinfo+pad*32+4)=end; }   /* the pad's sample length (0: empty) */
-static void ticks(int n){ while(n--) mute_tick(0,100); }                           /* 100 ms background ticks */
+static void ticks(int n){ while(n--) st_tick(0,100); }                           /* 100 ms background ticks */
 static int file_of(const char*p){ for(int i=0;i<4;i++) if(!strcmp(fname[i],p) && flen[i]) return i; return -1; }
 static void set_group(int pad, int knobval){ open_menu(pad); btn(BTN_MARK,0); knob(0,knobval); btn(BTN_MARK,1); btn(BTN_MARK,0); }
 /* Roland's copy / exchange jobs (pads in params 60 / 61): move PAD_INFO; 0 = done */
@@ -85,6 +85,7 @@ static void refresh(void){ shbuf[0]=0; mute_page_refresh(0, mock_pg); }
 
 int main(){
   chop_st.init = 1;                              /* (build B: the first tick past the UI guard has cleared chop mode's slots) */
+  chr_st.ram = 1;                                /* (and the tables in Roland's heap RAM: pads play; test_boot covers before) */
   { unsigned *w = (unsigned*)(padinfo+26*32); w[1]=400000; w[2]=512; w[3]=400000; }   /* pad 26: a sample chop mode's menu can cut */
   /* ---- opening */
   mock_cur=-1; mock_shift=1;
@@ -154,12 +155,12 @@ int main(){
   mock_shift=1; CHECK(!btn(BTN_MARK,1) && !mute_st.open, "SHIFT + MARK in the menu: closes it"); mock_shift=0;
   btn(BTN_MARK,0);
 
-  /* chop mode's confirmation: REC blinks once there is something to confirm, and confirms (build A: nothing to do) */
+  /* chop mode's confirmation: REC blinks once there is something to confirm, and confirms */
   open_menu(26); btn(BTN_MARK,0);
   CHECK(mock_led[LED_REC]==0, "menu open: REC doesn't blink");
   knob(1,100); CHECK(mock_led[LED_REC]==2, "  CTRL 2 to EqL: REC blinks");
-  CHECK(!btn(BTN_REC,1) && !mute_st.open && mock_led[LED_REC]==0 && mock_led[LED_MARK]==0 && chop_st.go==(CHOP_FULL?1:0),
-        "  REC: confirmed (build A: nothing requested), menu closes, not passed to Roland");
+  CHECK(!btn(BTN_REC,1) && !mute_st.open && mock_led[LED_REC]==0 && mock_led[LED_MARK]==0 && chop_st.go==1,
+        "  REC: confirmed, menu closes, not passed to Roland");
   CHECK(!btn(BTN_REC,0) && btn(BTN_REC,1) && btn(BTN_REC,0), "  its release is taken, the next REC is Roland's");
   chop_st.go=0;
   open_menu(26); btn(BTN_MARK,0);
@@ -248,24 +249,24 @@ int main(){
   set_group(40,50); int g40=mute_st.g[40]; set_group(60,127);   /* pad 40: group 4, pad 60: group 10 */
   CHECK(g40==4 && mute_st.g[60]==10, "copy / exchange setup: pad 40 group 4, pad 60 group 10");
   prm[60]=40; prm[61]=50; job_src=40; job_dst=50;
-  CHECK(!(mute_xop(job_copy,0)&0xFF) && mute_st.g[50]==4 && mute_st.g[40]==4, "copy 40 -> 50: the copy gets the group, the source keeps it");
+  CHECK(!(st_xop(job_copy,0)&0xFF) && mute_st.g[50]==4 && mute_st.g[40]==4, "copy 40 -> 50: the copy gets the group, the source keeps it");
   ticks(3); CHECK(mute_st.g[50]==4, "  and keeps it on the next ticks (same sample as its fingerprint)");
   prm[60]=40; prm[61]=60; job_src=40; job_dst=60;
-  mute_xop(job_exch,1);
+  st_xop(job_exch,1);
   CHECK(mute_st.g[40]==10 && mute_st.g[60]==4, "exchange 40 <-> 60: the groups swap");
   ticks(3); CHECK(mute_st.g[40]==10 && mute_st.g[60]==4, "  and stay swapped");
   set_group(50,127);                                      /* pad 50 (a copy of 40's old sample): group 10 */
   prm[60]=60; prm[61]=50; job_src=60; job_dst=50;         /* 60 and 50 hold the same sample */
-  mute_xop(job_exch,1);
+  st_xop(job_exch,1);
   CHECK(mute_st.g[60]==10 && mute_st.g[50]==4, "exchange of two identical samples: groups swap too");
   prm[60]=40; prm[61]=50; job_src=40; job_dst=50; int before50=mute_st.g[50];
-  CHECK((mute_xop(job_fail,0)&0xFF) && mute_st.g[50]==before50, "a copy that fails: nothing moves");
+  CHECK((st_xop(job_fail,0)&0xFF) && mute_st.g[50]==before50, "a copy that fails: nothing moves");
   prm[60]=200; prm[61]=50; job_calls=0;
-  mute_xop(job_noop,0); CHECK(job_calls==1 && mute_st.g[50]==before50, "invalid pads: Roland's job runs, groups untouched");
+  st_xop(job_noop,0); CHECK(job_calls==1 && mute_st.g[50]==before50, "invalid pads: Roland's job runs, groups untouched");
   /* the 100 ms tick runs while the job has half done PAD_INFO */
   set_group(40,50); setfp(70,700000); ticks(1); set_group(70,127);    /* pad 70: another sample, group 10 */
   prm[60]=40; prm[61]=70; job_src=40; job_dst=70;
-  mute_xop(job_copy_tick,0);
+  st_xop(job_copy_tick,0);
   CHECK(mute_st.g[70]==4 && mute_st.g[40]==4, "a tick in the middle of the copy: the copy still gets the group");
   ticks(3); CHECK(mute_st.g[70]==4, "  and keeps it");
 

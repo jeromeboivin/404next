@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: An idea for EXTRAfirmware
+about: An idea for 404Next
 labels: enhancement
 ---
 

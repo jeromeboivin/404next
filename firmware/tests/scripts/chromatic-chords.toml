@@ -1,0 +1,170 @@
+name = "a chromatic bank: one note at a time at MON, chords at POL, also while resampling, where 12 notes are heard and recorded"
+
+[sounds.tone]
+tone = 440.0
+seconds = 3.0
+amplitude = 1500
+
+[pads]
+A1 = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# The chromatic menu for pad A1. MON: a second key takes the first one's place.
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "C 3"
+
+[[step]]
+turn = "CTRL 2"
+to = 512
+
+[[step]]
+turn = "CTRL 3"
+to = 512
+
+[[step]]
+wait = "3.5s"
+
+[[step]]
+hold = "1"
+
+[[step]]
+hold = "5"
+
+[[step]]
+hold = "8"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_peak = ["-27.9 dB", "-25.9 dB"]
+
+[[step]]
+release = ["1", "5", "8"]
+
+# POL: the three keys sound together, at three times the level.
+[[step]]
+turn = "CTRL 2"
+to = 1000
+
+[[step]]
+until_display = "PoL"
+
+[[step]]
+wait = "3.5s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = ["1", "5", "8"]
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_peak = ["-18.3 dB", "-16.3 dB"]
+
+[[step]]
+release = ["1", "5", "8"]
+
+# TIME/BPM leaves the menu; the bank is still a keyboard.
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+until_display = "C.on"
+
+[[step]]
+wait = "4s"
+
+# Resample to pad B1: a chord of 12 notes. Their pitches differ, so their peaks add up to less than 12 times one note.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+tap = "BANK A/F"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+
+[[step]]
+wait = "600ms"
+
+[[step]]
+expect_peak = ["-9 dB", "-6 dB"]
+
+[[step]]
+release = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_lit = "BANK B/G"
+
+[[step]]
+wait = "3s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_peak = ["-9 dB", "-6 dB"]

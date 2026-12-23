@@ -1,0 +1,316 @@
+name = "Backup Save and Load bring back a pad's speed, mute group and pan, at once and after a power cycle"
+
+[sounds.tone]
+tone = 440.0
+seconds = 1.0
+amplitude = 3000
+
+[pads]
+A1 = "tone"
+A2 = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Pad A1's speed, up: its second lasts 0.7 s.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+turn = "CTRL 3"
+to = 900
+
+[[step]]
+expect_display = "168"
+
+[[step]]
+tap = "TIME/BPM"
+
+# Pad A2: mute group 4, pan fully right.
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1.2s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 1"
+to = 400
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_display = "M 4"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 3"
+to = 0
+
+[[step]]
+turn = "CTRL 3"
+to = 1023
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_display = "r50"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+# Backup Save, slot 1, within the second a change waits before it is written.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "6"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "SAU"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+# All three back to their defaults, and written.
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+turn = "CTRL 3"
+to = 0
+
+[[step]]
+until_display = "oFF"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1.2s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 1"
+to = 0
+
+[[step]]
+until_display = "oFF"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 3"
+to = 512
+
+[[step]]
+until_display = "C 0"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1.5s"
+
+[[step]]
+expect_sound = "1s"
+
+# Backup Load brings them back at once.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "5"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "Lod"
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "4s"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_sound = "713ms"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1.2s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "M 4"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "r50"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+# And after a power cycle.
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "1.5s"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_sound = "713ms"
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "1.2s"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "M 4"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "START/END/LEVEL"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "r50"
+
+[[step]]
+tap = "START/END/LEVEL"

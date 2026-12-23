@@ -1,4 +1,4 @@
-/* SP-404SX/A EXTRAfirmware: chop mode (equal slices), included at the end of vari.c.
+/* SP-404SX/A EXTRAfirmware: chop mode (equal slices).
    SHIFT + MARK on the play page opens the mute group menu for the last pad played; in it CTRL 2 chooses OFF / EqL
    (equal slices) and CTRL 3 the number of slices, C 2 .. C12. REC blinks, and confirms: the pad's sample, between
    its start and end points, is cut into that many equal slices on pads 1..n of its bank (MARK closes the menu
@@ -32,55 +32,6 @@
    the pad), copy and exchange. Sampling can't target a slice: Roland only offers empty pads, and a slice never
    looks empty. */
 
-#ifndef CHOP
-#define CHOP(n) __attribute__((noinline, section(".text.chop" #n)))   /* the factory test pages' vtable area (link.ld) */
-#endif
-#ifndef CHOP_FULL
-#define CHOP_FULL 1               /* 0: test build A, the menu only (no pad is touched, nothing is saved) */
-#endif
-#ifndef HEADBUF                   /* (PADPTR, Roland's pad -> PAD_INFO entry pointers: vari.c) */
-#define HEADBUF(p) ((unsigned char *)0x0C18B32C + (p) * 90684)          /* Roland: the pad's head buffer          */
-#define R_LOADPAD  ((int  (*)(unsigned char *buf, int pad))0x0C08AAEC)  /* open the pad's file, fill the buffer   */
-#define R_FILLHEAD ((void (*)(unsigned char *buf))0x0C08A8CC)           /* fill it again from the pad's points    */
-#define R_POSTMARK ((void (*)(int unused, int arg))0x0C0960C4)          /* post the MARK command (arg: 1 / 0)     */
-#endif
-#define HB_FILE  90152            /* head buffer: two file handles (< 0: nothing loaded) */
-#define HB_PAD   90168            /* head buffer: the pad whose PAD_INFO entry it is filled from */
-#define CHOP_MAGIC 0x43485031u    /* "CHP1" */
-#define CHOP_ARG   0x4348         /* our MARK command argument; Roland's are 1 (pressed) and 0 (released) */
-#define CHOP_MIN   2048           /* shortest slice, in 4-byte units (46 ms stereo, 93 ms mono) */
-
-/* One chopped bank (on = 0: a free slot): the bank, the source pad and its sample's fingerprint, the number of
-   slices; the slices' pads' own speed / mute group / pan, the slices' ones, and the slices' entries. */
-#define CHOP_SLOTS 3
-struct chop {
-    unsigned char on, bank, src, n;
-    unsigned char fp, r[3];
-    s8 real[3][12], cur[3][12];
-    unsigned char sh[12][32];
-};
-/* Saved verbatim as CHOP.BIN, with a checksum behind it. */
-struct chopf {
-    u32 magic;
-    struct chop s[CHOP_SLOTS];
-};
-struct chopf chop_tab SECT(".chopram");
-/* Not saved (in the image: all 0 at power-on). The menu: the knob last turned (0 the mute group, 1 CTRL 2, 2
-   CTRL 3), what CTRL 2 / CTRL 3 are set to, and whether either was turned since it opened. The request (go: 1 =
-   r_mode / r_n / r_src from the menu, 2 = the table read from the card). ready: the slots whose slices' entries are in
-   place (bit s). posted: ticks since the command was posted (0: none on its way). guard: a slice's head buffer is
-   being loaded. init: chop_tab cleared. todo: pads whose head buffers are still to load (bit p & 31 of todo[p >> 5]).
-   early: a bank was just chopped (CHOP.BIN goes to the card before the other files). */
-struct chops {
-    unsigned char mk, m_mode, m_n, go, r_mode, r_n, r_src, ready, posted, guard, init, turned;
-    unsigned char need, early;          /* need: Roland (re)loaded PAD_INFO, CHOP.BIN is to be read */
-    unsigned char cfrom, cto;           /* a slice being copied: its pad + 1 (0: none), its source's pad */
-    u32 todo[4], sum;
-    volatile int dirty;
-};
-struct chops chop_st SECT(".chopdata");
-#define TODO(p) chop_st.todo[(p) >> 5]
-#define TBIT(p) (1u << ((p) & 31))
 static const char chop_path[] SECT(".rodata.chop") = "/ROLAND/SP-404SX/SMPL/CHOP.BIN";
 static const char chop_eq_s[] SECT(".rodata.chr") = "EqL";      /* (with chromatic mode's texts: chrg) */
 static const char chop_none_s[] SECT(".rodata.chr") = "C--";    /* CTRL 3: too short for 2 slices */
@@ -88,22 +39,17 @@ static const char chop_none_s[] SECT(".rodata.chr") = "C--";    /* CTRL 3: too s
 /* ---- the menu (UI task) */
 /* Slices may be in place. Not once Roland has reloaded PAD_INFO (load_stub), which puts every pad back on its own
    entry and file: the next tick then starts over from CHOP.BIN. */
-#if CHOP_FULL
-CHOP(live)                                          /* the filename helper, after reval_stub (link.ld) */
-#else
-CHOP(liveA)                                         /* build A: the helper holds pad_fp, this goes to vt */
-#endif
-static int chop_live(void) {
+NOINLINE static int chop_live(void) {
     return chop_st.ready && !vari_need_load && !chop_st.need;
 }
 static int chop_find(int b);
 /* The slot of the pad's bank if its slices are in place, else -1. */
-CHOP(at) int chop_at(int pad) {
+NOINLINE int chop_at(int pad) {
     int s = chop_find(chr_bankof(pad));
     return s >= 0 && (chop_st.ready >> s & 1) && chop_live() ? s : -1;
 }
 /* The slice on this pad, or -1. */
-CHOP(slot) static int chop_slot(int pad) {
+NOINLINE static int chop_slot(int pad) {
     int s = chop_at(pad);
     unsigned i;
     if (s < 0) return -1;
@@ -115,17 +61,15 @@ CHOP(slot) static int chop_slot(int pad) {
    least CHOP_MIN 4-byte units, as chop_plan asks (floor(u / n) >= CHOP_MIN exactly when u >> 11 >= n). The knob
    stops there, every count keeping its place; below 2 (C--): it can't be chopped. Roland's own table: the pads' own
    samples (an empty pad: start = end). */
-CHOP(count) static int chop_count(int v) {
+NOINLINE static int chop_count(int v) {
     int s = chop_at(mute_st.pad), n = 2 + (((v < 0 ? 0 : v) * 11) >> 7);
     const u32 *e = (const u32 *)(PADINFO + (s >= 0 ? chop_tab.s[s].src : mute_st.pad) * 32);
     u32 m = e[3] > e[2] ? (e[3] - e[2]) >> 13 : 0;
     return (u32)n < m ? n : (int)m;
 }
-/* The slot of chopped bank b (slices in place or still to be), or with b = -1 a free slot; -1: none. Build A has
-   no slots in use and a free one. */
-CHOP(mine) static int chop_find(int b) {
+/* The slot of chopped bank b (slices in place or still to be), or with b = -1 a free slot; -1: none. */
+NOINLINE static int chop_find(int b) {
     int s;
-    if (!CHOP_FULL) return b < 0 ? 0 : -1;
     if (chop_st.init)
         for (s = 0; s < CHOP_SLOTS; s++)
             if (b < 0 ? !chop_tab.s[s].on : chop_tab.s[s].on && chop_tab.s[s].bank == b) return s;
@@ -133,7 +77,7 @@ CHOP(mine) static int chop_find(int b) {
 }
 /* The menu opens: on a slice CTRL 2 / CTRL 3 start at EqL and the number of slices; on any other pad at OFF and
    where CTRL 3 is. */
-CHOP(open) static void chop_open(void) {
+NOINLINE static void chop_open(void) {
     int s = chop_at(mute_st.pad);
     chop_st.mk = 0;
     chop_st.turned = 0;
@@ -141,7 +85,7 @@ CHOP(open) static void chop_open(void) {
     chop_st.m_n = chop_st.m_mode ? chop_tab.s[s].n : (unsigned char)chop_count(KNOBPOS[2]);
 }
 /* CTRL 2: OFF in the left third, then equal slices (the right third is kept for a later mode). CTRL 3: slices. */
-CHOP(knob) static void chop_knob(int id, int v) {
+NOINLINE static void chop_knob(int id, int v) {
     chop_st.turned |= (unsigned char)id;            /* bit 0: CTRL 2 turned, bit 1: CTRL 3 */
     if (id == 1) chop_st.m_mode = v >= 43;
     else chop_st.m_n = (unsigned char)chop_count(v);
@@ -152,33 +96,29 @@ CHOP(knob) static void chop_knob(int id, int v) {
    CTRL 2 alone, back on EqL at the same number: nothing. On a pad of a bank that isn't chopped: EqL chops that pad,
    if a slot is free; on a chopped bank's other pads nothing (one chopped sample per bank: off first). OFF on a pad
    that isn't a slice does nothing. */
-#if CHOP_FULL
-CHOP(pend)                                          /* chopy (link.ld) */
-#else
-CHOP(pendA)                                         /* build A: 8 B bigger, to vt */
-#endif
-static int chop_pend(void) {
-    int s = chop_find(chr_bankof(mute_st.pad)), sl = chop_slot(mute_st.pad) >= 0;
+NOINLINE static int chop_pend(void) {
+    int s, sl = chop_slot(mute_st.pad) >= 0;
     if (!chop_st.turned) return 0;
     if (!chop_st.m_mode) return sl;
     if (chop_st.m_n < 2) return 0;                  /* (C--: too short to chop) */
+    s = chr_bankof(mute_st.pad);
+    if (chr_tab.b[s].src && POL(s)) return 0;       /* a POL bank: its pads hold the source's cache */
+    s = chop_find(s);
     if (sl) return (chop_st.turned & 2) || chop_tab.s[s].n != chop_st.m_n;
     return s < 0 && chop_find(-1) >= 0;
 }
 /* REC confirms what chop_pend found. off: SHIFT + MARK + CANCEL, on any pad of a chopped bank: its chop mode off.
    The request names the bank by its source (a slice: the bank's source). */
-CHOP(confirm) static void chop_confirm(int off) {
+NOINLINE static void chop_confirm(int off) {
     int s = chop_find(chr_bankof(mute_st.pad));
     if (off ? s < 0 : !chop_pend()) return;
     chop_st.r_src = s >= 0 ? chop_tab.s[s].src : mute_st.pad;
     chop_st.r_n = chop_st.m_n;
     chop_st.r_mode = !off && chop_st.m_mode;
-#if CHOP_FULL
     chop_st.go = 1;
-#endif
 }
 /* The menu's display (MARK blinking, REC too while there is something to confirm): the knob last turned. */
-CHOP(show) static void mute_show(void) {
+NOINLINE static void mute_show(void) {
     int g = mute_st.g[mute_st.pad];
     const char *s = g ? show_num('M', g) : STR_OFF;
     if (chop_st.mk == 1) s = chop_st.m_mode ? chop_eq_s : STR_OFF;
@@ -199,7 +139,7 @@ CHOP(show) static void mute_show(void) {
    too when it doesn't blink) closes it first; releases and SHIFT: Roland's. mute_st.eat: the releases still owed to the menu (EAT_MARK, EAT_REC). */
 #define EAT_MARK 1
 #define EAT_REC  2
-CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
+NOINLINE int mute_page_event(void *page, struct event *e, evfn orig) {
     int id = e->id, pad, bit = id == BTN_MARK ? EAT_MARK : id == BTN_REC ? EAT_REC : 0;
     if (e->type == 0 && (mute_st.eat & bit)) {
         mute_st.eat &= (unsigned char)~bit;
@@ -249,11 +189,10 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
     return chr_page_event(page, e, orig);
 }
 
-#if CHOP_FULL
 /* Note handler's play request (chr_request, sample task), a pad press or a MIDI note on the SP's own channel: a pad
    of a chopped bank above its slices doesn't play, as in a chromatic bank only its keys play (pattern playback
    isn't asked). 1: drop it, as Roland's request drops a pad with no sample. */
-CHOP(shut) int chop_shut(int pad) {
+NOINLINE int chop_shut(int pad) {
     int s = chop_at(pad);
     if (s < 0) return 0;
     chr_st.show = 1;                                /* a pad of a chopped bank: X.ON again (chr_page_refresh) */
@@ -263,24 +202,23 @@ CHOP(shut) int chop_shut(int pad) {
 
 /* ---- the slices (sample task) */
 /* Speed (0), mute group (1) and pan (2) of n pads from `first`: read into v, or written from it. */
-CHOP(tabs) static void chop_tabs(int put, s8 (*v)[12], int first, int n) {
-    int i;
-    for (i = 0; i < n; i++) {
-        int p = first + i;
-        if (put) {
-            vari_tab.e[p].pos = v[0][i]; mute_st.g[p] = (unsigned char)v[1][i]; pan_tab.v[p] = v[2][i];
-        } else {
-            v[0][i] = vari_tab.e[p].pos; v[1][i] = (s8)mute_st.g[p]; v[2][i] = pan_tab.v[p];
+NOINLINE static void chop_tabs(int put, s8 (*v)[12], int first, int n) {
+    int i, k;
+    for (k = 0; k < 3; k++) {                       /* (the settings table's per-pad rows, core/store.c) */
+        const struct srow *r = ST_PADROW(k);
+        for (i = 0; i < n; i++) {
+            s8 *x = ST_VAL(r, first + i);
+            if (put) *x = v[k][i]; else v[k][i] = *x;
         }
+        if (put) *r->dirty = 1;
     }
-    if (put) { vari_dirty_ms = 1; mute_st.dirty = 1; pan_tab.dirty = 1; }
 }
 /* Cut the source's sample, between its start and end points, into n equal slices: sh[i] = its entry with the
    slice's points (multiples of 4 bytes from the start point, the last one ending on the end point), LOOP off, GATE
    and the rest as the source's. The source's entry is read from Roland's table itself, which always holds the pad's
    own sample. Returns 0
    if the pad is empty or a slice would be shorter than CHOP_MIN; sh = 0 only asks. */
-CHOP(plan) static int chop_plan(int src, int n, unsigned char (*sh)[32]) {
+NOINLINE static int chop_plan(int src, int n, unsigned char (*sh)[32]) {
     const u32 *e = (const u32 *)(PADINFO + src * 32);
     u32 s = e[2], t = e[3], u, base, rem, a, b;
     int i, k;
@@ -302,7 +240,7 @@ CHOP(plan) static int chop_plan(int src, int n, unsigned char (*sh)[32]) {
 /* A pad's head buffer: stop the pad if it plays (as the mute groups do), close its file as Roland's own close
    does, but leave the pad's PAD_INFO entry alone (Roland's close resets it), and queue it for loading again. An
    unloaded pad doesn't play. */
-CHOP(unload) static void chop_unload(int pad) {
+NOINLINE static void chop_unload(int pad) {
     int *h = (int *)(HEADBUF(pad) + HB_FILE);
     if (R_PLAYING(pad)) chr_stop(pad);
     if (h[0] >= 0) { R_CLOSE(h[0]); R_CLOSE(h[1]); }
@@ -312,7 +250,7 @@ CHOP(unload) static void chop_unload(int pad) {
 /* on: slot s is complete (bank, source, slices, entries, cur), the slices take their pads: Roland's pointers to our
    entries, the slices' speed / group / pan. 0: its bank goes back to its own pads: Roland's pointers to its own
    table, the pads' own speed / group / pan. Either way the pads' head buffers are loaded in the next steps. */
-CHOP(place) static void chop_set(int s, int on) {
+NOINLINE static void chop_set(int s, int on) {
     struct chop *t = &chop_tab.s[s];
     int i, p;
     for (i = 0; i < t->n; i++) {
@@ -327,7 +265,7 @@ CHOP(place) static void chop_set(int s, int on) {
 }
 /* Roland's pointers for the slices' pads, to our entries, after Roland's PAD_INFO save, which points every pad back
    at its own table (reval_stub). */
-CHOP(point) void chop_repoint(void) {
+NOINLINE void chop_repoint(void) {
     int s, i;
     if (!chop_live()) return;
     for (s = 0; s < CHOP_SLOTS; s++)
@@ -339,7 +277,7 @@ CHOP(point) void chop_repoint(void) {
 /* One step of a request (chop_st.go). Slots read from the card are placed first, one per step. Then the menu's
    request for the source's bank: its slot (if chopped) goes back, and with r_mode a slot (its own, else a free one)
    is chopped anew. */
-CHOP(apply) static void chop_apply(void) {
+NOINLINE static void chop_apply(void) {
     struct chop *t;
     int src = chop_st.r_src, n = chop_st.r_n, b = chr_bankof(src), s, i;
     for (s = 0; s < CHOP_SLOTS; s++)
@@ -368,7 +306,7 @@ CHOP(apply) static void chop_apply(void) {
    is counted). At any other time, and for every other caller of the lookup, Roland's answer stands. (The driver's
    handle duplicate 0x0C0D3028 is no way round: only from a file's first handle, 8 per open.) */
 typedef int (*lkfn)(void *vol, u32 cl, void *out);
-CHOP(isopen) int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
+NOINLINE int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
     int r = orig(vol, cl, out);
     return chop_st.guard && !chop_st.cfrom ? -1 : r;   /* a slice's load; not a copy (its guard) */
 }
@@ -378,7 +316,7 @@ CHOP(isopen) int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
    Roland's load, if the pad has a sample. While a slice or the source loads (guard), the file may be open already
    (chop_isopen) and a failure must not make Roland reset a PAD_INFO entry (chop_reset). */
 static int chop_kept(int pad, int src);
-CHOP(load) static void chop_load_pad(int pad) {
+NOINLINE static void chop_load_pad(int pad) {
     unsigned char *buf = HEADBUF(pad);
     if (chop_kept(pad, 1)) {                        /* a slice, or its bank's source */
         chop_st.guard = 1;
@@ -393,9 +331,10 @@ CHOP(load) static void chop_load_pad(int pad) {
         if (e && *(const u32 *)(e + 4) > 512) R_LOADPAD(buf, pad);
     }
 }
-/* Roland's MARK command handler (cmd_stub): our argument = one step of our work, anything else is Roland's. */
+/* Roland's MARK command handler (cmd_stub): our argument = one step of our work, anything else is Roland's. Chop
+   mode's work first, then the POL caches'. */
 typedef int (*cmdfn)(unsigned char *ev);
-CHOP(cmd) int chop_cmd(unsigned char *ev, cmdfn orig) {
+NOINLINE int chop_cmd(unsigned char *ev, cmdfn orig) {
     int p;
     if (ev[6] != (CHOP_ARG >> 8) || ev[7] != (CHOP_ARG & 0xFF)) return orig(ev);
     chop_st.posted = 0;
@@ -405,8 +344,9 @@ CHOP(cmd) int chop_cmd(unsigned char *ev, cmdfn orig) {
         if (TODO(p) & TBIT(p)) {
             TODO(p) &= ~TBIT(p);
             chop_load_pad(p);
-            break;
+            return 0;
         }
+    pol_step(1);
     return 0;
 }
 
@@ -415,25 +355,25 @@ CHOP(cmd) int chop_cmd(unsigned char *ev, cmdfn orig) {
    head buffer's close, taken after a bad file header, a region shorter than a block or a read error). For a
    slice's pad that entry is the hidden pad's: not reset. The slice just stays unloaded. */
 typedef void (*padfn)(int pad);
-CHOP(reset) void chop_reset(int pad, padfn orig) {
-    if (chop_st.guard || chop_slot(pad) >= 0) return;
+NOINLINE void chop_reset(int pad, padfn orig) {
+    if (chop_st.guard || chop_slot(pad) >= 0 || pol_kept(pad)) return;     /* (a POL bank's cache pads too) */
     orig(pad);
 }
 /* A slice's pad, or with src the source's pad of a chopped bank. */
-CHOP(kept) static int chop_kept(int pad, int src) {
+NOINLINE static int chop_kept(int pad, int src) {
     int s = chop_at(pad);
     return s >= 0 && (chop_slot(pad) >= 0 || (src && pad == chop_tab.s[s].src));
 }
 /* Roland's delete (erase_stub: both delete commands) erases the file named after the pad: not for a slice's pad
    (the hidden pad's file) nor the source's (the slices play it). */
-CHOP(erase) void chop_erase(int pad, padfn orig) {
+NOINLINE void chop_erase(int pad, padfn orig) {
     if (chop_kept(pad, 1)) return;
     orig(pad);
 }
 /* Roland's copy worker names its files after the pads (0x0C0953FC, called through the worker's own literal:
    path_stub). While a slice is copied (chop_xop: cfrom, cto), the slice's pad names its source's file. */
 typedef int (*pathfn)(char *buf, int pad);
-CHOP(cpath) int chop_cpath(char *buf, int pad, pathfn orig) {
+NOINLINE int chop_cpath(char *buf, int pad, pathfn orig) {
     if (pad + 1 == chop_st.cfrom) pad = chop_st.cto;
     return orig(buf, pad);
 }
@@ -442,17 +382,18 @@ CHOP(cpath) int chop_cpath(char *buf, int pad, pathfn orig) {
    pad above its slices, Roland would write the file the slices play).
    Copy of a slice: Roland's copy with the slice's pad naming the source's file (chop_cpath); it reads the entry to
    copy through the pointer table, so the new pad gets the source's whole file and the slice's entry (points, level,
-   GATE, LOOP), and vari_xop gives it the slice's speed / group / pan: a pad of its own. Roland opens the source's
+   GATE, LOOP), and st_xop gives it the slice's speed / group / pan: a pad of its own. Roland opens the source's
    file by name, which the driver refuses while anything has it open, so the bank's slices and the source's own
    buffer are closed first (as Roland closes the source pad's) and loaded again in the next steps (chop_set places
    the slices anew: the same pointers and values); again afterwards, as Roland has then loaded the slice's pad from
    the file of its own name. Copy of the source's own pad: the same. guard: no entry is reset by number meanwhile
    (Roland's closes), so the tick never sees the source's entry empty. The slices' speed / group / pan are read back
    first (the tick does that only every 100 ms), so chop_set doesn't undo a change made since. */
-CHOP(xop) int chop_xop(int (*fn)(void), int exch) {
+NOINLINE int chop_xop(int (*fn)(void), int exch) {
     int a = R_GET(60, -1), b = R_GET(61, -1), s, k, r = 1;
     if (chop_kept(b, 1) || (exch && chop_kept(a, 1))) return 1;
-    if (!chop_kept(a, 1)) return vari_xop(fn, exch);
+    pol_drop(a); pol_drop(b);
+    if (!chop_kept(a, 1)) return st_xop(fn, exch);
     s = chop_at(a);
     chop_tabs(0, chop_tab.s[s].cur, chop_tab.s[s].bank * 12, chop_tab.s[s].n);
     chop_st.cto = chop_tab.s[s].src;
@@ -461,7 +402,7 @@ CHOP(xop) int chop_xop(int (*fn)(void), int exch) {
         chop_unload(chop_st.cto);
         if (!k) {
             chop_st.cfrom = (unsigned char)(a + 1); chop_st.guard = 1;
-            r = vari_xop(fn, 0);
+            r = st_xop(fn, 0);
             chop_st.guard = 0; chop_st.cfrom = 0;
         }
     }
@@ -469,7 +410,7 @@ CHOP(xop) int chop_xop(int (*fn)(void), int exch) {
 }
 
 /* ---- saving (100 ms tick) */
-CHOP(sum) static u32 chop_sum(void) {
+NOINLINE static u32 chop_sum(void) {
     const u32 *w = (const u32 *)&chop_tab;
     u32 s = 0;
     int i;
@@ -484,10 +425,10 @@ CHOP(sum) static u32 chop_sum(void) {
    it): the sample task is asked to place it. */
 /* The slot's last slice ends inside its source's sample data (its end point, at most the data end; byte n * 32 - 20
    of sh is the last slice's word 3). */
-CHOP(fits) static int chop_fits(const struct chop *t) {
+NOINLINE static int chop_fits(const struct chop *t) {
     return *(const u32 *)((const unsigned char *)t->sh + t->n * 32 - 20) <= *(const u32 *)(PADINFO + t->src * 32 + 4);
 }
-CHOP(valid) static void chop_valid(int n, u32 sum) {
+NOINLINE static void chop_valid(int n, u32 sum) {
     int ok = n == (int)sizeof chop_tab + 4 && chop_tab.magic == CHOP_MAGIC && sum == chop_sum(), s;
     for (s = 0; s < CHOP_SLOTS; s++) {
         struct chop *t = &chop_tab.s[s];
@@ -500,56 +441,3 @@ CHOP(valid) static void chop_valid(int n, u32 sum) {
     }
     chop_tab.magic = CHOP_MAGIC;
 }
-/* Every 100 ms (tick_stub), around the other tables' tick. After Roland (re)loaded PAD_INFO it has every pad on
-   its own entry again: read CHOP.BIN and ask the sample task for its banks. Then: pass on what is to do, notice a
-   source whose sample changed, and write the file about 1 s after the table last changed (slices edited with
-   Roland's START/END/LEVEL, their speed / group / pan).
-   Two guards. Until the first page is shown this is the other tables' tick and nothing else: the tick task runs
-   from power-on, but the task that starts the UI first runs the card updater (0x0C0F127C), so every bit of chop
-   mode, here and in the sample and UI tasks, only ever runs after the unit had its chance to take an update file.
-   And CHOP.BIN waits for Roland's own PAD_INFO load (load_stub stores 2), not the first tick's start-up load: read
-   against an empty table it would look like a bank whose source is gone.
-   The first tick past the first guard clears chop_tab (RAM outside the image: garbage at power-on). */
-CHOP(tick) int chop_tick(int ret, int ms) {
-    int load, s;
-    u32 sum;
-    if (vari_need_load == 2) chop_st.need = 1;
-    if (!CURPAGE) return mute_tick(ret, ms);
-    if (!chop_st.init) {
-        u32 *w = (u32 *)&chop_tab;
-        for (s = 0; s < (int)(sizeof chop_tab / 4); s++) w[s] = 0;
-        chop_st.init = 1;
-    }
-    load = chop_st.need;
-    if (load) {
-        chop_st.go = 0; chop_st.ready = 0;
-        chop_st.todo[0] = chop_st.todo[1] = chop_st.todo[2] = chop_st.todo[3] = 0;
-    }
-    ret = mute_tick(ret, ms);
-    if (load) {
-        int n = file_io(chop_path, 0, &chop_tab, sizeof chop_tab, &sum, 4);
-        chop_st.need = 0;
-        chop_st.dirty = 0;
-        chop_valid(n, sum);
-        chop_st.sum = chop_sum();
-        return ret;
-    }
-    for (s = 0; s < CHOP_SLOTS; s++)
-        if ((chop_st.ready >> s & 1) && !chop_st.go) {
-            struct chop *t = &chop_tab.s[s];
-            chop_tabs(0, t->cur, t->bank * 12, t->n);
-            if (pad_fp(t->src) != t->fp) { chop_st.r_src = t->src; chop_st.r_mode = 0; chop_st.go = 1; }
-        }
-    if (chop_st.posted && ++chop_st.posted > 30) chop_st.posted = 0;      /* 3 s: lost, post again */
-    if ((chop_st.go | chop_st.todo[0] | chop_st.todo[1] | chop_st.todo[2] | chop_st.todo[3]) && !chop_st.posted) {
-        chop_st.posted = 1;
-        R_POSTMARK(0, CHOP_ARG);
-    }
-    /* A bank just chopped: CHOP.BIN goes to the card before the other files, which then hold the slices' speed /
-       group / pan in place of the pads' own (kept in CHOP.BIN). Turned off: after them. */
-    sum = chop_sum();
-    if (sum != chop_st.sum) { chop_st.sum = sum; chop_st.dirty = chop_st.early ? 250 : 1; }
-    if (due(&chop_st.dirty, ms)) { chop_st.early = 0; file_io(chop_path, 1, &chop_tab, sizeof chop_tab, &chop_st.sum, 4); }
-    return ret;
-}
-#endif

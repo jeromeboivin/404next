@@ -1,0 +1,333 @@
+name = "Backup Save and Load bring back a chromatic bank and a chopped one, at once and after a power cycle"
+
+[sounds.tone]
+tone = 440.0
+seconds = 1.0
+amplitude = 3000
+
+[sounds.long]
+tone = 660.0
+seconds = 2.0
+amplitude = 3000
+
+[pads]
+B1 = "tone"
+C1 = "long"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Bank B: chromatic, POL.
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "C 3"
+
+[[step]]
+turn = "CTRL 2"
+to = 1000
+
+[[step]]
+until_display = "PoL"
+
+[[step]]
+turn = "CTRL 3"
+to = 512
+
+[[step]]
+tap = "TIME/BPM"
+
+[[step]]
+until_display = "C.on"
+
+# Bank C: chopped, five slices.
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "MARK"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+turn = "CTRL 2"
+to = 0
+
+[[step]]
+turn = "CTRL 2"
+to = 1000
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+turn = "CTRL 3"
+to = 300
+
+[[step]]
+until_display = "C 5"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "800ms"
+
+# Backup Save, slot 1, within the second a change waits before it is written.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "6"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "SAU"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+# Both banks back to pads, and written: pad 3, which holds nothing, is silent on both.
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+hold = "TIME/BPM"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+release = ["TIME/BPM", "FUNC"]
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+tap = "1"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+hold = "MARK"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+release = ["MARK", "FUNC"]
+
+[[step]]
+wait = "2s"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_silence = true
+
+# Backup Load brings them back at once.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "5"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+expect_display = "Lod"
+
+[[step]]
+tap = "1"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "4s"
+
+# The keyboard: pads 1 and 3 together, though B3 holds nothing. The slices: pad 3 is one, pad 6 is not.
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+wait = "1.2s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = ["1", "3"]
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+release = ["1", "3"]
+
+[[step]]
+expect_peak = ["-15.8 dB", "-13.8 dB"]
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+wait = "700ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_peak = ["-21.8 dB", "-19.8 dB"]
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "6"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_silence = true
+
+# And after a power cycle.
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "1.5s"
+
+# The keyboard: pads 1 and 3 together, though B3 holds nothing. The slices: pad 3 is one, pad 6 is not.
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+wait = "1.2s"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = ["1", "3"]
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+release = ["1", "3"]
+
+[[step]]
+expect_peak = ["-15.8 dB", "-13.8 dB"]
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+wait = "700ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "3"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_peak = ["-21.8 dB", "-19.8 dB"]
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "6"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_silence = true

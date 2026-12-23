@@ -1,0 +1,69 @@
+DIAG.BIN format 3, build host-test, 1492 B (little-endian)
+since power-on: 924 ticks (92.4 s), written 5 times, 24 intervals (last 16 kept)
+totals: blocks 19, drain passes 8, passes with >1 waiting 7, >4 5, >16 2; queue max 21; voices max 6; speed x channels max 9.50; sounding 20.8 s; slots stuck at once 2, longest 3000 ms, lone channel 0.5 s
+intervals (oldest first):
+  #9       0.4 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #10      0.5 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #11      0.6 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #12      0.7 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #13      0.8 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #14      0.9 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #15      1.0 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #16      1.1 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #17      1.2 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #18      1.3 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #19      1.4 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #20      1.5 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #21      1.6 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+  #22      1.5 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  2 longest  1100 ms  lone   0.0 s
+  #23      0.7 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  2  speed x ch   3.00  stuck slots  0 longest     0 ms  lone   0.5 s
+  #24      0.4 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00  stuck slots  0 longest     0 ms  lone   0.0 s
+counters:
+  a note gave up its turn (drain break)          2
+  POL note restarted at its own pitch            0
+  forward card read short or failed (rd hook)    1
+  reverse card read short or failed (rvio hook)  0
+  POL cache piece read short                     0
+  settings saves done                            - (counted only in builds with DIAG_SETTINGS=1)
+  settings saves failed                          - (counted only in builds with DIAG_SETTINGS=1)
+  settings loads (after PAD_INFO)                - (counted only in builds with DIAG_SETTINGS=1)
+  VARISPD.BIN missing or invalid at a load       - (counted only in builds with DIAG_SETTINGS=1)
+  CHROMA.BIN missing or invalid at a load        - (counted only in builds with DIAG_SETTINGS=1)
+  DIAG.BIN writes failed                         1
+snapshot at tick 842 (84.2 s): a slot stayed on the stopping / waiting list for a second
+  slot  0: playing                  state 0  pad   50  channel 0  voice  0  vel   0  note     0  (no tag)
+  slot  1: free                     state 0  pad    0  channel 0  voice  1  vel   0  note     0  (no tag)
+  slot  2: waiting for the hardware state 0  pad   50  channel 0  voice  2  vel   0  note     0  (pad 50, +24 semitones, key pad 48)
+  slot  3: waiting for the hardware state 0  pad   50  channel 1  voice  2  vel   0  note     0  (pad 50, +24 semitones, key pad 48)
+  slot  4: free                     state 0  pad    0  channel 0  voice  4  vel   0  note     0  (no tag)
+  slot  5: free                     state 0  pad    0  channel 0  voice  5  vel   0  note     0  (no tag)
+  slot  6: free                     state 0  pad    0  channel 0  voice  6  vel   0  note     0  (no tag)
+  slot  7: free                     state 0  pad    0  channel 0  voice  7  vel   0  note     0  (no tag)
+  slot  8: free                     state 0  pad    0  channel 0  voice  8  vel   0  note     0  (no tag)
+  slot  9: free                     state 0  pad    0  channel 0  voice  9  vel   0  note     0  (no tag)
+  slot 10: free                     state 0  pad    0  channel 0  voice 10  vel   0  note     0  (no tag)
+  slot 11: free                     state 0  pad    0  channel 0  voice 11  vel   0  note     0  (no tag)
+  our POL tags by voice: 2: pad 50, +24 semitones, key pad 48
+trace: 68 button presses while resampling with patterns (last 22 kept); mode = pattern mode word, sys = system settings 1 / 11 / 23, pad / bank / ptn bank = parameters 52 / 53 / 54, w = word 0x0CDAFDCC (low bytes), smp = sampler (1 armed, 3 recording), page = resampling page state, pick = words 0x0CDAF944 / 48 not zero, st = bank switch state bytes
+  #46  pattern page: before Roland            pad 8           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #47  pattern page: after Roland             pad 8           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #48  pattern page: before Roland            pad 9           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #49  pattern page: after Roland             pad 9           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #50  pattern page: before Roland            pad 10          mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #51  pattern page: after Roland             pad 10          mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #52  pattern page: before Roland            pad 11          mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #53  pattern page: after Roland             pad 11          mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #54  pattern page: before Roland            pad 12          mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #55  pattern page: after Roland             pad 12          mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #56  pattern page: before Roland            pad 1           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #57  pattern page: after Roland             pad 1           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #58  pattern page: before Roland            pad 2           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #59  pattern page: after Roland             pad 2           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #60  pattern page: before Roland            pad 3           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #61  pattern page: after Roland             pad 3           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #62  pattern page: before Roland            pad 4           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #63  pattern page: after Roland             pad 4           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #64  pattern page: before Roland            pad 5           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #65  pattern page: after Roland             pad 5           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #66  pattern page: before Roland            pad 6           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05
+  #67  pattern page: after Roland             pad 6           mode 0  sys   1   2   8  pad    0  bank  4  ptn bank  1  w   7  smp 3  page 5  pick 2  st 01 ff 05

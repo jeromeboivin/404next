@@ -1,0 +1,102 @@
+name = "EXT SOURCE while resampling: its light shows the input on, and the recording goes on"
+
+[sounds.tone]
+tone = 330.0
+seconds = 0.5
+
+[pads]
+A1 = "tone"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "5"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+expect_dark = "EXT SOURCE"
+
+[[step]]
+tap = "EXT SOURCE"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_lit = ["EXT SOURCE", "REC"]
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+tap = "EXT SOURCE"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "EXT SOURCE"
+
+[[step]]
+expect_lit = "REC"
+
+# As MIDI note 46 on the SP-404's own channel.
+[[step]]
+midi = [0x90, 46, 100]
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_lit = ["EXT SOURCE", "REC"]
+
+[[step]]
+midi = [0x80, 46, 64]
+
+[[step]]
+midi = [0x90, 46, 100]
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_dark = "EXT SOURCE"
+
+[[step]]
+midi = [0x80, 46, 64]
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_sample = "A5"
+holds = "tone"
+as_played = true

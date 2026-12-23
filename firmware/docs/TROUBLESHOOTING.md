@@ -4,7 +4,8 @@
 
 **"This is not the official SP-404SX System Update 1.07 file."**
 Use `sp404sx_up.bin` straight from Roland's `sp404_sys_v107.zip`, not a renamed, re-saved or older/newer file.
-Its SHA-256 is `be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e`.
+Its SHA-256 is `be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e`. A file made by an older
+EXTRAfirmware release is refused with this message too: always start from Roland's file.
 
 **"This file is already 404Next."**
 You dropped a file the patcher already made. You can install it as it is.
@@ -19,11 +20,11 @@ card. The card must be formatted by the SP-404SX/A and have at least 2 MB free. 
 second download of the same name; rename it.
 
 **The display shows an error instead of `Fin`.** Power off, re-make the file with the patcher, copy it
-again and retry. The update checks the file before and after writing it.
+again and retry. The update checks what it wrote by reading it back after writing.
 
 **Something misbehaves after installing.** Power off and on. If it persists, install Roland's original 1.07
 `sp404sx_up.bin` the same way to return to stock, and please open an issue. Never power off while the
-display shows `UPd`.
+display shows `UPd`: an interrupted update may not be recoverable from the card.
 
 **It updates again at every power-on.** Delete `sp404sx_up.bin` from the card after `Fin`.
 
@@ -60,7 +61,7 @@ length, and PTN follows that BPM. See the [user guide](USER_GUIDE.md#ptn-follow-
 make sure the card isn't write-protected or full.
 
 **Chromatic mode turned off when I turned CTRL 2.** Since v2.30 `OFF` is on CTRL 2 (its left third) and
-takes effect at once; turn CTRL 2 right (`MON`) to turn the bank back on. CTRL 1 only picks the MIDI channel.
+takes effect at once; turn CTRL 2 right (`MON` or `POL`) to turn the bank back on. CTRL 1 only picks the MIDI channel.
 
 **A MIDI channel isn't offered in the chromatic menu.** CTRL 1 skips channels already in use: the
 SP-404SX/A's own MIDI channel and the next one (it uses that for banks F–J), and channels of other
@@ -91,6 +92,31 @@ a second while its slices are loaded again.
 **Delete, exchange or copy does nothing on a slice.** Slices and the chopped sample can't be deleted, exchanged or
 copied onto. Turn chop mode off first. Copying *from* a slice to an empty pad works.
 
+**The other pads of a `POL` bank are silent.** A `POL` bank uses its other 11 pads' memory as a cache for its
+source. Turn CTRL 2 to `MON` or `OFF`: about a second later they play their own samples again.
+
+**The chop menu offers nothing on a bank.** The bank is chromatic at `POL`; chop mode and `POL` exclude each other.
+Set the bank to `MON` or `OFF` first.
+
+**A note of a `POL` bank keeps sounding and pads don't respond.** A rare known issue under heavy load. Open the
+chromatic menu (SHIFT + TIME/BPM) and turn CTRL 2 to `OFF`; please open an issue with what was playing.
+
+**A pattern's chromatic notes or slices are silent.** They play only while the bank is chromatic (or chopped).
+Turn chromatic mode or chop mode back on. On an older version or stock they are always silent.
+
+**A pattern (or a chord) loses notes when I resample it.** All 12 voices play while resampling, as in plain playback; a
+further note takes the place of an older one. A stereo sample, or a panned mono one in a chord, takes two.
+
+**EXT SOURCE was on, then resampling switched it off.** Starting resampling switches the input off. Turn EXT SOURCE on
+again once it records.
+
+**PATTERN SELECT does nothing while resampling.** It works once the recording has started, not while choosing the
+destination pad or sampling from the inputs. To record a pattern, start it before RESAMPLE.
+
+**Settings came back at their defaults after a Backup Load.** The backup was made with 3.00 or Roland's
+firmware, which leave the settings files out, or it was loaded on 3.00, which erases them. Backups saved and loaded with 3.10
+keep them. The sidechain's settings and the drums, in `/404NEXT`, are never in a backup.
+
 **Pads in a mute group don't cut each other.** Both pads must show the same group (`M 1` … `M10`) in their
 SHIFT + MARK menu; `OFF` is no group.
 
@@ -108,4 +134,4 @@ was playing.
 
 ## Reporting a problem
 
-Open an issue with: SP-404SX or SP-404A, release (v3.00, shown at power-on with MARK held), what you did, what you expected and what happened.
+Open an issue with: SP-404SX or SP-404A, release (such as v3.00, shown at power-on with MARK held), what you did, what you expected and what happened.

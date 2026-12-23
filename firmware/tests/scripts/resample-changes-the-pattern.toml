@@ -1,0 +1,119 @@
+name = "while resampling, PATTERN SELECT opens the patterns: another one takes over, PATTERN SELECT goes back, and it plays on after the recording"
+
+[sounds.first]
+tone = 440.0
+seconds = 0.5
+amplitude = 1500
+
+[sounds.second]
+tone = 330.0
+seconds = 0.5
+amplitude = 6000
+
+[pads]
+A1 = "first"
+A2 = "second"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1"]
+
+[patterns.A2]
+bars = 1
+hits = ["A2@1.1.1"]
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Pattern A1 plays, with the pads back in sample mode.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "PATTERN SELECT"
+
+# Resample to pad A5.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "5"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_peak = ["-27.9 dB", "-25.9 dB"]
+
+# The pattern page, over the recording: pattern A2 is queued, then plays.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+expect_lit = ["PATTERN SELECT", "1", "2"]
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "4s"
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_peak = ["-15.8 dB", "-13.8 dB"]
+
+# Back to the recording, still running, which REC ends.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+expect_lit = ["REC", "RESAMPLE"]
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_dark = ["REC", "RESAMPLE"]
+
+# The pattern plays on.
+[[step]]
+capture = true
+
+[[step]]
+wait = "3s"
+
+[[step]]
+expect_peak = ["-15.8 dB", "-13.8 dB"]

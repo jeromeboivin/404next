@@ -30,11 +30,8 @@ fn machine() -> Option<Machine> {
     }
     let dir = std::env::temp_dir().join(format!("404next-drumtest-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let python = |script: &str, args: &[&std::ffi::OsStr]| {
-        let o = Command::new("python3")
-            .arg(root().join(script))
-            .args(args)
-            .output();
+    let python = |script: PathBuf, args: &[&std::ffi::OsStr]| {
+        let o = Command::new("python3").arg(script).args(args).output();
         o.map_err(|e| e.to_string())
             .and_then(|o| match o.status.success() {
                 true => Ok(()),
@@ -42,15 +39,36 @@ fn machine() -> Option<Machine> {
             })
     };
     let update = dir.join("sp404sx_up.bin");
+    // 3.00's own patcher: the one in the tree makes the current version.
+    for d in ["docs", "src/tools"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    for f in ["patch.py", "docs/patch-data.js", "src/tools/sp404fw.py"] {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(root())
+            .args(["show", &format!("v3.00:firmware/{f}")])
+            .output();
+        match o {
+            Ok(o) if o.status.success() => std::fs::write(dir.join(f), o.stdout).unwrap(),
+            _ => {
+                eprintln!("skipped: no tag v3.00 here (git fetch --tags)");
+                return None;
+            }
+        }
+    }
     python(
-        "firmware/patch.py",
+        dir.join("patch.py"),
         &[stock.as_os_str(), "-o".as_ref(), update.as_os_str()],
     )
     .unwrap();
     let update = std::fs::read(update).unwrap();
     let made = std::env::var("DRUMTEST").map_or_else(|_| dir.clone(), Into::into);
     if made == dir
-        && let Err(e) = python("firmware/src/firmware/drumtest/make.py", &[dir.as_os_str()])
+        && let Err(e) = python(
+            root().join("firmware/src/firmware/drumtest/make.py"),
+            &[dir.as_os_str()],
+        )
     {
         eprintln!("skipped: make.py failed (is sh4-linux-gnu-gcc on PATH?): {e}");
         return None;

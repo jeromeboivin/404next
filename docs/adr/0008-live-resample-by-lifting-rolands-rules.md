@@ -14,7 +14,9 @@ these rules in Roland's own recorder, and to start recording at the final REC wh
 - **Recording from the next loop top or bar:** a clean loop every time. Rejected by the owner: REC should record
   when pressed.
 - **Starting a stopped pattern with the recording:** rejected by the owner; with no pattern playing, the live
-  resample is a plain resample.
+  resample is a plain resample. (2026-12-23: changed by the owner for 3.10. Once the destination is chosen, PATTERN
+  SELECT and a pattern start both together, as EXTRAfirmware 2.40 does; the final REC still records at once. See
+  [the 3.10 milestone](../plans/v3.10-milestone.md).)
 
 ## Consequences
 

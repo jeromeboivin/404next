@@ -1,9 +1,8 @@
-/* Mocks for the Roland functions and RAM used by chromatic mode (include before vari.c).
+/* Mocks for the Roland functions and RAM used by chromatic mode (include before extra.c).
    They model what matters on hardware: Roland's play request drops pads with no sample loaded before starting
    anything, starting a voice already renders its first audio blocks (at the pitch vari_fill computes then), and a
    playing loop pad (gate off) only stops when it is pressed again. */
 struct event;
-unsigned vbss_start[1], vbss_end[1];                         /* link.ld's bounds of the fork's RAM (ext.c) */
 static unsigned mock_page[3] = { 0x0C12E044u, 0, 0 };        /* page shown: vtable, -, state */
 static int mock_fwdmode, mock_held, mock_shift, mock_relpad = -2, mock_msgs;
 static unsigned char mock_loaded[120];                       /* pads with a sample (play request check) */
@@ -46,6 +45,9 @@ static void mock_msg_fn(const char *s) { mock_msg = s; mock_msgs++; }
 #define REQOBJ    ((void *)0)
 static int mock_kicks; static int mock_kick(void) { mock_kicks++; return 0; }   /* Roland: armed sampler starts */
 #define R_SMPKICK mock_kick
+static int kind_ok = 1, kind_asked;                         /* Roland: may a note of this kind play on this page? */
+static int mock_kindok(int kind) { kind_asked = kind; return kind_ok; }
+#define R_KINDOK mock_kindok
 static int mock_setpage_slot = -1; static void mock_setpage(void *mgr, int slot) { mock_setpage_slot = slot; }
 #define R_SETPAGE mock_setpage
 static int mock_holdst[120];                                 /* Roland's HOLD state per pressed pad (3 = latched) */
@@ -58,7 +60,29 @@ static unsigned mock_pmask_fn(int b) { return mock_pmask[b]; }
 static int mock_led[70];                                     /* Roland's LEDs: 0 off, 1 on, 2 blink */
 static void mock_led_fn(int led, int v) { if (led >= 0 && led < 70) mock_led[led] = v; }
 #define R_LED     mock_led_fn
-#ifndef R_REFILL                                             /* Roland's card refill: nothing streams here */
+#ifndef MOCK_VOICES                                          /* POL's view of Roland's voice slots: none playing here */
+static unsigned char mock_slots[12 * 32]; static signed char mock_curv = -1;   /* (test_poly models them) */
+static void mock_vstop(void *vo, int pad, int how) {}
+static void mock_lmove(void *s, int list) {}
+static void mock_sreset(void *s) {}
+static void mock_padled(int pad, int on) {}
+#ifndef R_SEEK                                               /* (test_chop models the files) */
+static int mock_seek(int h, int off, int a, int w) { return 0; }
+#define R_SEEK    mock_seek
+#endif
+#define R_PLAYNS  mock_playpad
+#define R_VSTOP   mock_vstop
+#define R_LMOVE   mock_lmove
+#define R_SRESET  mock_sreset
+#define R_PADLED  mock_padled
+#define SLOTS     mock_slots
+#define CURV      (&mock_curv)
+#endif
+/* Roland's heap RAM: one range on the unit (link.ld ram_lo .. ram_hi), separate objects here */
+#define RAM_CLEAR() (memset(&chop_tab, 0, sizeof chop_tab), memset(&vari_tab, 0, sizeof vari_tab), memset(vari_vs, 0, sizeof vari_vs), \
+                     memset(vari_snap, 0, sizeof vari_snap), vari_dirty_ms = 0, memset((void *)&pan_tab, 0, sizeof pan_tab), \
+                     memset(pan_gl, 0, sizeof pan_gl), memset(pol_c, 0, sizeof pol_c))
+#ifndef R_REFILL                                            /* Roland's card refill: nothing streams here */
 static int mock_refill(void *feeder) { return 1; }           /* (test_stream models it) */
 #define R_REFILL mock_refill
 #endif

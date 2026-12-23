@@ -1,7 +1,7 @@
 /* Host test: the pan menu (SHIFT + START/END/LEVEL, TIME/BPM page mode 10: opening from the play page and every
    TIME/BPM page view including the chromatic menu, not in FWD mode; CTRL 3 mapping and display; LEDs; every way of
    closing) and PAN.BIN (saved, loaded, following the sample on copy / exchange, reset when the sample changes).
-   Roland functions are mocks; vari.c is compiled for the PC. Build A: no audio change. */
+   Roland functions are mocks; extra.c is compiled for the PC. Build A: no audio change. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,7 +49,7 @@ static void cl(int f){} static int cardok(void){return 1;}
 static struct { char pad0[8]; void *player; char pad1[8]; } mock_voices[12];
 static int mock_players[12][4];
 #define VOICES ((const unsigned char *)mock_voices)
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
@@ -67,7 +67,7 @@ static void open_from_play(int pad){ struct event e={0,BTN_SEL,1}; mock_cur=pad;
 static int shift_btn(int id){ int r; mock_shift=1; r=btn(id); mock_shift=0; return r; }
 static int roland_pg; static int mock_pg(void *page){ roland_pg++; mock_led[LED_BPM]=2; mock_led[LED_SEL]=0; return 7; }   /* Roland's enter / refresh: LED routine's else path */
 static void setfp(int pad, unsigned end){ *(unsigned*)(padinfo+pad*32+4)=end; mock_loaded[pad]=end>512; }
-static void ticks(int n){ while(n--) mute_tick(0,100); }
+static void ticks(int n){ while(n--) st_tick(0,100); }
 static int file_of(const char*p){ for(int i=0;i<4;i++) if(!strcmp(fname[i],p) && flen[i]) return i; return -1; }
 static const char *PPATH = "/ROLAND/SP-404SX/SMPL/PAN.BIN";
 static int job_src, job_dst;
@@ -153,6 +153,14 @@ int main(){
   shift_btn(BTN_SEL);
   CHECK(ev(0,4,1)==0 && chr_st.menu==0, "another pad: menu closes, Roland's (leaves the page for that pad)");
   draw(); CHECK(tp.mode==1, "  a mode 10 left over: START/END/LEVEL view on the next draw");
+  { s8 v0; tp.mode=5; mock_cur=26; shift_btn(BTN_SEL); ev(1,2,100); v0=pan_tab.v[26]; mock_setpage_slot=-1;
+    CHECK(btn(BTN_CANCEL)==1 && chr_st.menu==2 && tp.mode==MODE_PAN && pan_tab.v[26]==v0 && v0!=0 && mock_setpage_slot==-1,
+          "CANCEL in the pan menu: taken, nothing happens (the menu stays, the pan as dialled; Roland's would open START/END/LEVEL)");
+    CHECK(shift_btn(BTN_CANCEL)==1 && chr_st.menu==2 && tp.mode==MODE_PAN && pan_tab.v[26]==v0, "  SHIFT + CANCEL: nothing either");
+    CHECK(ev(0,BTN_CANCEL,0)==0 && chr_st.menu==2, "  its release: Roland's, menu stays");
+    ev(1,2,64); }
+  tp.mode=5; chr_st.menu=0;
+  CHECK(btn(BTN_CANCEL)==0, "CANCEL outside the pan menu: Roland's");
   tp.mode=5; shift_btn(BTN_SEL);
   CHECK(btn(BTN_BPM)==0 && chr_st.menu==0, "another button (TIME/BPM): menu closes, Roland's");
   /* a chromatic bank's key */
@@ -188,14 +196,14 @@ int main(){
   /* copy / exchange */
   pan_tab.v[40]=-25; pan_tab.v[60]=33; ticks(15);
   prm[60]=40; prm[61]=50; job_src=40; job_dst=50;
-  CHECK(!(vari_xop(job_copy,0)&0xFF) && pan_tab.v[50]==-25 && pan_tab.v[40]==-25, "copy: the copy gets the pan, the source keeps it");
+  CHECK(!(st_xop(job_copy,0)&0xFF) && pan_tab.v[50]==-25 && pan_tab.v[40]==-25, "copy: the copy gets the pan, the source keeps it");
   ticks(3); CHECK(pan_tab.v[50]==-25, "  and keeps it");
-  prm[60]=40; prm[61]=60; job_src=40; job_dst=60; vari_xop(job_exch,1);
+  prm[60]=40; prm[61]=60; job_src=40; job_dst=60; st_xop(job_exch,1);
   CHECK(pan_tab.v[40]==33 && pan_tab.v[60]==-25, "exchange: the pans swap");
-  pan_tab.v[50]=7; prm[60]=60; prm[61]=50; job_src=60; job_dst=50; vari_xop(job_exch,1);   /* 60 and 50: the same sample */
+  pan_tab.v[50]=7; prm[60]=60; prm[61]=50; job_src=60; job_dst=50; st_xop(job_exch,1);   /* 60 and 50: the same sample */
   CHECK(pan_tab.v[60]==7 && pan_tab.v[50]==-25, "exchange of two identical samples: pans swap too");
   prm[60]=40; prm[61]=50; int b50=pan_tab.v[50];
-  CHECK((vari_xop(job_fail,0)&0xFF) && pan_tab.v[50]==b50, "a copy that fails: nothing moves");
+  CHECK((st_xop(job_fail,0)&0xFF) && pan_tab.v[50]==b50, "a copy that fails: nothing moves");
   /* invalid files */
   ticks(15); f=file_of(PPATH); memcpy(fdata[f],"XXXX",4); vari_need_load=1; ticks(1);
   int none=1; for(int p=0;p<120;p++) if(pan_tab.v[p]) none=0;

@@ -23,5 +23,6 @@ SOFTWARE.
 This licence does not cover Roland Corporation's firmware. This repository
 contains none of it: users supply Roland's own update file themselves.
 
-The firmware/ directory is a fork of SP-404SX/A EXTRAfirmware and keeps its
-own MIT licence (firmware/LICENSE).
+The firmware/ directory is a fork of SP-404SX/A EXTRAfirmware (v2.41) by
+good-scoop-labs and keeps its own MIT licence (firmware/LICENSE);
+firmware/FORK.md says what comes from where.
