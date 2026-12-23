@@ -526,7 +526,8 @@ pattern still play.
 
 A drum machine that makes its own sounds, after Teenage Engineering's PO-32: 16 sounds, 16 patterns of 16 steps, 16
 effects to hold down, and two knobs. It exchanges sounds and patterns with a PO-32 by audio, and puts what it plays
-onto pads. It is a **prototype**: so far it has run in the emulator only, not on an SP-404.
+onto pads. It is a **prototype**: it has been
+played on one SP-404A, and exchanging with a real PO-32 has not been tried yet.
 
 It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/DRUMS.PLG` on the card.
 

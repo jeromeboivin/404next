@@ -1,9 +1,9 @@
 # The drums: a drum synth and sequencer after the PO-32's, on the SP-404's pads
 
-A prototype on the branch `po32-drum-synth`, made for the owner on 2026-12-21 and 22. The reference is `pythonic`, the
+A prototype, made for the owner on 2026-12-21 and 22. The reference is `pythonic`, the
 owner's drum synth in Python with the PO-32's audio transfer, and the
-[PO-32's guide](https://teenage.engineering/guides/po-32/en). **Everything here runs in the emulator; none of it has
-run on an SP-404 yet, and no real PO-32 has been compared by ear or taken part in a transfer live.** How to use it is in
+[PO-32's guide](https://teenage.engineering/guides/po-32/en). **Everything here runs in the emulator, and the
+owner has played it on an SP-404A (2026-12-23). No real PO-32 has been compared by ear or taken part in a transfer live.** How to use it is in
 the [user guide](../../firmware/docs/USER_GUIDE.md#drums).
 
 ## What there is

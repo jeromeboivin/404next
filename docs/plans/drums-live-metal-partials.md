@@ -1,6 +1,6 @@
 # Live metal and partials for the drums
 
-An investigation, 2026-12-22, on the branch `claude/drums-live-metal-partials`. pythonic's voice has two sections that the
+An investigation, 2026-12-22. pythonic's voice has two sections that the
 PO-32's 21 numbers can't hold, and that [the drums](drums-milestone.md) left out: **metal** (six square oscillators) and
 **partials** (up to 96 decaying sines over 32 bands of noise). Can the SP-404 play them live?
 
@@ -141,7 +141,8 @@ is 1.07's own fade.
 ## Decided, and left
 
 1. The owner keeps the sounds (2026-12-23), with pythonic's morph and the effects above.
-2. The machine's test ran before the morph and the effects were made. They are not measured on an SP-404 yet.
+2. The machine's test ran before the morph and the effects were made. This version was then installed on the SP-404A and played
+   by ear, without a list of what was tried; the processor time of the morph and the effects is not measured there.
 3. A bank saved before keeps its sounds as they were. No release had the drums, so nothing converts it: DEL brings each sound back.
 4. **The plugin's memory is full.** The next thing added needs room: the bounce's engine (12 KB) could come from 1.07's heap.
 5. By ear: is the noise's loop heard on a long ride?
