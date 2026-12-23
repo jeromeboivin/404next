@@ -1,0 +1,90 @@
+name = "12 pads pressed together while resampling are all heard and all recorded"
+
+# 2 Hz: the pads stay in step, so the peak counts the voices.
+[sounds.low]
+tone = 2.0
+seconds = 3.0
+amplitude = 1500
+
+[pads]
+A1 = "low"
+A2 = "low"
+A3 = "low"
+A4 = "low"
+A5 = "low"
+A6 = "low"
+A7 = "low"
+A8 = "low"
+A9 = "low"
+A10 = "low"
+A11 = "low"
+A12 = "low"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# Resample to pad B1.
+[[step]]
+tap = "RESAMPLE"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+tap = "1"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+expect_display = "rEC"
+
+[[step]]
+tap = "BANK A/F"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+
+[[step]]
+wait = "1s"
+
+# 12 voices come to -5.2 dB. 1.07's own four would be at -14.7 dB.
+[[step]]
+expect_peak = ["-6.2 dB", "-4.2 dB"]
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "5s"
+
+[[step]]
+expect_dark = "REC"
+
+[[step]]
+expect_lit = "BANK B/G"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "1"
+
+[[step]]
+wait = "2s"
+
+[[step]]
+expect_peak = ["-6.2 dB", "-4.2 dB"]
