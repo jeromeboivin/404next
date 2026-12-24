@@ -15,6 +15,10 @@ features menu, not with RESAMPLE in pattern mode; it is a plugin of its own
 ([ADR 0009](../adr/0009-plugins-on-the-card.md)), so R2 falls away; its speed is measured on the SP-404A before it is
 built; R6 is the 3.10 release.
 
+**R3 to R5 are done (2026-12-23), in the emulator only:** the results are in the [3.10 milestone](v3.10-milestone.md), stage 7. What differs from the text below:
+the pad's file is written directly, not by the stock import, and mono is the average of the two sides. How the engine is stepped is in
+[`docs/firmware/patterns.md`](../firmware/patterns.md).
+
 **Inputs:** milestone 2's extension loader and browser; the emulator and flash gate; the fork's C code
 (`firmware/`); Roland's 1.07 update file and the SP-404A manuals (local only).
 
@@ -157,11 +161,11 @@ changelog; a hardware test checklist like `hardware-test-3.00.md`.
 
 - [ ] A live resample keeps the pattern playing and heard throughout, records from the final REC with up to 12
   voices and the effects, in the emulator (voices) and on the SP-404A.
-- [ ] A pattern renders onto an empty pad from the panel alone, in the emulator and on the SP-404A, and the pad
+- [ ] A pattern renders onto an empty pad from the panel alone, in the emulator (done) and on the SP-404A, and the pad
   loops it seamlessly at the render tempo.
-- [ ] Every pad setting renders as it is heard, Time Modify included.
-- [ ] Every decision above has a scripted session, and the flash gate runs them all.
-- [ ] The owner's guide describes pattern render.
+- [x] Every pad setting renders as it is heard, Time Modify included.
+- [x] Every decision above has a scripted session, and the flash gate runs them all.
+- [x] The owner's guide describes pattern render.
 
 ## Risks
 

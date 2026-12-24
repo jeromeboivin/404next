@@ -553,7 +553,8 @@ impl SystemBus {
             .min(self.mtu2.next_event())
             .min(self.adc.next_event())
             .min(self.scif.next_event())
-            .min(self.wsp.next_event());
+            .min(self.wsp.next_event())
+            .min(self.sdhi.next_event());
     }
 
     /// Brings the devices up to `now` (called when `now` reaches `next_event`).
@@ -562,6 +563,7 @@ impl SystemBus {
         self.mtu2.update(self.now);
         self.adc.update(self.now);
         self.scif.update(self.now);
+        self.sdhi.update(self.now);
         while let Some(requests) = self.wsp.tick(self.now) {
             for i in 0..2 {
                 if requests >> i & 1 != 0 {

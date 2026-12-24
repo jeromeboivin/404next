@@ -87,7 +87,7 @@ fn open(m: &mut Machine, feature: &str) {
     wait(m, ms(500)).unwrap();
     m.bus.knob(0, 300);
     wait(m, ms(200)).unwrap();
-    m.bus.knob(0, if feature == "SdC" { 640 } else { 900 });
+    m.bus.knob(0, if feature == "SdC" { 512 } else { 716 });
     until(m, feature);
     wait(m, ms(300)).unwrap(); // the knob comes to rest: on the page it would be a setting
     press(m, &["REC"]);

@@ -32,7 +32,7 @@ It prints
 
 ```
 404Next v3.10 written to out/sp404sx_up.bin
-SHA-256 ec42c285b5879d7cf0be3a9ef5f7773685d86569ecb85ae017e2a682d6f371c2
+SHA-256 3512ac175ff0e99ec5ffaed6ed68c52028aa6870c3240898ac672dcda2d50833
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -58,19 +58,27 @@ The firmware keeps its settings in `/ROLAND/SP-404SX/SMPL/` on the card, creatin
 use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `CHOP.BIN` (chop mode), `MUTEGRP.BIN` (mute
 groups) and `PAN.BIN` (pans).
 
-## 4. Add the sample browser
+## 4. Add the files on the card
 
-The sample browser's code is a file of its own on the card, so the update file stays the size it was:
+The features of the [menu](USER_GUIDE.md#the-features-menu) are files of their own on the card, so the update file stays the size it was:
 
-1. Download `BROWSER.BIN` from the [release page](https://github.com/jeromeboivin/404next/releases), of the same version
-   as your update file. (3.00's has the SHA-256 `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.)
-2. On your computer, make a folder named `404NEXT` at the root of the card and copy `BROWSER.BIN` into it:
-   `/404NEXT/BROWSER.BIN`. Do this on every card you want to browse.
+| File | Gives you |
+|---|---|
+| `BROWSER.BIN` | The menu and the sample browser. The others need it |
+| `STEPS.PLG` | Step entry |
+| `SIDECHN.PLG` | The sidechain |
+| `DRUMS.PLG` | The drums |
+| `RENDER.PLG` | The pattern render |
+
+1. Download these files from the [release page](https://github.com/jeromeboivin/404next/releases), of the same version
+   as your update file. (3.00 has `BROWSER.BIN` only, with the SHA-256 `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.)
+2. On your computer, make a folder named `404NEXT` at the root of the card and copy them into it:
+   `/404NEXT/BROWSER.BIN` and so on. Do this on every card you use. One left out takes only its feature away.
 3. Put your WAV and AIFF files in folders inside a `LIBRARY` folder at the root of the card, such as
    `/LIBRARY/DRUMS/`.
 
 On the SP-404SX/A, press **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen: the display shows
-`Lib` and REC blinks. Press **REC**: `F 1`, and the pads show your folders. See the [user guide](USER_GUIDE.md#sample-browser). Without the file,
+`Lib` and REC blinks. Press **REC**: `F 1`, and the pads show your folders. See the [user guide](USER_GUIDE.md#sample-browser). Without `BROWSER.BIN`,
 SHIFT + SUB PAD does nothing.
 
 ## Going back to stock or an older version

@@ -38,3 +38,7 @@ path and one address, which was ADR 0007's reason against a second file.
 - Both interfaces are at version 3 since 3.10's stage 6: a Backup Save or Load loads the extension if need be and gives it the job
   (`backup` in `ext.h`), and after a Load the host calls each plugin's `init` again, so that it reads its file again.
 - The four places fill the 128 KB; 28 KB of the drums' are unused. A fifth plugin takes from those, or from the heap.
+- The fifth is the pattern render (3.10's stage 7), and it took from the heap: 12 KB more, 140 KB in all, at 0x0CE54C54. The drums fill
+  theirs by now. The update file sets the heap's start, so both interfaces went to version 4: an update file that keeps 128 KB and
+  a host with five places must not meet. In the emulator 1.2 MB of the heap stay free at the worst: every pad full, and the 36 KB the
+  render borrows while it runs.

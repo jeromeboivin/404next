@@ -17,11 +17,11 @@
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
-#define PLG_VERSION 3u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
-                                        after a Backup Load */
+#define PLG_VERSION 4u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
+                                        after a Backup Load. 4: a fifth slot */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
-enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_N };
+enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_N };
 
 typedef signed char s8;
 struct event { int type; unsigned char id; s8 val; };      /* type 0: a button, val 1 pressed; 1: a knob, 0..127 */

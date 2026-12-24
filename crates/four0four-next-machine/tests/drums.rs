@@ -100,7 +100,7 @@ fn open(m: &mut Machine) {
     m.bus.button(b("FUNC"), false);
     let seen = watch(m, ms(1500)).unwrap();
     assert!(seen.iter().any(|d| d.reads("Lib")), "no menu: {seen:?}");
-    m.bus.knob(0, 1023);
+    m.bus.knob(0, 716);
     let seen = watch(m, ms(500)).unwrap();
     assert!(seen.iter().any(|d| d.reads("drU")), "not in it: {seen:?}");
     tap(m, b("REC")).unwrap();

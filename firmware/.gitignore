@@ -32,4 +32,7 @@ src/firmware/steps/*.map
 src/firmware/drums/*.o
 src/firmware/drums/*.elf
 src/firmware/drums/*.map
+src/firmware/render/*.o
+src/firmware/render/*.elf
+src/firmware/render/*.map
 *.PLG

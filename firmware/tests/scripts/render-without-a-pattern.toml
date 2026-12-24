@@ -1,0 +1,82 @@
+name = "a card with no pattern: NOP, and CANCEL goes back to the menu"
+
+[sounds.hit]
+noise = true
+seconds = 0.4
+stereo = true
+amplitude = 6000
+
+[pads]
+A1 = "hit"
+A2 = "hit"
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/RENDER.PLG" = "RENDER.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "rnd"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "noP"
+within = "2s"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_dark = ["1", "2", "REC"]
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_display = "A--"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_display = "A--"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "rnd"
+within = "2s"

@@ -12,6 +12,7 @@ seconds = 5.0
 "/404NEXT/STEPS.PLG" = "STEPS.PLG"
 "/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"
 "/404NEXT/DRUMS.PLG" = "DRUMS.PLG"
+"/404NEXT/RENDER.PLG" = "RENDER.PLG"
 
 [[step]]
 until_display = "---"
@@ -20,7 +21,7 @@ within = "4s"
 [[step]]
 wait = "300ms"
 
-# Four entries, over CTRL 1's travel.
+# Five entries, over CTRL 1's travel.
 [[step]]
 hold = "FUNC"
 
@@ -58,7 +59,7 @@ within = "1s"
 
 [[step]]
 turn = "CTRL 1"
-to = 640
+to = 512
 
 [[step]]
 until_display = "SdC"
@@ -66,7 +67,7 @@ within = "1s"
 
 [[step]]
 turn = "CTRL 1"
-to = 1023
+to = 716
 
 [[step]]
 until_display = "drU"
@@ -74,7 +75,15 @@ within = "1s"
 
 [[step]]
 turn = "CTRL 1"
-to = 640
+to = 1023
+
+[[step]]
+until_display = "rnd"
+within = "1s"
+
+[[step]]
+turn = "CTRL 1"
+to = 512
 
 [[step]]
 until_display = "SdC"
@@ -150,7 +159,7 @@ expect_dark = ["1", "BANK A/F"]
 
 [[step]]
 turn = "CTRL 1"
-to = 640
+to = 512
 
 [[step]]
 until_display = "SdC"
@@ -172,7 +181,7 @@ within = "1s"
 
 [[step]]
 turn = "CTRL 1"
-to = 1023
+to = 716
 
 [[step]]
 until_display = "drU"
@@ -194,6 +203,39 @@ within = "1s"
 
 [[step]]
 expect_blinking = "REC"
+
+[[step]]
+turn = "CTRL 1"
+to = 1023
+
+[[step]]
+until_display = "rnd"
+within = "1s"
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "noP"
+within = "1s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "rnd"
+within = "1s"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+turn = "CTRL 1"
+to = 716
+
+[[step]]
+until_display = "drU"
+within = "1s"
 
 # A second CANCEL is 1.07 again, and the menu opens next on the feature used last.
 [[step]]
@@ -322,7 +364,7 @@ within = "1s"
 # The sidechain, a bounce's destination in the drums, and the steps of a pattern, saved on the way.
 [[step]]
 turn = "CTRL 1"
-to = 640
+to = 512
 
 [[step]]
 until_display = "SdC"
@@ -350,7 +392,7 @@ within = "1s"
 
 [[step]]
 turn = "CTRL 1"
-to = 1023
+to = 716
 
 [[step]]
 until_display = "drU"

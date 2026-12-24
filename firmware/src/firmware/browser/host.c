@@ -7,7 +7,8 @@
    left out, and its page can't be chosen.
 
    The menu. FUNC + SUB PAD opens it, on the feature used last (on step entry from pattern mode). CTRL 1 chooses among
-   the features whose files are there (LIB the sample browser, STP step entry, SDC the sidechain, DRU the drums), REC
+   the features whose files are there (LIB the sample browser, STP step entry, SDC the sidechain, DRU the drums, RND the
+   pattern render), REC
    (blinking) enters the one shown, and CANCEL closes, back to the mode it was opened from. A feature's CANCEL steps
    back through its own screens, and from the first one returns here, as FUNC + SUB PAD does from any of them.
 
@@ -19,6 +20,7 @@
 static const char p_sidechain[] = "/404NEXT/SIDECHN.PLG";
 static const char p_steps[] = "/404NEXT/STEPS.PLG";
 static const char p_drums[] = "/404NEXT/DRUMS.PLG";
+static const char p_render[] = "/404NEXT/RENDER.PLG";
 
 /* The slots, by page: PLUGINS in src/tools/build.py. */
 static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
@@ -26,6 +28,7 @@ static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
     { p_sidechain, 0x0CE38C54u, 0x2000 },
     { p_steps,     0x0CE3AC54u, 0x3000 },
     { p_drums,     0x0CE3DC54u, 0x17000 },
+    { p_render,    0x0CE54C54u, 0x3000 },
 };
 #define PLG(p) ((struct plg_hdr *)slots[p].base)
 #define SAMPLER (*(volatile const int *)0x0CC1CB8C)     /* 1.07's sampler: 0 idle, 1 armed, 3 recording */
@@ -44,8 +47,8 @@ typedef int (*tickfn)(int ret, int ms);
 #define SLOT_PTN   18
 
 /* The menu's entries, in CTRL 1's order, and what each shows (by page). */
-static const unsigned char m_order[PG_N] = { PG_BROWSER, PG_STEPS, PG_SIDECHAIN, PG_DRUMS };
-static const char m_name[PG_N][4] = { "LIB", "SDC", "STP", "DRU" };
+static const unsigned char m_order[PG_N] = { PG_BROWSER, PG_STEPS, PG_SIDECHAIN, PG_DRUMS, PG_RENDER };
+static const char m_name[PG_N][4] = { "LIB", "SDC", "STP", "DRU", "RND" };
 
 static struct {
     int up;                      /* the plugins were loaded */

@@ -1,0 +1,379 @@
+name = "a pattern rendered onto a pad: every step of the page, silence, and the pad after a power cycle"
+
+[sounds.hit]
+noise = true
+seconds = 0.4
+stereo = true
+amplitude = 6000
+
+[pads]
+A1 = "hit"
+A2 = "hit"
+
+[patterns.A1]
+bars = 1
+hits = ["A1@1.1.1", "A2@1.3.1"]
+
+[patterns.C5]
+bars = 1
+hits = ["A1@1.2.1"]
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/RENDER.PLG" = "RENDER.PLG"
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+# The menu: with no other feature on the card, the render is its second and last.
+[[step]]
+hold = "FUNC"
+
+[[step]]
+tap = "SUB PAD"
+
+[[step]]
+release = "FUNC"
+
+[[step]]
+until_display = "Lib"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 900
+
+[[step]]
+until_display = "rnd"
+within = "2s"
+
+[[step]]
+tap = "REC"
+
+# The pads that hold a pattern blink, those of the current pattern's bank first.
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_blinking = "1"
+
+[[step]]
+expect_dark = ["2", "5", "REC"]
+
+[[step]]
+tap = "2"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_display = "A--"
+
+[[step]]
+tap = "BANK C/H"
+
+[[step]]
+until_display = "C--"
+within = "2s"
+
+[[step]]
+expect_blinking = "5"
+
+[[step]]
+expect_dark = ["1", "2"]
+
+[[step]]
+tap = "BANK A/F"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+tap = "1"
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+expect_steady = "1"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_lit = "STEREO"
+
+# CTRL 1: the passes. CTRL 2: the tempo. The display shows the last one turned.
+[[step]]
+turn = "CTRL 1"
+to = 100
+
+[[step]]
+until_display = "P 1"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 320
+
+[[step]]
+until_display = "P 2"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 576
+
+[[step]]
+until_display = "P 4"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 1000
+
+[[step]]
+until_display = "P 8"
+within = "2s"
+
+[[step]]
+turn = "CTRL 2"
+to = 0
+
+[[step]]
+until_display = " 40"
+within = "2s"
+
+[[step]]
+turn = "CTRL 2"
+to = 1023
+
+[[step]]
+until_display = "200"
+within = "2s"
+
+[[step]]
+turn = "CTRL 2"
+to = 524
+
+[[step]]
+until_display = "120"
+within = "2s"
+
+[[step]]
+turn = "CTRL 1"
+to = 320
+
+[[step]]
+until_display = "P 2"
+within = "2s"
+
+[[step]]
+tap = "STEREO"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "STEREO"
+
+[[step]]
+tap = "STEREO"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_lit = "STEREO"
+
+# The destination: only empty pads blink. A pad with a sample can't be chosen.
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_blinking = ["3", "12"]
+
+[[step]]
+expect_dark = ["1", "2", "REC"]
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_display = "A--"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+until_display = "b--"
+within = "2s"
+
+[[step]]
+expect_blinking = ["1", "12"]
+
+[[step]]
+tap = "2"
+
+[[step]]
+until_display = "b 2"
+within = "2s"
+
+[[step]]
+expect_steady = "2"
+
+[[step]]
+expect_blinking = "REC"
+
+[[step]]
+expect_dark = "1"
+
+# It renders: 4 s in less, without a sound, and the page is ready for the next pattern.
+[[step]]
+capture = true
+
+[[step]]
+tap = "REC"
+
+[[step]]
+until_display = "don"
+within = "4s"
+
+[[step]]
+expect_silence = true
+
+[[step]]
+until_display = "A--"
+within = "2s"
+
+[[step]]
+expect_blinking = "1"
+
+# Out of the page and the menu: 1.07, where the pad plays.
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "rnd"
+within = "2s"
+
+[[step]]
+tap = "CANCEL"
+
+[[step]]
+until_display = "120"
+within = "2s"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+expect_dark = "2"
+
+# GATE and LOOP are on: held for 5 s it is heard as long, past its 4 s, and stops when let go.
+[[step]]
+capture = true
+
+[[step]]
+hold = "2"
+
+[[step]]
+wait = "4900ms"
+
+[[step]]
+release = "2"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_peak = ["-20 dB", "-6 dB"]
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+# The same after switching off and on.
+[[step]]
+power_cycle = true
+
+[[step]]
+until_display = "---"
+within = "4s"
+
+[[step]]
+wait = "300ms"
+
+[[step]]
+tap = "BANK B/G"
+
+[[step]]
+wait = "200ms"
+
+[[step]]
+capture = true
+
+[[step]]
+hold = "2"
+
+[[step]]
+wait = "4900ms"
+
+[[step]]
+release = "2"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_peak = ["-20 dB", "-6 dB"]
+
+[[step]]
+capture = true
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+expect_silence = true
+
+# And the pattern still plays as before.
+[[step]]
+tap = "PATTERN SELECT"
+
+[[step]]
+wait = "500ms"
+
+[[step]]
+capture = true
+
+[[step]]
+tap = "1"
+
+[[step]]
+wait = "1s"
+
+[[step]]
+expect_peak = ["-20 dB", "-6 dB"]

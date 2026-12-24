@@ -19,10 +19,11 @@ Some functions live in files on the SD card, in a folder named `404NEXT` at the 
 
 | File in `/404NEXT` | Gives you | Needed for |
 |---|---|---|
-| `BROWSER.BIN` | The [features menu](07-features-menu.md) and the [sample browser](08-sample-browser.md) | All four functions below |
+| `BROWSER.BIN` | The [features menu](07-features-menu.md) and the [sample browser](08-sample-browser.md) | All five functions below |
 | `STEPS.PLG` | [Step entry](09-step-entry.md) | Version 3.10 |
 | `SIDECHN.PLG` | [Sidechain](10-sidechain.md) | Version 3.10 |
 | `DRUMS.PLG` | [Drums](11-drums.md) | Version 3.10 |
+| `RENDER.PLG` | [Pattern render](12-pattern-render.md) | Version 3.10 |
 
 - Varispeed, chromatic mode, mute groups, chop mode, pan and live resample need no file.
 - A file you leave out only takes its own function away.
@@ -44,7 +45,7 @@ Back up your SD card before you try a new version: copy the whole card to a comp
 
 **NOTE:** In version 3.00, do not rely on the sampler's own Backup Save and Backup Load: Backup Save leaves out the
 404Next settings, and Backup Load erases the ones on the card. Version 3.10 keeps them all: see
-[Backups](12-other-changes.md#backups).
+[Backups](13-other-changes.md#backups).
 
 To go back to Roland's software, first turn chop mode off on every
 bank (see [Chop mode](04-chop-mode.md)), then install Roland's original update file.

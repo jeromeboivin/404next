@@ -79,14 +79,14 @@ The file `/404NEXT/BROWSER.BIN` on the card that the update file loads on first 
 _Avoid_: module
 
 **Plugin**:
-A feature in a file of its own next to the extension file (`SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`), loaded by the host if it is there; without it only that feature is missing.
+A feature in a file of its own next to the extension file (`SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`, `RENDER.PLG`), loaded by the host if it is there; without it only that feature is missing.
 _Avoid_: extension (for one of these), module
 
 **Host**:
 The part of the extension file that loads the plugins and gives them their page, the audio and Roland's import. It has the features menu.
 
 **Features menu**:
-The host's own page, which FUNC + SUB PAD opens: CTRL 1 chooses the sample browser, step entry, the sidechain or the drums, REC enters, CANCEL closes. The only way into a feature on the card, and where each one's CANCEL ends up.
+The host's own page, which FUNC + SUB PAD opens: CTRL 1 chooses the sample browser, step entry, the sidechain, the drums or the pattern render, REC enters, CANCEL closes. The only way into a feature on the card, and where each one's CANCEL ends up.
 _Avoid_: launcher, home page
 
 **Drums**:
@@ -176,5 +176,5 @@ _Avoid_: bounce, render (that is pattern render)
 _Avoid_: pattern resample, bounce, render
 
 **Pattern render**:
-Writing 1, 2, 4 or 8 passes of a pattern onto an empty pad, dry (no effects), exactly as its pads sound when it plays, at the pattern's tempo or one chosen for the render. What rings past the last pass wraps onto the start, so the pad loops seamlessly.
+Writing 1, 2, 4 or 8 passes of a pattern onto an empty pad, dry (no effects, sidechain or drums), exactly as its pads sound when it plays, at the pattern's tempo or one chosen for the render. What rings past the last pass wraps onto the start, so the pad loops seamlessly.
 _Avoid_: bounce, export, pattern resample, resampling, live resample (those record in real time)

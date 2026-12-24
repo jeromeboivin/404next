@@ -74,7 +74,7 @@ The areas our code takes are `AREAS` there.
 | version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
 | version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
 | version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7032` | core | digits of a text: no code of ours runs |
-| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce54c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
+| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce57c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
 | TIME/BPM LED range | insn | `0x0c0cbf0c` | `e406 3346 8b09` | `0xe407` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | TIME/BPM refresh range | insn | `0x0c0cc0e6` | `5381 e402 73fb 3346 890e` | `0xe403` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | pad copy worker | literal | `0x0c088bf8` | `0x0c087a64` | `xcopy_stub` | vari | file task, on a copy the UI starts |
@@ -140,7 +140,7 @@ src/firmware/core/            tick.c, store.c (the settings table: files, load, 
 src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup, resmp, diag (.c; their state in .h)
 src/firmware/ext.c, ext.h     our loader: SHIFT + SUB PAD loads /404NEXT/BROWSER.BIN from the card
 src/firmware/browser/         the menu, the plugins' host and the sample browser (BROWSER.BIN)
-src/firmware/sidechain/, steps/, drums/   the plugins (.PLG), with plugin.h and plugin.ld
+src/firmware/sidechain/, steps/, drums/, render/   the plugins (.PLG), with plugin.h and plugin.ld
 src/firmware/probe/           the pattern render's measuring build (`build.py --probe`), never a release
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
