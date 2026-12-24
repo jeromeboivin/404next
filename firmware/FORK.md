@@ -20,11 +20,14 @@ patchers, the host tests, and the reverse-engineering notes behind them.
 **Ours:**
 
 - `src/firmware/ext.c`, `ext.h`: the loader for the files on the card
-- `src/firmware/browser/`, `sidechain/`, `steps/`, `drums/`, `plugin.h`, `plugin.ld`: the menu, the sample browser and the
+- `src/firmware/browser/`, `sidechain/`, `steps/`, `drums/`, `render/`, `plugin.h`, `plugin.ld`: the menu, the sample browser and the
   plugins; `drumtest/` and `probe/`: test builds
 - Live resample: `LIVE_RESAMPLE` in `src/tools/build.py`, and in `src/firmware/feat/chroma.c` the pattern that plays on
   where upstream stops it; in `src/firmware/feat/resmp.c`, a pattern started with the recording without an armed wait,
   EXT SOURCE before the recording, and the effect buttons while resampling
+- In `src/firmware/feat/chroma.c`, a key's release that finds its note on any page (`chr_release`), and MARK on a `POL` bank under
+  held keys (`chr_owner`): both ended in a note that kept sounding
+- The sidechain and the drums in backups (`browser/host.c`)
 - The version text, the card files in the build and the patch data, our host tests, `tests/scripts/`, and our parts of
   the documents
 

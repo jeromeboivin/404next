@@ -13,8 +13,10 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 ## 404Next v3.10 (in preparation: the move to EXTRAfirmware v2.41)
 
-**Nothing of it has run on hardware yet**; the full test comes at the end of 3.10
-([`docs/plans/v3.10-milestone.md`](../../docs/plans/v3.10-milestone.md)). What the sections of v2.41 and v2.40 below confirm was
+**Nothing of the finished 3.10 has run on hardware yet.** Its one full test is ready
+([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French): a test card, and a program that reads it
+back and compares it with the emulator's results. Earlier builds of three pieces did run on the SP-404A: the drums, 12 voices
+while resampling, and the probe that measured the render's speed. What the sections of v2.41 and v2.40 below confirm was
 seen by upstream, on their builds: the code around it is now ours, and resampling differs (12 voices, the pattern plays
 on, the final REC records at once).
 
@@ -23,7 +25,13 @@ for chords, 12 voices and 12 notes while resampling, another pattern chosen whil
 through a Backup Save and Load, the sidechain's and the drums' too (`backups.rs` has the cases around it: older backups,
 missing files, a full card). Rust tests (`crates/four0four-next-machine/tests/new_base.rs`) cover chromatic notes and
 slices in patterns, the sound of EXT SOURCE in a resample, and a backup made by 1.07, which loads with every setting at its
-default.
+default; `render.rs` and `render_edges.rs` the render, sample for sample against 1.07; `pol_load.rs` notes left after their key.
+
+**Notes that kept sounding.** Two causes found and fixed in the emulator (a key let go after the page changed; MARK on a held `POL`
+key). The stuck `POL` note upstream reports was not reproduced as they describe it, so it stays a possible issue.
+
+**Known issue, emulator only: an overload that doesn't end.** On a card that takes 1.5 ms or more to answer, many quick `POL` chords two octaves up
+on a long stereo source with GATE and LOOP: the notes play on and no button answers until power-off. Never seen at 0.3 ms or less.
 
 ## 404Next v3.00 (sample browser, with preview)
 

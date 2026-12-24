@@ -53,7 +53,7 @@ You are back at the patterns, ready for the next one.
   [live resample](06-live-resample.md) instead.
 - Everything set on the pads is in it: start and end, reverse, loop, gate, Time Modify, varispeed, pan, mute groups,
   chromatic notes and slices.
-- A pattern that is playing stops when the render starts. The drums fall silent, then go on. Pads and MIDI notes do
+- A pattern that is playing stops when the render starts, and does not start again. The drums fall silent, then go on. Pads and MIDI notes do
   nothing meanwhile.
 - A pad that has a sample can't be chosen. Delete it first.
 

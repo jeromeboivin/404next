@@ -13,7 +13,11 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   - **EXT SOURCE while resampling**, and **PATTERN SELECT while resampling** to change to another pattern.
   - Chromatic keys light their own pad, SUB PAD on a chromatic bank replays the last pitch, CANCEL does nothing in the
     pan menu.
-  - Known issue: rarely, under heavy `POL` load, a note can keep sounding; CTRL 2 `OFF` in the chromatic menu ends it.
+  - **Notes that kept sounding, fixed** (two causes, both also in EXTRAfirmware 2.41; found in the emulator): a chromatic key let go
+    after the page had changed, by PATTERN SELECT say, in `MON` as in `POL`; and MARK pressed while a `POL` key was held. Whether the
+    stuck `POL` note that EXTRAfirmware reports was one of these isn't certain.
+  - Known issue: with a slow card, very many `POL` notes struck fast, two octaves up on a long stereo sample, can overload the SP-404
+    for good (seen in the emulator only): they play on, and pads, REC and menus no longer answer. Switch it off and on.
 - **What differs from theirs while resampling:** 12 voices play, not 4, chords included; the pattern plays on when the
   recording starts and when it ends; the final REC records at once, so there is no wait at `RDY`.
   PATTERN SELECT works before the recording too, and so does EXT SOURCE (below).
@@ -33,10 +37,11 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   guide.
 - **Pattern render:** `rnd` in the menu. A pattern onto an empty pad, 1, 2, 4 or 8 times round, at its tempo or another, mono or stereo:
   silent, faster than it plays, dry (no effects, sidechain or drums), at the level heard. The pad loops without a gap: what
-  rings at the end is added to the start. See the user guide.
+  rings at the end is added to the start. A pattern that plays stops, and doesn't start again. See the user guide.
 - **Plugins:** the sidechain, step entry, the drums and the render are files of their own next to `BROWSER.BIN` in `/404NEXT`:
   `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`, `RENDER.PLG`. One left out takes only its feature away. They run in 140 KB of Roland's free
-  memory instead of 16, so the update file and `BROWSER.BIN` must be of the same release: 3.00's don't mix with these.
+  memory instead of 16. The update file, `BROWSER.BIN` and every `.PLG` must be of the same release: with 3.00's, or a test version's,
+  the menu doesn't open or lacks features ([INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card)).
 
 - **Live resample:** RESAMPLE with a pattern playing. The pattern plays on and is heard while you choose the
   destination (pads holding a sample stay silent there), through the recording and after it. The final REC records

@@ -181,8 +181,8 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40 and v2.41 with GCC 13.3.0 /
-binutils 2.42 built from source on macOS, 404Next v3.00 with GCC 13.3.0 /
-binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
+binutils 2.42 built from source on macOS, 404Next v3.00 and v3.10 with the same versions
+(they rebuild v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
 
@@ -218,7 +218,7 @@ load and writes each row 1 s after its table changed, `st_xop` moves the per-pad
 Diagnostics build (test builds only, never a release): `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o
 out/diag/sp404sx_up.bin` adds a recorder that writes `/ROLAND/SP-404SX/DIAG.BIN` (queue depth, voices, rare paths, in
 intervals between silences); `python3 src/tools/diag.py DIAG.BIN [--csv]` decodes it. See "Diagnostics" in
-`docs/DEV_NOTES.md`.
+`docs/DEV_NOTES.md`. **It doesn't fit in 3.10:** the packer finds no place for it, 624 bytes short at least (DEV_NOTES, "3.10's release").
 
 ## Plugins
 
@@ -245,14 +245,16 @@ The host tests compile `extra.c` for the PC with Roland's functions replaced by 
 stereo and mono pan sound, glide), `test_chop` (chop menu, REC confirmation, slices, `CHOP.BIN`, the FAT and
 copy hooks, the `POL` cache), `test_poly` (`POL` banks against a model of Roland's voice slots: chords, ownership,
 velocity, resampling), `test_boot` (power-on: nothing reads the uncleared heap RAM before the first tick past the UI guard), `test_backup`, `test_resmp` (patterns
-and EXT SOURCE while resampling), `test_store` (the settings files, byte for byte), `test_diag` (the diagnostics
+and EXT SOURCE while resampling), `test_sidechain`, `test_steps` (step entry), `test_drums` and the `test_drums_*.py` (the drums:
+sequencer, voices, the exchange with a PO-32), `test_store` (the settings files, byte for byte), `test_diag` (the diagnostics
 recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 
 ## Releasing
 
 1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`. It also writes the
    card's files, `out/BROWSER.BIN` and the plugins `out/*.PLG`.
-2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware.
+2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware (3.10's kit:
+   [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md)).
 3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
    `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
    the card's files' hashes; set the new version in build.py's `VERSION_TEXT` and the version site in
@@ -260,8 +262,8 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
    installed it also runs `check_web_patch.js` against the build, and with Playwright `check_web_page.js`.
 4. Run the host tests above (`reproduce-release.sh` already compares `patch.py` and, with Node, the web patcher
    with the build).
-5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and
-   the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
+5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, the
+   manual's pictures (`../scripts/manual-screenshots.sh`), and the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
 6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN` and the `.PLG` files attached (they are
    only this project's code; never attach `sp404sx_up.bin`).

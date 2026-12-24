@@ -125,6 +125,16 @@ to stop it), dry, whatever its format. Press a file's pad, REC, the destination
 pad, REC: the file is converted onto the pad as Roland's import does it, and stays in the library. A pad that has a
 sample asks for one more REC before it is replaced; protected banks are refused with `Prt`.
 
+### Also in the features menu
+
+Each is a file next to `BROWSER.BIN`; CTRL 1 chooses it in the menu, REC enters it.
+
+- **Step entry** (`StP`, `STEPS.PLG`): write a pattern step by step on the pads, with slices, triplets, swing, ties and ratchets.
+- **Sidechain** (`SdC`, `SIDECHN.PLG`): one or more pads turn the others down while they sound.
+- **Drums** (`drU`, `DRUMS.PLG`; a prototype): a drum synth and sequencer after the PO-32, with 16 sounds, 16 patterns and 16 effects.
+- **Pattern render** (`rnd`, `RENDER.PLG`): a pattern onto an empty pad, ready to loop, in silence and faster than it plays. It is dry: no
+  effects, sidechain or drums.
+
 Full details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 <br clear="right">
 
@@ -144,8 +154,8 @@ This repository contains **no Roland code**. You make the firmware file from Rol
      # -> out/sp404sx_up.bin
      ```
 3. Install it like a normal Roland update: see [docs/INSTALL.md](docs/INSTALL.md).
-4. For the sample browser, put `BROWSER.BIN` from the
-   [release page](https://github.com/jeromeboivin/404next/releases) in `/404NEXT/` on the card.
+4. For the features menu, put `BROWSER.BIN` and every `.PLG` of the same version, from the
+   [release page](https://github.com/jeromeboivin/404next/releases), in `/404NEXT/` on the card. (3.00 has `BROWSER.BIN` only.)
 
 Both patchers refuse any file that is not the official 1.07 update and check the result against the
 release hash before giving it to you. To go back to stock, turn chop mode off on every chopped bank, then

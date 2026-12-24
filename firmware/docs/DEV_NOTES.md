@@ -3525,3 +3525,43 @@ To try on hardware, with the card copied first:
 6. CANCEL early, late and at 99; the card pulled out; a nearly full card: `FUL`. The pad stays empty, and 1.07 plays as before.
 7. MIDI clock and notes coming in during a render, and MIDI SYNC as it was after.
 8. 8 passes of a long pattern, then a power cycle, a Backup Save and a Load: the pad is as it was.
+
+## 3.10's release (stage 8; emulator only)
+
+**Notes that kept sounding.** Looked for with `tests/pol_load.rs`. Two causes, both also in upstream's 2.41, both fixed in `feat/chroma.c`:
+
+- **A key let go on another page.** 1.07 tells the page shown that a pad is up. After PATTERN SELECT, say, that is not the chromatic one, so the key
+  was taken for a plain pad and its note played on, in `MON` as in `POL`. `chr_release` now looks for the key's own note whatever the page.
+- **MARK on a held `POL` key.** MARK starts the note again, in a voice that belonged to no key, so letting go stopped nothing. `chr_owner` gives it the key.
+
+`chr_owner` and `chr_menu` are in the piece at `aa5f0`, empty until now; `build.py`'s placement changed, none of its checks. 908 bytes are free in 45 pieces.
+
+**The stuck note upstream reports** (one channel of a stereo voice, with an empty queue) was not seen. `search_for_a_stuck_note` (ignored: it is long)
+draws sessions of fast chords: 4 to 20 s stereo sources, GATE, LOOP and REVERSE on or off, +1 and +2 octaves, with or without resampling, the drums, a pattern and
+other pads, on cards that answer in 0 to 8 ms. 103 sessions: 87 left nothing, 16 ended in the overload below, none left a note otherwise.
+
+**An overload that doesn't end; known, not fixed.** All the sessions that ended in it had GATE and LOOP on, +2 octaves, 12 or 20 s, and a card of 1.5 ms or more.
+
+| The card answers in | Sessions | Overloaded |
+|---|---|---|
+| 0 ms | 17 | 0 |
+| 0.3 ms | 18 | 0 |
+| 1.5 ms | 24 | 1 |
+| 4 ms | 25 | 8 |
+| 8 ms | 19 | 7 |
+
+- What happens: 10 to 12 voices are kept for good, the sample task's queue stays 11 to 20 blocks deep (followed for 90 s), and notes started long ago still trickle in.
+  Pads, REC and CTRL 2 `OFF` change nothing within 20 s. Only power-off helps.
+- Why: a voice's start reads the card, and that read serves the queue until it is empty. Under this load it never is, so the call doesn't return.
+  Upstream's way out of that loop (`chr_fillbrk`) only works when it was called from the main loop.
+- Why it stays: leaving the nested loop early is what a build tried before, and it failed on hardware (the notes on "issue1" above). It needs a design of its own and a
+  test on the machine. Holding 3 to 6 stereo notes at +2, without striking new ones, never causes it, on any card.
+
+**Files of different versions**, tried with the real files: 3.10's update file with 3.00's `BROWSER.BIN`, or the other way round: SHIFT + SUB PAD does nothing.
+A `.PLG` of another version: its name isn't in the menu. Nothing crashes.
+
+**`DIAG=1` no longer fits.** What finds no place takes 3,092 bytes; the pieces where code may go have 2,468 left: 624 short at least, and splitting makes it worse.
+Leaving out `diag_trace` (332 bytes) isn't enough. To record on hardware, build it with a feature left out, or make it a plugin.
+
+**To try on hardware:** [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md) replaces the lists at the end of the parts above. The kit is
+made by `scripts/hardware-test-3.10-kit.sh`; `examples/hardware_kit.rs` goes through the same steps in the emulator for the reference.

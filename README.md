@@ -28,6 +28,18 @@ scrolls across the display.
 
 A pad that already holds a sample asks before it is replaced, and protected banks stay protected.
 
+### Coming in 3.10
+
+In preparation: it runs in the emulator, and still has to pass its test on the machine.
+
+- **Step entry.** Write a pattern one step at a time on the pads, with slices, triplets, swing and ratchets.
+- **Pattern render.** Put a pattern onto an empty pad, ready to loop, in silence and faster than it plays.
+- **Live resample.** The pattern plays on while you resample it, with all 12 voices, your pads, effects and the input over it.
+- **Sidechain.** Let a kick pump the other pads.
+- **Drums** (a prototype). A drum synth and sequencer after the PO-32.
+- **From EXTRAfirmware 2.40 and 2.41:** chords on a chromatic bank, chromatic notes and slices in patterns, and settings kept in Roland's
+  backups, the sidechain's and the drums' too.
+
 ### From EXTRAfirmware
 
 - **Varispeed.** CTRL 3 on the TIME/BPM page speeds a pad up or slows it down like a tape or a turntable:

@@ -400,7 +400,9 @@ written first, so it is in the backup. Drums that play stop at the end of a Back
 - **A backup made with 3.00 or Roland's firmware has no settings files:** loading it brings back its samples with every
   setting at its default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`, the sidechain off with
   no key). **The drums stay as they are.**
-- **The sidechain and the drums need `BROWSER.BIN`** in `/404NEXT`: without it, a Backup Save leaves them out.
+- **The sidechain and the drums need `BROWSER.BIN`** in `/404NEXT`, of the same version as the update file: without it, a Backup Save
+  leaves them out.
+- **Copy the card to a computer before a Backup Load:** it deletes all the samples and patterns on the card before it brings the backup's back.
 - **Loading such a backup with Roland's firmware** brings back the samples and patterns. If the card has no `404NEXT`
   folder, the drums are left out, and the unit must be switched off and on afterwards.
 - **With 3.00, a Backup Load erases the settings on the card**, also when the backup was made with 3.10. On 3.00, copy the
@@ -434,6 +436,7 @@ The sample browser, step entry, the sidechain, the drums and the pattern render 
   SHIFT + SUB PAD does nothing there.
 - The menu lists the features whose files are on the card, in the `404NEXT` folder: `BROWSER.BIN` (the menu itself and
   the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`, `RENDER.PLG`. Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
+  They must all be of the same version as the update file: see [INSTALL](INSTALL.md#4-add-the-files-on-the-card).
 - In the menu the pads play their samples as usual.
 - Leaving a feature doesn't stop its sound: the sidechain and the drums work on in the menu and after it closes.
   A pattern that step entry plays stops.
@@ -818,9 +821,12 @@ It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/RENDER.PLG` on the card.
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
-- Known issue, rare: under heavy `POL` load (many notes at octave +2 on a long sample, reverse on) a note has once
-  kept sounding, with other pads not responding. Turning CTRL 2 to `OFF` in the chromatic menu ends it. If it happens
-  to you, please report what was playing.
+- Known issue: `POL` notes two octaves up on a long stereo sample read the card at many times the usual rate. With a slow card,
+  striking many of them fast can overload the SP-404 for good: the notes play on, and the pads, REC and the menus no
+  longer answer. Switch it off and on; a resample that was recording is lost. Fewer notes at once, a lower octave, a shorter sample or a
+  faster card avoid it. (Seen in the emulator only.)
+- A `POL` note that keeps sounding with the pads still answering: EXTRAfirmware's authors have seen it once. Two causes are fixed in
+  3.10, but it isn't certain that they were that one. CTRL 2 to `OFF` in the chromatic menu ends it; please report what was playing.
 - Step entry enters every step at full velocity, and keeps no swing setting of its own: swing is kept in where the
   steps fall, so a pattern opened again starts at `S50` and a new swing moves only the steps on the straight
   second sixteenth.
