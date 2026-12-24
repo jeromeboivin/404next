@@ -163,7 +163,8 @@ static int m_playpad(int kind, int pad, int vel) {       /* play_pad 0x0C084974 
   return m_tail(kind, pad, vel);
 }
 static int m_playns(int kind, int pad, int vel) { return m_tail(kind, pad, vel); }    /* playns_stub */
-static void m_relpad(int pad) { if (padinfo[pad * 32 + 19]) { m_stop(pad, 1); m_vfree(7); m_vfree2(); } }   /* 0x0C084B48 */
+static int relpad = -2;                                   /* the pad last released (Roland's) */
+static void m_relpad(int pad) { relpad = pad; if (padinfo[pad * 32 + 19]) { m_stop(pad, 1); m_vfree(7); m_vfree2(); } }   /* 0x0C084B48 */
 static int kstops;                                       /* Roland's stop of the pads of one kind 0x0C083F3C (sample task
                                                             command 8; a pattern's stop posts it with kind 2): each slot
                                                             with a pad and that kind stops its whole pad (0x0C084B74 =
@@ -309,6 +310,25 @@ int main(void) {
   press(24); CHECK(lit_keys() == 1u << 0, "  the next note: its key, the other dark");
   release(24); CHECK(lit_keys() == 0, "  released: dark");
   set_mode(127);
+  /* ---- the page changes under a held key (404Next): its release still ends its note (PATTERN SELECT, say) */
+  set_mode(127); press(24); press(31);
+  { mock_page[0] = 0x0C12EFE0u;                             /* (the pattern page) */
+    relpad = -2; release(31);
+    CHECK(nvoices(26) == 1 && sounding(26, 0) && relpad == -2, "another page: a held key's release stops its note");
+    relpad = -2; release(29); CHECK(nvoices(26) == 1 && relpad == 29, "  a pad without a note: Roland's release");
+    release(24); CHECK(nvoices(26) == 0, "  the last one too");
+    set_mode(64); press(28); mock_page[0] = 0x0C12EFE0u;
+    relpad = -2; release(28); CHECK(relpad == 26, "  MON: the source released");
+    relpad = -2; release(28); CHECK(relpad == 28, "  once: then the pad is a pad there");
+    silence(); set_mode(127); }
+  /* ---- Roland restarts the source under its notes (MARK, 404Next): one voice, which ends with a key still down */
+  press(24); press(28); chr_play(K_PANEL, 26, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "restarted by Roland: one voice, at the newest note's pitch");
+  release(24); CHECK(nvoices(26) == 1, "  an older key's release: nothing");
+  release(28); CHECK(nvoices(26) == 0, "  the newest key's release ends it");
+  press(24); press(28); release(28); chr_play(K_PANEL, 26, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 0), "  the newest note over: at the pitch of the one that sounds");
+  release(24); CHECK(nvoices(26) == 0, "  which its key ends"); silence();
   /* every key x octave x source speed: each note's attack within 0.1 cent, earlier notes untouched */
   { int ok = 1;
     for (int o = 0; o < 5 && ok; o++) { set_oct(o * 26 + 5);
@@ -498,7 +518,7 @@ int main(void) {
   silence(); set_mode(127); press(24); chr_play(2, 26, 100);
   { int v = voice_at(26, 0); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "pattern playback of a POL source: no key on its voice"); }
   silence(); press(24); press(31); chr_play(K_PANEL, 26, 100);
-  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "Roland's restart (MARK): no key on its voice"); }
+  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 4 && chr_pv[v].key == 32 && !chr_pv[v].vel, "Roland's restart (MARK): the newest note's key on its voice"); }
   silence(); set_mode(64);
 
   /* ---- two notes of one long sample share the pad's file handle (Roland's forward feeder methods, as traced: init
