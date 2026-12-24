@@ -4,7 +4,7 @@ What they need from a real SP-404A before they are released. The emulator passes
 (`menu-*`, `step-entry-*` and `sidechain-*` in `firmware/tests/scripts/`). What it can't tell, the hardware must: the card's
 speed when saving, how the pages feel, how the ducking sounds, and whether the CPU keeps up.
 
-Not run yet. Tick each box, and for anything that goes wrong, note the step, what the display showed and what you
+**Replaced by [3.10's hardware test](hardware-test-3.10.md)**, which takes in what the emulator can't prove. Kept for its detail. Not run. Tick each box, and for anything that goes wrong, note the step, what the display showed and what you
 heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two together; each part can be done on its own day.
 
 ## What you need
