@@ -10,6 +10,7 @@ use std::path::Path;
 use four0four_next_machine::Machine;
 use four0four_next_machine::card::{Card, DEFAULT_SIZE};
 use four0four_next_machine::clock::ms;
+use four0four_next_machine::machine::Stop;
 use four0four_next_machine::operate::{display, lit, power_on, wait};
 
 #[path = "../tests/common/mod.rs"]
@@ -262,6 +263,21 @@ fn make(build: &Build, out: &Path) {
     println!("the test card's content is in {}", out.display());
 }
 
+/// Time passes, and 1.07's Auto Off is watched: the UI task keeps its address in MACL, across calls that reach our code.
+/// With another number there, 1.07 takes what it reads for its count, and may switch the machine off.
+fn watched(m: &mut Machine, millis: u64) {
+    let end = m.bus.now + ms(millis);
+    while m.bus.now < end {
+        match m.run(end - m.bus.now, &[0x0C0D_1A76, 0x0C0D_1A94, 0x0C0D_1AA4]) {
+            Stop::Limit => {}
+            Stop::Breakpoint(_) => {
+                assert_eq!(m.cpu.macl, 0x0CDA_F94C, "1.07's Auto Off: MACL lost")
+            }
+            stop => panic!("{stop} at {:08X}", m.cpu.pc),
+        }
+    }
+}
+
 /// The test robot (`firmware/src/firmware/robot/robot.c`) on this card, opened as its owner does, until it says it is over:
 /// what it showed, and the card's content afterwards. The effects are on only while DELAY is lit: they are slow here.
 fn robot(build: &Build, from: &Path, out: &Path, latency: u64) {
@@ -272,7 +288,7 @@ fn robot(build: &Build, from: &Path, out: &Path, latency: u64) {
     holding(m, "FUNC", &["SUB PAD"]);
     let (mut last, mut still, mut started) = (String::new(), 0, false);
     while m.bus.now - start < ms(1_500_000) {
-        pause(m, 50);
+        watched(m, 50);
         let effects = lit(m, b("FX 3"));
         m.bus.wsp.set_effects(effects);
         let now = display(m).to_string();

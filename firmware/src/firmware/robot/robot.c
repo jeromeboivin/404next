@@ -297,8 +297,11 @@ static int run(const struct op *o) {
     return 0;
 }
 
-/* The UI task's knob scan: 1.07's, then the records, up to the first that waits. */
-static void r_scan(void) {
+/* The UI task's knob scan: 1.07's, then the records, up to the first that waits. The task keeps the address of 1.07's Auto
+   Off in MACL across this call. Without the stub a multiplication here leaves a number there instead, and 1.07 takes
+   what it reads at that address for its count: over, it switches the machine off. Very likely what turned the SP-404A
+   off twice on 2026-12-25. */
+static __attribute__((used)) void r_scan(void) {
     ((void (*)(void))KNOB_SCAN)();
     au.quiet = 0;
     if (r.state == R_READY) {           /* the press that opened this is to be over first */
@@ -324,6 +327,8 @@ static void r_scan(void) {
     }
 }
 
+ROM_STUB(r_scanstub, r_scan);
+
 /* The first time: ROBOT.IN, and the hooks. From the tick. */
 static void r_load(void) {
     unsigned *f = R_MALLOC(IN_MAX + LOG_MAX * sizeof(struct res));
@@ -342,7 +347,7 @@ static void r_load(void) {
     r.nlog = 1;
     TICK_LITS[3] = (unsigned)r_ticks;
     r.state = R_READY;
-    KNOB_LIT = (unsigned)r_scan;
+    KNOB_LIT = (unsigned)r_scanstub;
 }
 
 /* ------------------------------------------------------------------ the extension's entry points: the host's, and END */
