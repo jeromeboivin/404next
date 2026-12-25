@@ -142,6 +142,7 @@ src/firmware/ext.c, ext.h     our loader: SHIFT + SUB PAD loads /404NEXT/BROWSER
 src/firmware/browser/         the menu, the plugins' host and the sample browser (BROWSER.BIN)
 src/firmware/sidechain/, steps/, drums/, render/   the plugins (.PLG), with plugin.h and plugin.ld
 src/firmware/probe/           the pattern render's measuring build (`build.py --probe`), never a release
+src/firmware/robot/           the test robot, which works the panel by itself (`build.py --robot`), never a release
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)

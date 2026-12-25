@@ -14,6 +14,10 @@ src/firmware/probe/*.o
 src/firmware/probe/*.elf
 src/firmware/probe/*.map
 src/firmware/probe/PROBE.BIN
+src/firmware/robot/*.o
+src/firmware/robot/*.elf
+src/firmware/robot/*.map
+src/firmware/robot/ROBOT.BIN
 src/firmware/drumtest/*.o
 src/firmware/drumtest/*.elf
 src/firmware/drumtest/*.map

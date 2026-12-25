@@ -1,9 +1,9 @@
-//! The test card of 3.10's hardware session (`docs/plans/hardware-test-3.10.md`), and that session gone through in the
-//! emulator, button for button: what the machine's results are compared with (`scripts/hardware-test-3.10.py`).
+//! The test card of 3.10's hardware session (`docs/plans/hardware-test-3.10.md`), and the test robot run on it in the emulator:
+//! what the machine's results are compared with (`scripts/hardware-test-3.10.py`).
 //!
 //! `cargo run --release -p four0four-next-machine --example hardware_kit -- card <folder>` makes the card's content;
-//! `… -- play <card's folder> <folder> <parts> <microseconds>` goes through these parts of the checklist (1234567) with it, on a
-//! card that takes this long to answer, and writes the card's content afterwards. `FIRMWARE_BUILD` is the folder of the build.
+//! `… -- robot <card's folder> <folder> <microseconds>` runs the robot on it, on a card that takes this long to answer, and
+//! writes the card's content afterwards. `FIRMWARE_BUILD` is the folder of the build.
 
 use std::path::Path;
 
@@ -30,11 +30,6 @@ fn on(build: &Build, card: Card) -> Machine {
 
 fn pause(m: &mut Machine, t: u64) {
     wait(m, ms(t)).unwrap();
-}
-
-/// The first of this button's two banks: pressed on its own bank, it gives the other, so another bank comes before.
-fn bank(m: &mut Machine, name: &str) {
-    press(m, &["BANK B/G", name]);
 }
 
 /// A knob (0 to 2) to a place, from another, so that 1.07 sees it move.
@@ -230,7 +225,11 @@ fn make(build: &Build, out: &Path) {
 
     // Slot 1 holds all this. What is on the card is then made wrong: A4's speed, the sidechain, the drums' pattern, and
     // A1 silent.
-    backup(&mut m, "6", "1");
+    holding(&mut m, "FUNC", &["6"]);
+    press(&mut m, &["1", "REC"]);
+    pause(&mut m, 20_000);
+    press(&mut m, &["CANCEL"]);
+    pause(&mut m, 500);
     press(&mut m, &["4", "TIME/BPM"]);
     turn(&mut m, 2, 900);
     press(&mut m, &["TIME/BPM"]);
@@ -248,248 +247,49 @@ fn make(build: &Build, out: &Path) {
     let mut silent = std::fs::read(&a1).unwrap();
     silent[512..].fill(0);
     std::fs::write(a1, silent).unwrap();
+    // The robot's own library: a folder, and a file in it.
+    let samples = sound(41, 500.0, 2.0, 2, 12_000.0).samples();
+    let bytes = 2 * samples.len() as u32;
+    let mut wav = [b"RIFF".as_slice(), &(bytes + 36).to_le_bytes(), b"WAVEfmt "].concat();
+    wav.extend([
+        16, 0, 0, 0, 1, 0, 2, 0, 0x44, 0xAC, 0, 0, 0x10, 0xB1, 2, 0, 4, 0, 16, 0,
+    ]);
+    wav.extend([b"data".as_slice(), &bytes.to_le_bytes()].concat());
+    wav.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    let library = out.join("404NEXT/ROBOTLIB/TEST");
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::write(library.join("SOUND.WAV"), wav).unwrap();
     println!("the test card's content is in {}", out.display());
 }
 
-/// One step of the checklist, said as it is done.
-fn step(m: &mut Machine, text: &str) {
-    println!(
-        "{:7.1} s  {text}  [{}]",
-        m.bus.now as f64 / ms(1000) as f64,
-        display(m)
-    );
-}
-
-/// A render as the checklist asks for it: the pattern, CTRL 1, CTRL 2 (not turned: the pattern's tempo), the pad of bank E.
-fn render(m: &mut Machine, pattern: &str, passes: u16, tempo: Option<u16>, to: &str, cancel: bool) {
-    feature(m, 1000, "rnd");
-    press(m, &[pattern]);
-    turn(m, 0, passes);
-    if let Some(t) = tempo {
-        turn(m, 1, t);
-    }
-    press(m, &["REC", "BANK E/J", to]);
-    until(m, &format!("E{to:>2}"), 1000);
-    press(m, &["REC"]);
-    if cancel {
-        pause(m, 700);
-        press(m, &["CANCEL"]);
-        pause(m, 1000);
-    } else {
-        until(m, "don", 60_000);
-    }
-    step(m, &format!("render of pattern {pattern} onto E{to}"));
-    leave(m);
-}
-
-fn resample_onto(m: &mut Machine, to: &str) {
-    press(m, &["RESAMPLE"]);
-    turn(m, 2, 1023);
-    bank(m, "BANK E/J");
-    press(m, &["REC", to]);
-    pause(m, 400);
-}
-
-/// The checklist's pieces 1 to 7, or those named, each as the machine is after power-on or after the one before.
-fn play(build: &Build, from: &Path, out: &Path, parts: &str, latency: u64) {
+/// The test robot (`firmware/src/firmware/robot/robot.c`) on this card, opened as its owner does, until it says it is over:
+/// what it showed, and the card's content afterwards. The effects are on only while DELAY is lit: they are slow here.
+fn robot(build: &Build, from: &Path, out: &Path, latency: u64) {
     let mut m = on(build, Card::from_dir(from, DEFAULT_SIZE).unwrap());
     m.bus.sdhi.latency = ms(1) * latency / 1000;
     let m = &mut m;
-    for part in parts.chars() {
-        match part {
-            '1' => backups(m),
-            '2' => renders(m),
-            '3' => resamples(m),
-            '4' => heavy_resample(m),
-            '5' => effect_resample(m),
-            '6' => steps_and_drums(m),
-            '7' => by_ear(m),
-            _ => panic!("no part {part}"),
+    let start = m.bus.now;
+    holding(m, "FUNC", &["SUB PAD"]);
+    let (mut last, mut still, mut started) = (String::new(), 0, false);
+    while m.bus.now - start < ms(1_500_000) {
+        pause(m, 50);
+        let effects = lit(m, b("FX 3"));
+        m.bus.wsp.set_effects(effects);
+        let now = display(m).to_string();
+        still = if now == last { still + 1 } else { 0 };
+        if now != last {
+            let t = (m.bus.now - start) as f64 / ms(1000) as f64;
+            println!("{t:7.1} s  [{now}]");
         }
+        // Over: the robot has given the knob scan back. Or the machine has stopped answering: power-off.
+        let scan = m.bus.peek(0x0C0D_1C48, 4).unwrap();
+        started |= scan != 0x0C0A_D538;
+        if (started && scan == 0x0C0A_D538 && still == 40) || (still == 100 && now == "bLc") {
+            break;
+        }
+        last = now;
     }
     save(m, out);
-}
-
-/// A Backup Save (pad 6) or Load (pad 5) with this slot.
-fn backup(m: &mut Machine, pad: &str, slot: &str) {
-    holding(m, "FUNC", &[pad]);
-    press(m, &[slot, "REC"]);
-    pause(m, 20_000);
-    step(
-        m,
-        if pad == "6" {
-            "Backup Save"
-        } else {
-            "Backup Load"
-        },
-    );
-    press(m, &["CANCEL"]);
-    pause(m, 500);
-}
-
-/// The card as it is, wrong on purpose, into slot 2; then slot 1, which puts everything right.
-fn backups(m: &mut Machine) {
-    backup(m, "6", "2");
-    backup(m, "5", "1");
-}
-
-fn renders(m: &mut Machine) {
-    render(m, "1", 0, Some(0), "1", false);
-    render(m, "1", 0, Some(0), "2", false);
-    render(m, "2", 320, Some(1023), "3", false);
-    render(m, "3", 0, None, "4", false);
-    render(m, "2", 1000, None, "5", true);
-}
-
-fn resamples(m: &mut Machine) {
-    resample_onto(m, "6");
-    press(m, &["PATTERN SELECT", "1"]);
-    pause(m, 5000);
-    press(m, &["PATTERN SELECT", "REC"]);
-    pause(m, 3000);
-    step(m, "pattern 1 and the recording together, onto E6");
-    press(m, &["PATTERN SELECT", "1", "2", "PATTERN SELECT"]);
-    pause(m, 4000);
-    resample_onto(m, "7");
-    press(m, &["PATTERN SELECT", "1"]);
-    pause(m, 5000);
-    press(m, &["PATTERN SELECT", "REC"]);
-    pause(m, 3000);
-    step(m, "over pattern 2, onto E7");
-    press(m, &["PATTERN SELECT", "1", "PATTERN SELECT"]);
-}
-
-/// Long pads, chords and the drums at once.
-fn heavy_resample(m: &mut Machine) {
-    press(m, &["PATTERN SELECT", "2", "PATTERN SELECT"]);
-    pause(m, 1000);
-    feature(m, 716, "drU");
-    press(m, &["SUB PAD"]);
-    leave(m);
-    resample_onto(m, "8");
-    press(m, &["REC", "BANK C/H"]);
-    for _ in 0..4 {
-        for keys in [["1", "5", "8"], ["3", "6", "10"]] {
-            for k in keys {
-                m.bus.button(b(k), true);
-            }
-            pause(m, 900);
-            for k in keys {
-                m.bus.button(b(k), false);
-            }
-            pause(m, 300);
-        }
-    }
-    press(m, &["REC"]);
-    pause(m, 5000);
-    step(m, "long pads, chords and drums, onto E8");
-    assert!(!lit(m, b("REC")), "still recording");
-    feature(m, 716, "drU");
-    press(m, &["SUB PAD"]);
-    leave(m);
-    press(m, &["PATTERN SELECT", "2", "PATTERN SELECT"]);
-}
-
-/// An effect switched on while it waits; then as for E6.
-fn effect_resample(m: &mut Machine) {
-    resample_onto(m, "9");
-    m.bus.wsp.set_effects(true);
-    press(m, &["FX 3", "PATTERN SELECT", "1"]);
-    pause(m, 5000);
-    press(m, &["PATTERN SELECT", "REC", "FX 3"]);
-    pause(m, 3000);
-    m.bus.wsp.set_effects(false);
-    press(m, &["PATTERN SELECT", "1", "PATTERN SELECT"]);
-    step(m, "with an effect, onto E9");
-}
-
-/// Step entry, then the drums onto a pad.
-fn steps_and_drums(m: &mut Machine) {
-    bank(m, "BANK A/F");
-    feature(m, 380, "5tP");
-    press(m, &["4"]);
-    press(m, &["1", "3", "5", "7"]);
-    holding(m, "SUB PAD", &["BANK D/I", "2"]);
-    press(m, &["4", "8", "CANCEL"]);
-    pause(m, 1500);
-    step(m, "pattern A4, step by step");
-    leave(m);
-    feature(m, 716, "drU");
-    press(m, &["RESAMPLE", "BANK E/J", "11"]);
-    until(m, "E11", 1000);
-    press(m, &["REC"]);
-    pause(m, 12_000);
-    step(m, "the drums onto E11");
-    leave(m);
-}
-
-/// The loudest sample of the next `t` ms.
-fn peak(m: &mut Machine, t: u64) -> u16 {
-    m.bus.wsp.take_output();
-    pause(m, t);
-    let sound = m.bus.wsp.take_output();
-    sound
-        .iter()
-        .flatten()
-        .map(|s| s.unsigned_abs())
-        .max()
-        .unwrap_or(0)
-}
-
-/// What is left to the ear, checked here: that each gesture does what the checklist says.
-fn by_ear(m: &mut Machine) {
-    m.bus.button(b("3"), true);
-    pause(m, 500);
-    feature(m, 512, "5dC");
-    press(m, &["REC"]);
-    until(m, "5.on", 1000);
-    leave(m);
-    let before = peak(m, 300);
-    press(m, &["1"]);
-    pause(m, 150); // A1 is over, A3 still low
-    let (low, after) = (peak(m, 40), {
-        pause(m, 1500);
-        peak(m, 300)
-    });
-    step(m, &format!("the sidechain: {before}, {low}, {after}"));
-    assert!(low < before * 3 / 4 && after > before * 9 / 10);
-    m.bus.button(b("3"), false);
-    feature(m, 512, "5dC");
-    press(m, &["REC"]);
-    until(m, "5.oF", 1000);
-    leave(m);
-    assert_eq!(peak(m, 200), 0, "A3 let go");
-
-    press(m, &["BANK C/H"]);
-    m.bus.button(b("5"), true);
-    pause(m, 500);
-    press(m, &["PATTERN SELECT"]);
-    assert!(peak(m, 200) > 500, "the key held");
-    m.bus.button(b("5"), false);
-    pause(m, 300);
-    assert_eq!(peak(m, 300), 0, "a key let go on the pattern page");
-    press(m, &["PATTERN SELECT"]);
-    for _ in 0..3 {
-        m.bus.button(b("5"), true);
-        pause(m, 400);
-        press(m, &["MARK"]);
-        m.bus.button(b("5"), false);
-        pause(m, 300);
-        assert_eq!(peak(m, 200), 0, "MARK on a held key");
-    }
-    for i in 0..60 {
-        for k in [1, 5, 8, 11] {
-            m.bus
-                .button(b(&(1 + (k + i * 5) % 12).to_string()), i % 2 == 0);
-        }
-        pause(m, 90);
-    }
-    for k in 1..=12 {
-        m.bus.button(b(&k.to_string()), false);
-    }
-    pause(m, 1000);
-    assert_eq!(peak(m, 300), 0, "after the fast chords");
-    step(m, "the keyboard: nothing left");
 }
 
 fn main() {
@@ -497,12 +297,14 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["card", out] => make(build, Path::new(out)),
-        ["play", from, out, parts, latency] => {
-            let latency = latency.parse().unwrap();
-            play(build, Path::new(from), Path::new(out), parts, latency);
-        }
-        _ => eprintln!(
-            "hardware_kit card <folder> | play <card's folder> <folder> <parts> <microseconds>"
+        ["robot", from, out, latency] => robot(
+            build,
+            Path::new(from),
+            Path::new(out),
+            latency.parse().unwrap(),
         ),
+        _ => {
+            eprintln!("hardware_kit card <folder> | robot <card's folder> <folder> <microseconds>")
+        }
     }
 }

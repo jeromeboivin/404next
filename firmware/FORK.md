@@ -21,7 +21,7 @@ patchers, the host tests, and the reverse-engineering notes behind them.
 
 - `src/firmware/ext.c`, `ext.h`: the loader for the files on the card
 - `src/firmware/browser/`, `sidechain/`, `steps/`, `drums/`, `render/`, `plugin.h`, `plugin.ld`: the menu, the sample browser and the
-  plugins; `drumtest/` and `probe/`: test builds
+  plugins; `drumtest/`, `probe/` and `robot/`: test builds
 - Live resample: `LIVE_RESAMPLE` in `src/tools/build.py`, and in `src/firmware/feat/chroma.c` the pattern that plays on
   where upstream stops it; in `src/firmware/feat/resmp.c`, a pattern started with the recording without an armed wait,
   EXT SOURCE before the recording, and the effect buttons while resampling

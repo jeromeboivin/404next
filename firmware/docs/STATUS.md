@@ -14,8 +14,8 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 ## 404Next v3.10 (in preparation: the move to EXTRAfirmware v2.41)
 
 **Nothing of the finished 3.10 has run on hardware yet.** Its one full test is ready
-([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French): a test card, and a program that reads it
-back and compares it with the emulator's results. Earlier builds of three pieces did run on the SP-404A: the drums, 12 voices
+([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French): a robot on the test
+card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. Earlier builds of three pieces did run on the SP-404A: the drums, 12 voices
 while resampling, and the probe that measured the render's speed. What the sections of v2.41 and v2.40 below confirm was
 seen by upstream, on their builds: the code around it is now ours, and resampling differs (12 voices, the pattern plays
 on, the final REC records at once).
@@ -31,7 +31,8 @@ default; `render.rs` and `render_edges.rs` the render, sample for sample against
 key). The stuck `POL` note upstream reports was not reproduced as they describe it, so it stays a possible issue.
 
 **Known issue, emulator only: an overload that doesn't end.** On a card that takes 1.5 ms or more to answer, many quick `POL` chords two octaves up
-on a long stereo source with GATE and LOOP: the notes play on and no button answers until power-off. Never seen at 0.3 ms or less.
+on a long stereo source with GATE and LOOP: the notes play on and no button answers until power-off. A milder form is easier to reach: notes sound on for some seconds after the last key.
+Never seen at 0.3 ms or less.
 
 ## 404Next v3.00 (sample browser, with preview)
 

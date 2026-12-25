@@ -1270,6 +1270,11 @@ def build_probe():
     (docs/plans/wsp-probe-milestone.md). Returns the file."""
     return build_ext('probe', 'PROBE.BIN')
 
+def build_robot():
+    """The test robot (robot/), a debug extension file with the browser in it, used in place of the browser's: never
+    released (docs/plans/hardware-test-3.10.md). Returns the file."""
+    return build_ext('robot', 'ROBOT.BIN')
+
 def build_ext(name, out):
     """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
     in, written to <name>/<out>. Returns the file."""
@@ -1743,6 +1748,8 @@ if __name__ == '__main__':
     ap.add_argument('official', nargs='?'); ap.add_argument('-o', default='out/sp404sx_up.bin')
     ap.add_argument('--probe', action='store_true',
                     help="also build the WSP probe, a debug extension file, as probe/BROWSER.BIN next to the update file")
+    ap.add_argument('--robot', action='store_true',
+                    help="also build the test robot, a debug extension file, as robot/BROWSER.BIN next to the update file")
     ap.add_argument('--sites', action='store_true', help="write HOOKS into docs/DEVELOPMENT.md's patch-site table")
     a = ap.parse_args()
     if a.sites:                                          # the table between its two markers, nothing else
@@ -1773,6 +1780,13 @@ if __name__ == '__main__':
         open(pp, 'wb').write(probe)
         print(f'wrote {pp} ({len(probe)} of {EXT_MAX} B), the WSP probe: a debug build, never released. For a test '
               'session only, copy it to the card as /404NEXT/BROWSER.BIN in place of the browser\'s')
+    if a.robot:
+        robot = build_robot()
+        pp = os.path.join(os.path.dirname(a.o), 'robot', 'BROWSER.BIN')
+        os.makedirs(os.path.dirname(pp), exist_ok=True)
+        open(pp, 'wb').write(robot)
+        print(f'wrote {pp} ({len(robot)} of {EXT_MAX} B), the test robot: a debug build, never released. '
+              'scripts/hardware-test-3.10-kit.sh puts it on the test card')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; heap RAM tables {info['ram'][0]:#x}..{info['ram'][1]:#x} "
           f"(cleared at the first tick past the UI guard); "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")

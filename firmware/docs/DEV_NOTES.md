@@ -3564,4 +3564,17 @@ A `.PLG` of another version: its name isn't in the menu. Nothing crashes.
 Leaving out `diag_trace` (332 bytes) isn't enough. To record on hardware, build it with a feature left out, or make it a plugin.
 
 **To try on hardware:** [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md) replaces the lists at the end of the parts above. The kit is
-made by `scripts/hardware-test-3.10-kit.sh`; `examples/hardware_kit.rs` goes through the same steps in the emulator for the reference.
+made by `scripts/hardware-test-3.10-kit.sh`.
+
+**The test robot** (`src/firmware/robot/`, `build.py --robot`, never released) does that test alone. It is `BROWSER.BIN` with a player added, so the update file and the
+plugins on the test card are the release's, byte for byte.
+
+- **Buttons and knobs** go in where 1.07's scans report them (`0x0C1389C8`, `0x0C138998`), from the UI task's knob scan, as the WSP probe's did on the SP-404A.
+- **It waits for the display**: 1.07's three digits are at `0x0CDAA4AC`, the blinking dots apart, at `0x0CDAA4B9`.
+- **It listens** to the block 1.07 has just mixed, all four buses, at the end of DMA channel 0's block: sidechain and drums in, effects and outputs not.
+- **Its script** is `scripts/hardware-test-3.10-robot.txt`, made into `/404NEXT/ROBOT.IN` by `scripts/robot-script.py`. A part that fails is noted, with what the
+  display showed, and the next one goes on.
+- **It brings about the overload above** on slow cards: with its 30 s of fast notes, silence at 0 and 1.5 ms; at 4 ms notes trail on for some seconds, at 8 ms
+  still after 13 s. **A milder form is easier to reach than the table says:** 6 s of it (four keys changing every 90 ms) left notes sounding 4 to 8 s after
+  the last key at 1.5 ms, and more than 12 s at 4 ms; none at 0 ms. It depends on the moment: the same notes after another part left nothing.
+- `examples/hardware_kit.rs` has `robot`, which plays it in the emulator for the reference.
