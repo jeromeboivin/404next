@@ -332,7 +332,7 @@ fn segments_of(ch: char) -> Option<u8> {
 
 /// The character a 7-segment pattern shows (a = bit 0 … g = bit 6); `?` if none.
 pub fn glyph(segments: u8) -> char {
-    const FONT: [(u8, char); 38] = [
+    const FONT: [(u8, char); 41] = [
         (0x00, ' '),
         (0x3F, '0'),
         (0x06, '1'),
@@ -373,6 +373,10 @@ pub fn glyph(segments: u8) -> char {
         (0x40, '-'),
         (0x08, '_'),
         (0x01, '~'),
+        // Step entry's ratchets: an upper circle, the same over a dash, and two dashes.
+        (0x63, '°'),
+        (0x6B, 'ō'),
+        (0x48, '='),
     ];
     FONT.iter()
         .find(|&&(s, _)| s == segments)

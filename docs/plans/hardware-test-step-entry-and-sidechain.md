@@ -43,13 +43,13 @@ heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two t
 
 ## 2. Step entry: a first pattern
 
-- [ ] Press an empty pattern pad, say A1: ` 1.1`, nothing lit on pads 1–8, pads 9 and 10 lit.
+- [ ] Press an empty pattern pad, say A1: ` 1.1`, no pad lit.
 - [ ] Press pads 1, 3, 5, 7: they light. Press 3 again: it goes dark. Press 3 again.
 - [ ] Hold SUB PAD, press pad 2: A2 plays, the display shows `A 2`. Release SUB PAD. Press pads 5 and 6: lit; the
   steps of A1 are no longer shown. Hold HOLD: 1, 3, 5, 6, 7 lit.
 - [ ] Press REC: the pattern plays at the pattern tempo, REC lit, the lit step under the playhead blinks. Does what
   you see follow what you hear?
-- [ ] While it plays, press pad 8: about half a second later the pattern starts again from the top with pad 8 in it.
+- [ ] While it plays, press pad 8: the pattern goes on, and pad 8 is heard from the next pass.
 - [ ] REC: it stops.
 - [ ] CANCEL: the dots blink briefly (how long?), then `A--`; pad 1 is lit.
 - [ ] CANCEL twice: `Ptn`. Press pattern pad 1: the pattern plays as entered. Press it again to stop.
@@ -57,10 +57,10 @@ heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two t
 
 ## 3. Step entry: pages, grids, length
 
-- [ ] Open pattern A1 again. Press pad 11: ` 1.3`, pads 11 and 12 lit. Turn CTRL 1: the display stays at ` 1.1` or
+- [ ] Open pattern A1 again. Pads 9 to 12: dark, and nothing happens. Turn CTRL 1: the display is ` 1.1` or
   ` 1.3` (one bar).
 - [ ] LENGTH (lit): `  1`. Turn CTRL 3 slowly: `  2`, `  3` … up to ` 99` at the end. Set `  2`, press LENGTH.
-- [ ] Turn CTRL 1 to the end: ` 2.3`. Enter a few steps there. Press pad 9: ` 2.1`.
+- [ ] Turn CTRL 1 to the end: ` 2.3`. Enter a few steps there. Hold SHIFT, turn CTRL 1 back: ` 2.1`.
 - [ ] QUANTIZE: ` 32` (lit), then ` 8.3` (all 12 pads are steps), `16.3`, ` 16` (dark). In ` 8.3`, enter steps on
   pads 1, 4, 7, 10: a triplet feel when played.
 - [ ] Hold QUANTIZE, turn CTRL 2: `S50` … `S75`. At about `S66`, play it: the sixteenths swing.
@@ -68,7 +68,18 @@ heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two t
 ## 4. Step entry: holding a step
 
 - [ ] Choose a sample with GATE on. Hold pad 1, press pad 4, let go: the sample is held through step 4 when played.
-- [ ] Hold pad 5, turn CTRL 2: `r 1` … `r 4`. At `r 4`, play it: four quick hits on that step.
+- [ ] Hold pad 5, turn CTRL 2 slowly: 22 drawings of circles and dashes, readable. On the fourth (an `8` and two upper
+  circles), play it: four quick hits on that step.
+- [ ] Hold pad 5, turn CTRL 3 to `r 0`, and play: one plain hit. At `r50`: now the one, now the other, never both.
+- [ ] Hold pad 5, turn CTRL 1 to `P50`, stop: the pad blinks. Play: about half of the passes are silent.
+- [ ] Save, power off and on, play the pattern from pattern mode: every hit plays. Open and close the menu, play it again:
+  as chosen. Do the same with the pattern synced to MIDI clock, if you use it.
+- [ ] Record a pad over that pattern in real time, then open it in step entry: the step still blinks.
+- [ ] While the pattern plays, enter and remove steps quickly for a minute, on a full pattern too: the beat never moves, no
+  note hangs, no click.
+- [ ] START/END/LEVEL (lit): steps 1 to 4 as columns. Set them to 100, 66, 33 % and none, and play: do the three sound like
+  even stages? Hold a pad, turn CTRL 3: ` 1` to `127`, heard on the next pass. Press the highest lit pad: the step goes.
+- [ ] In that view, tap several pads at once, and one after the other quickly: each does its own.
 - [ ] Hold pad 5, press DEL: step 5 is cleared for every sample (check with HOLD).
 
 ## 5. Step entry: clearing and leaving
@@ -112,7 +123,7 @@ heard. Part 0 is the menu, 1 to 5 step entry, 6 and 7 the sidechain, 8 the two t
 - [ ] Use the sidechain page last. In pattern mode, SHIFT + SUB PAD still opens the menu on `StP`.
 - [ ] In step entry, hold SUB PAD and press a pad: it chooses the sample, and the page stays step entry.
 - [ ] Enter A1 on step 1 and A2 on steps 1, 3, 5, 7, sidechain on, and press REC: the pumping, in time.
-- [ ] While it plays, change a step: it starts again from the top, ducked as before.
+- [ ] While it plays, change a step: it plays on, ducked as before, and the change is heard on the next pass.
 - [ ] CANCEL three times, then play the pattern from its pad: it sounds the same.
 - [ ] With the pattern playing, go to sample mode and open the sidechain page: it shows `-NN` on each kick.
 

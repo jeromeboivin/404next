@@ -16,19 +16,20 @@ change.
 | Where it lives | An extension page that writes 1.07's own pattern files and has 1.07 reload them | 1.07 plays the result; render, live resample, MIDI sync and overdub work unchanged ([ADR 0006](../adr/0006-render-patterns-through-rolands-own-engine.md)'s reasoning) |
 | Opening it | *Replaced since by the features menu ([ADR 0009](../adr/0009-plugins-on-the-card.md)): FUNC + SUB PAD, `StP`, REC, from either mode; the hook described here is the menu's now, and the pattern pads show `A--`.* FUNC + SUB PAD in pattern mode; also PATTERN SELECT inside the browser (FUNC + SUB PAD on the Play page) | The MKII enters step recording from pattern mode. The update file has no room left for a pattern-mode hook (a 2-byte power-on load was tried: the link fails), so the hook is installed by the extension the first time it opens after power-on; until then the browser route is the way in. |
 | Choosing the pattern | The page opens on the pattern pads of the current pattern bank: recorded patterns lit, empty pads blinking; a bank button changes the bank (pressed again: F–J) | As 1.07 shows patterns, and as the browser chooses a destination |
-| The grid | Pads 1–8: two beats of sixteenths. Pads 9–12: the bar's four beats (the page's beats lit, the playhead's beat blinking; a press shows that beat's page) | 8 steps fit the MKII's habit of a page per pad row; 12 pads cannot show 16 steps |
+| The grid | Pads 1–8: two beats of sixteenths. Pads 9–12: dark and unused *since 2026-12-26*; they were the bar's four beats, which the owner found confusing: they look like steps | 8 steps fit the MKII's habit of a page per pad row; 12 pads cannot show 16 steps |
 | Other grids | QUANTIZE cycles 16 → 32 → 8.3 → 16.3 (shown for a second; QUANTIZE lit when not 16). In the triplet grids all 12 pads are steps | The stock recording page's QUANTIZE; triplets need 12 steps a page |
-| Pages | CTRL 1 turns pages over the whole pattern; the display shows the page's start as bar.beat (` 1.1`, `12.3`) | Like the stock recording display |
+| Pages | CTRL 1 turns pages over the whole pattern; the display shows the page's start as bar.beat (` 1.1`, `12.3`). *2026-12-26:* FUNC + CTRL 1 turns the bar's pages, as a knob has 128 positions and 99 bars have more pages | Like the stock recording display |
 | The sample | SUB PAD + a pad chooses it and plays it; bank buttons while SUB PAD is held choose its bank (again: F–J). Opening a pattern chooses its first hit's pad, or pad 1 of the Play page's bank | SUB PAD + pad is the MKII's gesture |
 | Toggling | A step pad toggles the sample on that step: an empty step is set at the press, a set step cleared at the release unless the press was used for a gesture | Lets a held step take gestures without being cleared |
 | Ties | Hold a step, press a later step on the page: the hit lasts to the end of that step | The MKII's HOLD STEP, in one gesture |
-| Ratchets | Hold a step, turn CTRL 2: 1 to 4 hits in the step | The MKII's SUBSTEP, without its rhythm table |
+| Ratchets | Hold a step, turn CTRL 2: *since 2026-12-26* every rhythm of 4 parts (15) and of 3 (7), drawn with the display's circles; it was 1 to 4 even hits | The MKII's SUBSTEP with its rhythm table; the owner's choice of drawing |
+| Probability | *2026-12-26.* A step held: CTRL 1 how often it plays (`P 0`..`100`), CTRL 3 how often its ratchet does (`r 0`..`100`), else a plain hit at the step's start. Below 100 a step blinks while stopped. CTRL 1 turns no page meanwhile | The owner's; the MKII has none |
 | Swing | QUANTIZE held + CTRL 2: 50 (straight) to 75, shown `S50`..`S75`; the second sixteenth of each eighth moves | As stock shuffle; kept in the hits' times, since the file has no swing |
 | Length | LENGTH toggles the length view (LENGTH lit, display `  2`); CTRL 3 then sets 1–99 bars. A new pattern is 1 bar | 1.07's own range; one bar is the usual start of a step pattern (stock recording's default is 2) |
 | Clearing | Hold a step + DEL: the step for every sample. DEL + a bank button: the shown bar for the chosen sample. DEL + HOLD: the shown bar for every sample | The MKII's DEL + A/F and DEL + B/G; HOLD means "all pads" when erasing on stock 1.07 too |
 | Seeing all | HOLD held: steps holding any sample are lit | The MKII shows all instruments with a modifier |
 | Hearing it | REC starts and stops the pattern through 1.07's own sequencer, from its start; the step under the playhead blinks | One clock: what you hear is what 1.07 will play |
-| Velocity | 127 for every step | The SP-404A's pads give none to the page; 1.07 honours the file's velocity (checked), so a later version could set it |
+| Velocity | *2026-12-26.* START/END/LEVEL: the volume view, 4 steps a page, a column of pads each, lit to the nearest of 42, 84 and 127 (33, 66 and 100 % of the amplitude, measured in the emulator). The highest lit pad takes the step off, when let go: held, CTRL 3 sets 1..127 | The owner's idea, after the Circuit Rhythm's velocity view, which is a horizontal fader for one step |
 | Leaving | CANCEL saves (the dots blink) and goes back to the pattern pads; CANCEL there goes back to pattern mode. FUNC + CANCEL leaves the pattern without saving | Not DEL: CANCEL + DEL deletes every pattern in stock pattern mode. A save runs on the card task, so the page cannot close itself when it ends |
 | An emptied pattern | Saving a pattern with no hits deletes it, as 1.07's own delete does | An empty pad then shows as empty |
 
@@ -86,10 +87,11 @@ Found in the emulator and the local disassembly (addresses only; nothing of 1.07
 
 ## Limits found
 
-- **An edit while playing restarts the pattern.** Reloading the pattern 1.07 is playing silences its sequencer (seen in
-  the emulator), so an edit made while REC plays is saved half a second later and the pattern starts again from the
-  top. The MKII keeps playing. Doing better means editing 1.07's copy of the pattern in RAM, whose layout is not
-  known yet.
+- **An edit while playing restarted the pattern** until 2026-12-26: reloading the pattern 1.07 is playing silences its
+  sequencer. Now the editor plays its own list on 1.07's clock and leaves 1.07's notes out (`steps.c`, "playing"; how
+  1.07 plays is in `firmware/docs/DEV_NOTES.md`). An edit is saved when the editor is left, or the pattern started again.
+- **Probabilities need the extension loaded once since power-on**, as opening from pattern mode does. Before, every hit
+  plays, the plain one that stands in for a ratchet included.
 - **Opening from pattern mode needs the extension loaded once since power-on.** The update file's free space is used
   up; a hook installed at power-on would need room there, and would also break the rule that nothing of the
   extension runs before Roland's card updater.
@@ -97,7 +99,7 @@ Found in the emulator and the local disassembly (addresses only; nothing of 1.07
   buffers, which are idle while it is open). With the sidechain in the
   same file it came to 15,736 of 16,384 bytes. Since then each is a plugin with a file and memory of its own
   ([ADR 0009](../adr/0009-plugins-on-the-card.md)).
-- **Velocity and swing** are not kept as settings: every step is at 127, and swing lives in the steps' times only.
+- **Swing** is not kept as a setting: it lives in the steps' times only.
 - **The playhead** is drawn every 100 ms (the extension's refresh), so at fast tempos a sixteenth can be skipped on
   the LEDs; the sound is 1.07's and unaffected.
 - **Bank LEDs blinking** for F–J cannot be checked in the emulator (it reads a bank LED at one instant), only on the

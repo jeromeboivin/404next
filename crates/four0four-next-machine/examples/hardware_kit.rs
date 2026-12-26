@@ -3,7 +3,7 @@
 //!
 //! `cargo run --release -p four0four-next-machine --example hardware_kit -- card <folder>` makes the card's content;
 //! `… -- robot <card's folder> <folder> <microseconds>` runs the robot on it, on a card that takes this long to answer, and
-//! writes the card's content afterwards. `FIRMWARE_BUILD` is the folder of the build.
+//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead. `FIRMWARE_BUILD` is the folder of the build.
 
 use std::path::Path;
 
@@ -18,6 +18,7 @@ mod common;
 #[path = "../tests/common/render_kit.rs"]
 mod render_kit;
 use common::{Build, build};
+use four0four_next_pads::Audio;
 use render_kit::*;
 
 const SMPL: &str = "ROLAND/SP-404SX/SMPL";
@@ -263,6 +264,44 @@ fn make(build: &Build, out: &Path) {
     println!("the test card's content is in {}", out.display());
 }
 
+/// The card of the steps' test (`docs/plans/hardware-test-steps.md`): two clicks to count, six tones that keep the card busy,
+/// and pattern A1 full of them, with a click on every beat.
+fn steps(build: &Build, out: &Path) {
+    let tone = |hz: f64, sounding: usize, frames: usize, peak: f64| {
+        let v: Vec<i16> = (0..frames)
+            .map(|i| match i < sounding {
+                true => {
+                    let w = i as f64 * hz * std::f64::consts::TAU / 44_100.0;
+                    let end = ((sounding - i) as f64 / 40.0).min(1.0);
+                    (w.sin() * end * peak) as i16
+                }
+                false => 0,
+            })
+            .collect();
+        Audio::from_samples(44_100, 1, &v)
+    };
+    let names = ["A3", "A4", "A5", "A6", "A7", "A8"];
+    let mut sounds = vec![
+        Sound::new("A1", tone(1500.0, 441, 2000, 8000.0)),
+        Sound::new("A2", tone(5000.0, 441, 2000, 8000.0)),
+    ];
+    for (i, name) in names.into_iter().enumerate() {
+        let hz = 110.0 + 40.0 * i as f64;
+        sounds.push(Sound::new(name, tone(hz, 30_000, 30_000, 900.0)));
+    }
+    let mut hits = Vec::new();
+    for (bar, beat) in (1..=2).flat_map(|bar| (1..=4).map(move |beat| (bar, beat))) {
+        hits.push(format!("A1@{bar}.{beat}.1"));
+        for part in 1..=4 {
+            hits.extend(names.map(|n| format!("{n}@{bar}.{beat}.{part}")));
+        }
+    }
+    let hits: Vec<&str> = hits.iter().map(String::as_str).collect();
+    let mut m = on(build, card(build, &sounds, &[(2, &hits)]));
+    save(&mut m, out);
+    println!("the test card's content is in {}", out.display());
+}
+
 /// Time passes, and 1.07's Auto Off is watched: the UI task keeps its address in MACL, across calls that reach our code.
 /// With another number there, 1.07 takes what it reads for its count, and may switch the machine off.
 fn watched(m: &mut Machine, millis: u64) {
@@ -313,6 +352,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["card", out] => make(build, Path::new(out)),
+        ["steps", out] => steps(build, Path::new(out)),
         ["robot", from, out, latency] => robot(
             build,
             Path::new(from),
@@ -320,7 +360,9 @@ fn main() {
             latency.parse().unwrap(),
         ),
         _ => {
-            eprintln!("hardware_kit card <folder> | robot <card's folder> <folder> <microseconds>")
+            eprintln!(
+                "hardware_kit card <folder> | steps <folder> | robot <card's folder> <folder> <microseconds>"
+            )
         }
     }
 }

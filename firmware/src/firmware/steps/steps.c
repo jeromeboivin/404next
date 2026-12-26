@@ -9,12 +9,21 @@
    the steps of the chosen sample on the pads, a page at a time; CANCEL has the tick write the file back and 1.07
    reload it (load_pattern, as 1.07's copy job does), and shows the pattern pads again.
 
-   Hearing it: REC saves if needed, then starts 1.07's own sequencer on the pattern (as the pattern page does), and
-   the step under its tick counter blinks. An edit while it plays is saved half a second later, and the pattern
-   starts again from the top: 1.07's sequencer goes silent when the pattern it plays is reloaded.
+   Hearing it: REC saves if needed, then starts 1.07's own sequencer on the pattern (as the pattern page does). While
+   it runs we play the list ourselves on its clock, and its own notes are left out: an edit is heard at once, and the
+   pattern goes on (1.07's sequencer goes silent when the pattern it plays is reloaded). The file waits for CANCEL.
+
+   Probabilities (steps.h) work wherever a pattern plays, from the time the plugin is loaded: two words of 1.07's
+   sequencer lead here, the call made at each tick and the call that plays a note. A hit of a step with probabilities
+   is drawn there, and its end is ours: 1.07 would also end the hits left out. Recording over a pattern writes it
+   again from what plays: the hits left out go to the recorder alone, and all keep their probabilities.
+
+   The volume view (START/END/LEVEL): 4 steps a page, a column of pads each, lit from the bottom to the step's level.
 
    Tasks: event and refresh in the UI task, open and tick in the background task that may use the card. While the
-   tick reads or writes (`busy`), the UI task leaves the list alone. LEDs are set from the refresh only. */
+   tick reads or writes (`busy`), the UI task leaves the list alone. LEDs are set from the refresh only. The hooks run
+   in 1.07's sequencer task, which can come between two instructions of the UI task: while an event changes the list
+   (`edit`) they leave it alone, and catch up at the next tick. */
 #include "../plugin.h"
 #include "steps.h"
 
@@ -26,9 +35,19 @@
 #define R_SEQSTOP ((void (*)(void))0x0C0B9AA4)
 #define PTN_BARS  ((volatile unsigned short *)0x0CDAE36C)             /* pattern n's bars at [4n]; 0 none */
 
-#define ST_MAX     4096          /* hits: 32 KB */
+#define SEQ_TICKFN ((unsigned volatile *)0x0C0B40E0)                  /* called at each tick, before SEQ_TICK moves */
+#define SEQ_NOTEFN ((unsigned volatile *)0x0C0B40FC)                  /* called with each record that plays */
+#define R_SEQTICK 0x0C0B5A04u
+#define R_SEQNOTE 0x0C0B8C0Cu
+#define R_SEQREC ((void (*)(unsigned char *))0x0C0B892C)              /* to the recorder only: R_SEQNOTE calls it too */
+#define SEQ_REC  ((volatile unsigned short *)0x0C13B280)              /* word 0: 1 recording; word 9: 1 it takes notes */
+/* The digit's segments: a..g as bits 0..6; and its dot off. */
+#define R_SEGS   ((void (*)(int digit, int segs, int mask, int on))0x0C0AE5C8)
+#define R_DOTOFF ((void (*)(int digit))0x0C0CFF14)
+
+#define ST_MAX     4096          /* hits: 48 KB */
 #define ST_IO      512           /* bytes read or written at a time */
-/* The grids: a step's ticks and the steps on a page (16, 32, 8.3, 16.3). */
+/* The grids: a step's ticks and the steps on a page (16, 32, 8.3, 16.3); the volume view's pages have 4. */
 static const unsigned char g_tick[4] = { 24, 12, 32, 16 };
 static const unsigned char g_steps[4] = { 8, 8, 12, 12 };
 static const char * const g_name[4] = { " 16", " 32", " 8.3", "16.3" };
@@ -48,8 +67,12 @@ static struct {
     int smp, sbank;              /* the sample (0..119); its bank, while choosing */
     int grid, page, swing;
     int held, used;              /* the step pad held (0..11, -1 none), and whether a gesture used it */
+    int volview, vpad, pend;     /* the volume view is on; its pad for `held`; the pads that clear their step when let go */
     int qused, lenview;          /* QUANTIZE held turned CTRL 2; the length view is on */
-    int dirty, playing, go, edits;   /* edits: refreshes left before an edit made while playing is saved */
+    int dirty, playing, go;
+    int sound, ratchet;          /* the held step's probabilities, 0..100 */
+    int motif;                   /* what the display shows of the note: 0 its text, else 1 + a motif */
+    int blink;                   /* counts refreshes: a step with a probability blinks */
     int err;                     /* the tick's message for the refresh */
     const char *note; int nticks;
     int fd, iol;
@@ -60,7 +83,8 @@ static struct {
     unsigned char buf[ST_IO] __attribute__((aligned(4)));
 } st;
 
-static unsigned st_pticks(void) { return (unsigned)g_tick[st.grid] * g_steps[st.grid]; }
+static int st_nsteps(void) { return st.volview ? 4 : g_steps[st.grid]; }
+static unsigned st_pticks(void) { return (unsigned)g_tick[st.grid] * (unsigned)st_nsteps(); }
 static int st_npages(void) { return (int)se_div(se_ticks(&st.s), st_pticks()); }
 static unsigned st_t0(void) { return (unsigned)st.page * st_pticks(); }
 static int st_has(int n) { return PTN_BARS[4 * n] != 0; }
@@ -71,7 +95,15 @@ static const char *num(int c, int n) {
     st.num[0] = (char)c; st.num[1] = d ? (char)('0' + d) : ' '; st.num[2] = (char)('0' + n); st.num[3] = 0;
     return st.num;
 }
-static void st_say(const char *t) { st.note = t; st.nticks = 10; }
+/* n (0..199) in three places. */
+static const char *num3(int n) {
+    const char *t = num(' ', n < 100 ? n : n - 100);
+    if (n >= 100) { st.num[0] = '1'; if (st.num[1] == ' ') st.num[1] = '0'; }
+    return t;
+}
+static void st_say(const char *t) { st.note = t; st.nticks = 10; st.motif = 0; }
+/* A probability: c, then 0..99, or 100. */
+static void st_sayodds(int c, int n) { st_say(n < 100 ? num(c, n) : "100"); }
 /* On and off are set again every time: 1.07 lights a pad that plays, and puts it out when it ends. */
 static void st_led(int id, int v) { if (v != 2 || st.led[id] != v + 1) { st.led[id] = (unsigned char)(v + 1); R_LED(id, v); } }
 
@@ -84,6 +116,132 @@ static int st_smp(void) { return st_slice(st.smp) ? SE_SLICE + st.smp : st.smp; 
 /* Step k of the page: its start, and where a hit of it goes (swing on the sixteenths' second of each eighth). */
 static unsigned st_step(int k) { return st_t0() + (unsigned)k * g_tick[st.grid]; }
 static unsigned st_off(int k) { return st.grid == 0 && (k & 1) ? se_offset(st.swing) : 0; }
+
+/* ---- playing: in 1.07's sequencer task ---- */
+#define PL_MAX 64                /* notes that sound, as many as 1.07 keeps */
+static struct {
+    volatile int live, edit;     /* the editor plays the list; it is changing it */
+    unsigned now, next;          /* the pattern's tick now, and the first one not played yet */
+    unsigned last;               /* SEQ_TICK at the last tick */
+    int n;
+    struct { unsigned short left; unsigned char note, ch, v; } end[PL_MAX];   /* the notes whose end is ours */
+    unsigned char drew[120];     /* se_plays */
+    int nleft;
+    struct { unsigned char note, ch, x; } left[16];   /* the notes left out while recording, whose end is to come */
+    unsigned rnd;
+    int idle;
+} pl;
+
+static void pl_post(unsigned char *r) { ((void (*)(unsigned char *))R_SEQNOTE)(r); }
+
+static void pl_stopped(void) { pl.n = pl.nleft = 0; }
+
+static void pl_end(int i) {
+    unsigned char r[8] __attribute__((aligned(4)));
+    r[0] = r[3] = r[6] = r[7] = 0; r[5] = 64;
+    r[1] = pl.end[i].note; r[2] = pl.end[i].ch; r[4] = (unsigned char)(pl.end[i].v | 0x80);
+    for (pl.n--; i < pl.n; i++) {
+        pl.end[i].left = pl.end[i + 1].left; pl.end[i].note = pl.end[i + 1].note;
+        pl.end[i].ch = pl.end[i + 1].ch; pl.end[i].v = pl.end[i + 1].v;
+    }
+    pl_post(r);
+}
+
+/* Plays record r if its step's draw says so, and keeps its end. */
+static void pl_hit(unsigned char *r) {
+    struct se_hit h;
+    int p, a, b;
+    h.note = r[1]; h.ch = r[2];
+    p = se_pad(&h);
+    if (p >= SE_SLICE && p != SE_OTHER) p -= SE_SLICE;
+    a = se_d100(&pl.rnd); b = se_d100(&pl.rnd);
+    if (p != SE_OTHER && !se_plays(&pl.drew[p], r[3], r[5], a, b)) return;
+    if (r[3]) { r[3] = 0; r[5] = 64; }
+    if (pl.n == PL_MAX) pl_end(0);
+    a = r[6] << 8 | r[7];
+    pl.end[pl.n].left = (unsigned short)(a ? a : 1); pl.end[pl.n].note = r[1]; pl.end[pl.n].ch = r[2]; pl.end[pl.n].v = r[4];
+    pl.n++;
+    pl_post(r);
+}
+
+/* A record with probabilities while 1.07 records: as it is, to the pads and the recorder, or to the recorder alone. */
+static void pl_rec(unsigned char *r) {
+    struct se_hit h;
+    int p, i, on = r[4] && r[4] < 0x80, a = se_d100(&pl.rnd), b = se_d100(&pl.rnd);
+    h.note = r[1]; h.ch = r[2];
+    p = se_pad(&h);
+    if (p >= SE_SLICE && p != SE_OTHER) p -= SE_SLICE;
+    if (on) {
+        if (p == SE_OTHER || pl.nleft == 16 || se_plays(&pl.drew[p], r[3], r[5], a, b)) { pl_post(r); return; }
+        pl.left[pl.nleft].note = r[1]; pl.left[pl.nleft].ch = r[2]; pl.left[pl.nleft].x = r[3];
+        pl.nleft++;
+    } else {
+        for (i = 0; i < pl.nleft && (pl.left[i].note != r[1] || pl.left[i].ch != r[2] || pl.left[i].x != r[3]); i++) ;
+        if (i == pl.nleft) { pl_post(r); return; }
+        pl.nleft--;
+        pl.left[i].note = pl.left[pl.nleft].note; pl.left[i].ch = pl.left[pl.nleft].ch; pl.left[i].x = pl.left[pl.nleft].x;
+    }
+    R_SEQREC(r);
+}
+
+/* The list's hits at tick t. */
+static void pl_list(unsigned t) {
+    unsigned char r[8] __attribute__((aligned(4)));
+    const struct se_hit *h;
+    int i;
+    for (i = se_at(&st.s, t); i < st.s.n && st.s.h[i].t == t; i++) {
+        h = &st.s.h[i];
+        r[0] = 0; r[1] = h->note; r[2] = h->ch; r[3] = h->x; r[4] = h->v; r[5] = h->rv;
+        r[6] = (unsigned char)(h->len >> 8); r[7] = (unsigned char)h->len;
+        pl_hit(r);
+    }
+}
+
+static unsigned pl_wrap(unsigned t) {
+    unsigned end = se_ticks(&st.s);
+    while (end && t >= end) t -= end;
+    return t;
+}
+
+/* 1.07 calls this at each tick of a pattern, before the tick's notes. */
+int pl_tick(void) {
+    unsigned t = SEQ_TICK;
+    int i;
+    ((void (*)(void))R_SEQTICK)();
+    if (t && t != pl.last + 1) pl_stopped();            /* not the tick after the last one: another start */
+    pl.last = t;
+    for (i = 0; i < pl.n; ) if (!--pl.end[i].left) pl_end(i); else i++;
+    if (!pl.live) return 0;
+    pl.now = pl_wrap(pl.now + 1);
+    if (pl.edit) return 0;
+    for (;;) {
+        pl.next = pl_wrap(pl.next);
+        pl_list(pl.next);
+        if (pl.next == pl.now) break;
+        pl.next++;
+    }
+    pl.next++;
+    return 0;
+}
+ROM_STUB(pl_tick_stub, pl_tick);
+
+/* And this with each record that plays: a note, its end (velocity from 0x80) or something else. */
+int pl_note(unsigned char *r) {
+    if (r[1] < 0x80) {
+        if (pl.live) return 0;
+        if (se_known(r[3]) && SEQ_REC[0] == 1 && SEQ_REC[9] == 1) { pl_rec(r); return 0; }
+        if (se_known(r[3])) { if (r[4] && r[4] < 0x80) pl_hit(r); return 0; }
+    }
+    pl_post(r);
+    return 0;
+}
+ROM_STUB(pl_note_stub, pl_note);
+
+/* From the top, when 1.07's sequencer starts. */
+static void pl_start(void) {
+    pl_stopped(); pl.next = 0; pl.now = se_ticks(&st.s) - 1;
+    pl.live = 1;
+}
 
 /* ---- the card, in the tick, under lock 14 ---- */
 static void st_put(const unsigned char *r, void *c) {
@@ -183,22 +341,39 @@ static void st_close(void) {
     st_stop();
     st_leds_off();
     *REQ_PTR = st.req;
+    st.s.n = 0;                                      /* first: the hooks may still read the list */
     if (st.s.h) R_FREE(st.s.h);
-    st.s.h = 0; st.s.n = 0;
+    st.s.h = 0;
     H->menu();
 }
 
 static int st_init(const struct host *h) {
     H = h;
+    if (*SEQ_TICKFN == R_SEQTICK && *SEQ_NOTEFN == R_SEQNOTE) {
+        pl.rnd = 0x404E6578u;
+        *SEQ_NOTEFN = (unsigned)pl_note_stub;
+        *SEQ_TICKFN = (unsigned)pl_tick_stub;
+    }
     return 0;
 }
 
 /* ---- editing ---- */
-static void st_edit(void) { st.dirty = 1; st.edits = 5; }
+static void st_edit(void) { st.dirty = 1; }
 
 static void st_open_pattern(int n) {
     st.ptn = n; st.stage = 1; st.want = 1;
     st.grid = 0; st.page = 0; st.swing = 50; st.held = -1; st.lenview = 0; st.dirty = 0;
+    st.volview = st.pend = 0;
+}
+
+/* The pads held let go: what they were on is no longer there. */
+static void st_letgo(void) { st.held = -1; st.pend = 0; }
+static void st_turn(int page) { st.page = page; st.nticks = 0; st_letgo(); }
+/* Another grid or view, on the page where this one starts. */
+static void st_view(int grid, int volview) {
+    unsigned t = st_t0();
+    st.grid = grid; st.volview = volview;
+    st_turn((int)se_div(t, st_pticks()));
 }
 
 /* A step pad pressed (k 0..11) on the page. */
@@ -210,8 +385,9 @@ static void st_press(int k) {
         return;
     }
     st.held = k; st.used = 0;
+    se_odds(&st.s, st_smp(), t, d, &st.sound, &st.ratchet);
     if (!se_count(&st.s, st_smp(), t, t + d)) {
-        if (se_put(&st.s, st_smp(), t, d, st_off(k), 1) < 0) st_say(t_ful);
+        if (se_put(&st.s, st_smp(), t, d, st_off(k), 0, 100, 100) < 0) st_say(t_ful);
         st_edit();
         st.used = 1;
     }
@@ -224,24 +400,69 @@ static void st_release(int k) {
     st.held = -1;
 }
 
+/* The volume view: pad k is its column's step at a level, the bottom row's 1. The step's own level clears it, when the
+   pad is let go: held, it is for the knobs. */
+static void st_vpress(int k) {
+    int c = k & 3, l = 3 - (k >> 2), p = st_smp(), v;
+    unsigned t = st_step(c), d = g_tick[st.grid];
+    st.held = c; st.vpad = k; st.used = 0;
+    st.pend &= ~(0x111 << c);
+    se_odds(&st.s, p, t, d, &st.sound, &st.ratchet);
+    v = se_vol(&st.s, p, t, d);
+    if (l == se_level(v)) { st.pend |= 1 << k; st_say(num3(v)); return; }
+    if (!v && se_put(&st.s, p, t, d, st_off(c), 0, 100, 100) < 0) { st_say(t_ful); return; }
+    se_setvol(&st.s, p, t, d, se_levels[l]);
+    st_say(num3(se_levels[l]));
+    st_edit();
+}
+
+static void st_vrelease(int k) {
+    unsigned t = st_step(k & 3);
+    if ((st.pend >> k & 1) && !(k == st.vpad && st.used)) { se_clear(&st.s, st_smp(), t, t + g_tick[st.grid]); st_edit(); }
+    st.pend &= ~(1 << k);
+    if (k == st.vpad) st.held = -1;
+}
+
 static void st_bar_clear(int all) {
     unsigned t = se_div(st_t0(), SE_BAR) * SE_BAR;
     se_clear(&st.s, all ? -1 : st_smp(), t, t + SE_BAR);
     st_edit();
 }
 
+/* A knob turned while a step is held: 1 its probability, 2 its motif, 3 its ratchet's probability, or in the volume view
+   its volume. */
+static void st_step_knob(int id, int v) {
+    unsigned t = st_step(st.held), d = g_tick[st.grid], off = st_off(st.held);
+    int p = st_smp(), k, r = 0;
+    st.used = 1;
+    if (id == KNOB_CTRL2) {
+        k = (v * SE_MOTIFS) >> 7;
+        r = se_put(&st.s, p, t, d, off, k, st.sound, st.ratchet);
+        st_edit(); st_say(0); st.motif = 1 + k;
+    } else if (id == KNOB_CTRL3 && st.volview) {
+        k = v ? v : 1;
+        se_setvol(&st.s, p, t, d, k);
+        st_edit(); st_say(num3(k));
+    } else {
+        k = (v * 101) >> 7;
+        if (id == KNOB_CTRL1) { st.sound = k; st_sayodds('P', k); }
+        else if (se_motif(&st.s, p, t, d, off) > 0) { st.ratchet = k; st_sayodds('r', k); }
+        else { st_say("---"); return; }
+        r = se_setodds(&st.s, p, t, d, off, st.sound, st.ratchet);
+        st_edit();
+    }
+    if (r < 0) st_say(t_ful);
+}
+
 static int st_edit_event(struct event *e) {
     int id = e->id, v = e->val, k, n;
     if (e->type == 1) {
-        if (id == KNOB_CTRL1) {
-            n = st_npages();
-            k = (v * n) >> 7;
-            st.page = k < n ? k : n - 1;
-        } else if (id == KNOB_CTRL2 && st.held >= 0) {
-            k = 1 + ((v * 4) >> 7);
-            if (se_put(&st.s, st_smp(), st_step(st.held), g_tick[st.grid], st_off(st.held), k) < 0) st_say(t_ful);
-            st.used = 1; st_edit();
-            st.txt[0] = 'R'; st.txt[1] = ' '; st.txt[2] = (char)('0' + k); st.txt[3] = 0; st_say(st.txt);
+        if (st.held >= 0 && id <= KNOB_CTRL3) st_step_knob(id, v);
+        else if (id == KNOB_CTRL1 && R_HELD(BTN_FUNC)) {    /* the bar's pages: a long pattern has more than the knob */
+            n = (int)se_div(SE_BAR, st_pticks());
+            st_turn((int)se_div(st_t0(), SE_BAR) * n + ((v * n) >> 7));
+        } else if (id == KNOB_CTRL1) {
+            st_turn((v * st_npages()) >> 7);
         } else if (id == KNOB_CTRL2 && R_HELD(BTN_QTZ)) {
             k = 50 + ((v * 26) >> 7);
             se_swing(&st.s, st.swing, k);
@@ -249,23 +470,20 @@ static int st_edit_event(struct event *e) {
             st_say(num('S', k));
         } else if (id == KNOB_CTRL3 && st.lenview) {
             k = v < 32 ? 1 + (v >> 2) : 9 + (v - 32) * 90 / 95;     /* 1..8 a few degrees each, then on to 99 */
-            if (k != st.s.bars) { st.s.bars = k; st_edit(); if (st.page >= st_npages()) st.page = st_npages() - 1; }
+            if (k != st.s.bars) { st.s.bars = k; st_edit(); if (st.page >= st_npages()) st_turn(st_npages() - 1); }
         }
         return 0;
     }
     if (id >= 1 && id <= 12) {
         k = id - 1;
-        if (R_HELD(BTN_SUBPAD)) { if (v) { st.smp = st.sbank * 12 + k; st_say(num('A' + st.sbank, k + 1)); } return 0; }
-        if (k >= g_steps[st.grid]) {               /* pads 9..12: the bar's beats */
-            if (v) st.page = (int)se_div(st_t0(), SE_BAR) * (int)se_div(SE_BAR, st_pticks()) +
-                             (int)se_div((unsigned)(k - 8) * SE_BEAT, st_pticks());
-            return 0;
-        }
+        if (R_HELD(BTN_SUBPAD)) { if (v) { st_letgo(); st.smp = st.sbank * 12 + k; st_say(num('A' + st.sbank, k + 1)); } return 0; }
+        if (st.volview) { if (v) st_vpress(k); else st_vrelease(k); return 0; }
+        if (k >= g_steps[st.grid]) return 0;
         if (v) st_press(k); else st_release(k);
         return 0;
     }
     if (id == BTN_QTZ && !v) {
-        if (!st.qused) { st.grid = (st.grid + 1) & 3; st.page = (int)se_div(st_t0(), st_pticks()); st_say(g_name[st.grid]); }
+        if (!st.qused) { st_view((st.grid + 1) & 3, st.volview); st_say(g_name[st.grid]); }
         return 0;
     }
     if (!v) return 0;
@@ -284,6 +502,7 @@ static int st_edit_event(struct event *e) {
         else if (R_HELD(BTN_DEL)) st_bar_clear(0);
     } else if (id == BTN_HOLD && R_HELD(BTN_DEL)) st_bar_clear(1);
     else if (id == BTN_LENGTH) st.lenview = !st.lenview;
+    else if (id == BTN_LEVEL) st_view(st.grid, !st.volview);
     else if (id == BTN_REC) {
         if (st.playing) st_stop();
         else if (st.dirty) st.want = 3;
@@ -300,7 +519,7 @@ static int st_event(void *page, struct event *e) {
     int id = e->id;
     (void)page;
     if (st.busy || st.want || st.stage == 1 || st.stage == 3) return 0;
-    if (st.stage == 2) return st_edit_event(e);
+    if (st.stage == 2) { pl.edit = 1; st_edit_event(e); pl.edit = 0; return 0; }
     if (e->type != 0 || !e->val) return 0;
     if (id == BTN_CANCEL || (id == BTN_SUBPAD && R_HELD(BTN_FUNC))) { st_close(); return 0; }
     if (id >= BTN_BANK && id < BTN_BANK + 5) { id -= BTN_BANK; st.pbank = st.pbank == id ? id + 5 : id; }
@@ -312,38 +531,50 @@ static int st_event(void *page, struct event *e) {
 }
 
 /* ---- the display and LEDs, every 100 ms ---- */
+/* Bar and beat, and a dot after them between two beats. */
 static void st_show_pos(unsigned t) {
     unsigned bar = se_div(t, SE_BAR), beat = se_div(t - bar * SE_BAR, SE_BEAT);
+    unsigned bar0 = bar * 4;
     char *d = st.txt;
     bar++;
     if (bar >= 10) { *d++ = (char)('0' + se_div(bar, 10)); bar -= se_div(bar, 10) * 10; } else *d++ = ' ';
-    *d++ = (char)('0' + bar); *d++ = '.'; *d++ = (char)('1' + beat); *d = 0;
+    *d++ = (char)('0' + bar); *d++ = '.'; *d++ = (char)('1' + beat);
+    if (t - (bar0 + beat) * SE_BEAT) *d++ = '.';
+    *d = 0;
     R_SHOWS(st.txt, 1);
 }
 
+static void st_show_motif(void) {
+    unsigned char d[3];
+    int i;
+    se_draw(st.motif - 1, d);
+    for (i = 0; i < 3; i++) { R_DOTOFF(i); R_SEGS(i, d[i], 0xFF00, 1); }
+}
+
 static void st_leds(void) {
-    int i, v, n = g_steps[st.grid], on, all = R_HELD(BTN_HOLD), sub = R_HELD(BTN_SUBPAD);
-    unsigned d = g_tick[st.grid], t0 = st_t0(), pos = 0, pb = 0, bar;
-    if (st.playing) {
-        pos = SEQ_TICK;
-        pos -= se_div(pos, se_ticks(&st.s)) * se_ticks(&st.s);
-    }
+    int i, k, l, n = st_nsteps(), on, all = R_HELD(BTN_HOLD), sub = R_HELD(BTN_SUBPAD), sound, ratchet;
+    unsigned d = g_tick[st.grid], t, pos = pl.now;
+    if (++st.blink == 10) st.blink = 0;
     for (i = 0; i < 12; i++) {
-        if (i < n) {
-            on = se_count(&st.s, all ? -1 : st_smp(), t0 + (unsigned)i * d, t0 + (unsigned)(i + 1) * d) != 0;
-            if (st.playing && pos >= t0 + (unsigned)i * d && pos < t0 + (unsigned)(i + 1) * d) on = !on;
-            v = on;
-        } else {                                     /* the bar's beats */
-            bar = se_div(t0, SE_BAR) * SE_BAR;
-            pb = bar + (unsigned)(i - 8) * SE_BEAT;
-            v = st.playing && pos >= pb && pos < pb + SE_BEAT ? 2 : pb >= t0 && pb < t0 + st_pticks();
+        on = 0;                                      /* pads 9..12 stay dark where a page has 8 steps */
+        if (i < n || st.volview) {
+            k = st.volview ? i & 3 : i;
+            t = st_step(k);
+            l = se_level(se_vol(&st.s, all ? -1 : st_smp(), t, d));
+            on = st.volview ? l >= 3 - (i >> 2) : l != 0;
+            if (on && !all && !st.playing && st.blink >= 5) {      /* it blinks: set by hand, as 1.07 puts out a pad that ends */
+                se_odds(&st.s, st_smp(), t, d, &sound, &ratchet);
+                if (sound < 100) on = 0;
+            }
+            if (st.playing && pos >= t && pos < t + d) on = !l && (i < 4 || !st.volview);     /* the step playing: dark, or lit when empty */
         }
-        st_led(LED_PAD + i, v);
+        st_led(LED_PAD + i, on);
     }
     for (i = 0; i < 5; i++) st_led(LED_BANK + i, sub ? (st.sbank == i ? 1 : st.sbank == i + 5 ? 2 : 0) : 0);
     st_led(LED_REC, st.playing);
     st_led(LED_QTZ, st.grid != 0);
     st_led(LED_LENGTH, st.lenview);
+    st_led(LED_LEVEL, st.volview);
 }
 
 static int st_refresh(void *page) {
@@ -352,17 +583,13 @@ static int st_refresh(void *page) {
     if (st.busy || st.want) return 0;
     if (st.err) { st_say(st.err == 1 ? t_uns : t_ful); st.err = 0; st.quit = 0; }   /* not saved: stay, showing why */
     if (st.go) {                                     /* the tick saved: play it */
+        st.playing = 1;                              /* before `go` ends: the tick takes neither for stopped */
         st.go = 0;
+        pl_start();
         R_SEQSET(2, st.ptn, 0);
         R_SEQGO();
-        st.playing = 1;
     }
     if (st.playing && !R_SEQGET(0, 0)) st.playing = 0;
-    if (st.playing && st.dirty && st.edits && !--st.edits) {   /* reloading stops 1.07's sequencer: again from the top */
-        R_SEQSTOP();
-        st.want = 3;
-        return 0;
-    }
     if (st.stage == 3) {
         R_DOTS_OFF();
         st.stage = 0;
@@ -372,9 +599,9 @@ static int st_refresh(void *page) {
     else if (st.stage == 0) {
         for (i = 0; i < 12; i++) st_led(LED_PAD + i, st_has(st.pbank * 12 + i) ? 1 : 2);
         for (i = 0; i < 5; i++) st_led(LED_BANK + i, st.pbank == i ? 1 : st.pbank == i + 5 ? 2 : 0);
-        st_led(LED_REC, 0); st_led(LED_QTZ, 0); st_led(LED_LENGTH, 0);
+        st_led(LED_REC, 0); st_led(LED_QTZ, 0); st_led(LED_LENGTH, 0); st_led(LED_LEVEL, 0);
     }
-    if (st.nticks) { st.nticks--; R_SHOWS(st.note, 1); }
+    if (st.nticks) { st.nticks--; if (st.motif) st_show_motif(); else R_SHOWS(st.note, 1); }
     else if (st.stage == 0) {                        /* the pattern bank: A--, as the browser asks for a destination */
         num('A' + st.pbank, 0);
         st.num[1] = st.num[2] = '-';
@@ -388,6 +615,9 @@ static int st_refresh(void *page) {
 static void st_tick(int ms) {
     int w = st.want;
     (void)ms;
+    se_rnd(&pl.rnd);                                 /* the draws depend on when the pattern starts */
+    pl.idle = R_SEQGET(0, 0) ? 0 : pl.idle + 1;
+    if (pl.idle >= 2) { pl_stopped(); if (!st.playing && !st.go) pl.live = 0; }   /* stopped */
     if (!w) return;
     st.busy = 1;
     if (w == 1) {

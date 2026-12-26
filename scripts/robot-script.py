@@ -9,14 +9,16 @@ import sys
 
 KEY, KNOB, WAIT, UNTIL, REC, SAVE, PEAK, LEAVE, MASH, PART, ELSE, WATCH, END = range(1, 14)
 BUTTONS = {str(n): n for n in range(1, 13)} | {
-    "SUB": 0, "A": 15, "B": 16, "C": 17, "D": 18, "E": 19, "FUNC": 20, "PTN": 22, "DELAY": 27, "REC": 32, "RESAMPLE": 33,
-    "CANCEL": 34, "MARK": 36}
+    "SUB": 0, "A": 15, "B": 16, "C": 17, "D": 18, "E": 19, "FUNC": 20, "PTN": 22, "LENGTH": 23, "QTZ": 24, "DELAY": 27, "REC": 32, "RESAMPLE": 33,
+    "CANCEL": 34, "MARK": 36, "LEVEL": 39}
 # The place of CTRL 1 in the menu, by five features, and what the display says there.
 FEATURES = {"LIB": (12, "Lib"), "STP": (38, "StP"), "SDC": (64, "SdC"), "DRU": (89, "drU"), "RND": (120, "rnd")}
 # 1.07's font (crates/four0four-next-machine/src/panel.rs), as far as the scripts need it.
 FONT = {"_": 0, "0": 0x3F, "1": 0x06, "2": 0x5B, "3": 0x4F, "4": 0x66, "5": 0x6D, "6": 0x7D, "7": 0x07, "8": 0x7F, "9": 0x6F,
         "A": 0x77, "b": 0x7C, "C": 0x39, "d": 0x5E, "E": 0x79, "F": 0x71, "i": 0x04, "L": 0x38, "n": 0x54, "o": 0x5C, "P": 0x73,
-        "r": 0x50, "S": 0x6D, "t": 0x78, "U": 0x3E}
+        "r": 0x50, "S": 0x6D, "t": 0x78, "U": 0x3E, "-": 0x40}
+# Step entry's ratchets, in CTRL 2's order (firmware/src/firmware/steps/steps.h).
+MOTIFS = ("o... o.o. ooo oooo oo.. o..o ooo. oo.o o.oo .o.. ..o. ...o .oo. .o.o ..oo .ooo o.. oo. o.o .o. ..o .oo").split()
 MAX = (0x3000 - 8) // 8
 
 
@@ -29,6 +31,14 @@ def segments(text):
             digits.append(FONT[c])
     a, b, c = digits
     return a << 16 | b << 8 | c
+
+
+def drawn(motif):
+    """A ratchet as step entry draws it: parts 1 to 3 in the upper circles, part 4 in the lower one of the first digit."""
+    d = [0x63 if c == "o" else 0x40 for c in motif[:3]]
+    if len(motif) == 4:
+        d[0] |= 0x5C if motif[3] == "o" else 0x08
+    return d[0] << 16 | d[1] << 8 | d[2]
 
 
 class Script:
@@ -90,6 +100,9 @@ class Script:
             self.op(WAIT, c=int(args[0]))
         elif name == "until":
             self.until(args[0], int(args[1]))
+        elif name == "motif":           # CTRL 2 on this ratchet, a step being held
+            self.turn(2, (2 * MOTIFS.index(args[0]) + 1) * 64 // len(MOTIFS))
+            self.op(UNTIL, 0, 5, drawn(args[0]))
         elif name == "rec":
             self.op(REC, c=int(args[0]))
         elif name == "save":

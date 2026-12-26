@@ -601,8 +601,9 @@ The display shows where the page starts, as bar and beat: ` 1.1`, ` 1.3`, `12.3`
   current bank.
 - **Steps.** Pads 1 to 8 are two beats of sixteenth notes. Press a pad to put the sample on that step (lit), press
   it again to take it off.
-- **Pages.** Pads 9 to 12 are the four beats of the bar: the two on the page are lit. Press one to show its page.
-  **CTRL 1** turns the pages over the whole pattern.
+  Pads 9 to 12 stay dark and do nothing, but in the triplet grids.
+- **Pages.** **CTRL 1** turns the pages over the whole pattern, and **SHIFT + CTRL 1** those of the shown bar: a long
+  pattern has more pages than CTRL 1 can reach.
 - **Slices.** When the pad you choose is a slice of a [chopped bank](#chop-mode), its steps are entered as slices: they
   play the bank's slices as they are when the pattern plays, and are silent with chop mode off. The pad shows and
   edits all that plays it, its slices and the plain notes of patterns made before the chop. On a pad that is not a slice,
@@ -620,16 +621,50 @@ The display shows where the page starts, as bar and beat: ` 1.1`, ` 1.3`, `12.3`
 - **Swing:** hold **QUANTIZE** and turn **CTRL 2**: `S50` (straight) to `S75`. It delays the second sixteenth of
   every eighth, those already entered and those you enter next.
 
+### Volume
+
+**START/END/LEVEL** (lit) shows four steps at a time, a column of pads each, lit from the bottom up to the step's volume:
+the bottom row (pads 9 to 12) is 33 %, the middle one 66 %, the top one 100 %. No pad lit: the step doesn't play.
+
+- Press a pad to give its step that level (an empty step is entered with it). Press the highest lit pad of a column to take
+  the step off.
+- **CTRL 1** goes four steps at a time. A dot after the beat (` 1.1.`) says that the page starts between two beats, which
+  happens in the ` 32` and `16.3` grids.
+- Hold a pad and turn **CTRL 3** for any velocity from 1 to 127; the column shows the nearest level. The display shows the
+  velocity of the pad you press. CTRL 1 and CTRL 2 on a held pad do as below.
+- While the pattern plays, the column of the step that plays goes dark, or lights its top pad when it is empty.
+
+The volume is the velocity in the pattern's file: it is heard everywhere the pattern plays, menu opened or not. It is the
+chosen sample's, for all its hits in the step, a ratchet's too. A velocity recorded in real time stays as it is until you
+press its column; hits of one step recorded at different velocities show the loudest, and get the same one when you set it.
+START/END/LEVEL again goes back to the steps.
+
 ### Holding a step
 
 Hold a step's pad, then:
 
 - press a **later step** on the page: a **tie**, the sample is held until the end of that step (it matters for
   samples with GATE on);
-- turn **CTRL 2**: a **ratchet**, 1 to 4 hits in the step (`r 1` to `r 4`);
+- turn **CTRL 1**: the **probability** that the step plays, `P 0` to `P99`, then `100`;
+- turn **CTRL 2**: a **ratchet**, drawn on the display (below);
+- turn **CTRL 3**: the probability that the ratchet plays, `r 0` to `r99`, then `100` (`---`: the step has none).
+  In the volume view it is the step's volume;
 - press **DEL**: the step is cleared for **every** sample.
 
-A step you hold and use this way stays on when you let go.
+A step you hold and use this way stays on when you let go. All but DEL is for the chosen sample only.
+
+**Ratchets.** The step is cut into four or three equal parts, each a hit or a silence. The upper circles of the three
+digits are parts 1 to 3, the lower circle of the first digit part 4: a circle is a hit, a dash in its place a silence. A
+ratchet of three parts has nothing in the place of part 4. In CTRL 2's order (`o` a hit, `-` a silence): `o---` (a plain
+step), `o-o-`, `ooo`, `oooo`; then `oo--`, `o--o`, `ooo-`, `oo-o`, `o-oo`, `-o--`, `--o-`, `---o`, `-oo-`, `-o-o`, `--oo`,
+`-ooo`; then in three parts `o--`, `oo-`, `o-o`, `-o-`, `--o`, `-oo`. Each hit lasts one part, for samples with GATE on.
+Swing leaves ratchets where they are.
+
+**Probability.** Every time the pattern comes to the step, it is drawn once whether it plays, and then whether its
+ratchet does; when the ratchet doesn't, one plain hit plays at the start of the step. While the pattern is stopped, a step
+below 100 blinks. Probabilities are kept in the pattern's own file, and work in pattern mode too, but only **once the menu
+has been opened since power-on**: before that, and on a 1.07 without 404Next, every hit plays, the plain one included. Recording
+over a pattern keeps them (with the menu opened first: without it, a plain hit that falls with the ratchet's first is lost).
 
 ### Clearing
 
@@ -639,8 +674,8 @@ A step you hold and use this way stays on when you let go.
 ### Listening
 
 **REC** plays the pattern from its start, looping, at the pattern tempo; REC is lit, and the step under the playhead
-blinks. REC again stops it. Steps you change while it plays are heard half a second later, when the pattern starts
-again from the top.
+blinks. REC again stops it. You can change the steps, the length and the swing while it plays: the pattern goes on, and a
+change is heard when it next reaches that step. It is saved when you leave with CANCEL, or when you start the pattern again.
 
 ### Saving and leaving
 
@@ -831,7 +866,7 @@ It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/RENDER.PLG` on the card.
   octave, a shorter sample or a faster card avoid it.
 - A `POL` note that keeps sounding with the pads still answering: EXTRAfirmware's authors have seen it once. Two causes are fixed in
   3.10, but it isn't certain that they were that one. CTRL 2 to `OFF` in the chromatic menu ends it; please report what was playing.
-- Step entry enters every step at full velocity, and keeps no swing setting of its own: swing is kept in where the
+- Step entry keeps no swing setting of its own: swing is kept in where the
   steps fall, so a pattern opened again starts at `S50` and a new swing moves only the steps on the straight
   second sixteenth.
 - Speeds, mute groups and pans tell a pad's sample has changed by its length and format. A sample replaced by one

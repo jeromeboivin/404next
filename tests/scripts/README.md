@@ -107,6 +107,8 @@ step cannot pass unnoticed.
 
 The display text is one character per digit, with a `.` after a character for its dot. Letters that 1.07
 draws alike match either way: M and N, S and 5, O and 0. Text the three digits cannot show is an error.
+Step entry's ratchets are drawn with circles: `°` is an upper circle, `ō` one over a bottom dash, `o` a lower circle, `=` a middle
+and a bottom dash, `8` two circles, `-` a middle dash.
 
 After power-on, 1.07 shows `---` about 2.8 s in, then lights the bank LED and reads the keys about 0.1 s
 later. The scripts wait 300 ms after `---` before they press anything.

@@ -134,6 +134,7 @@ typedef int (*evfn)(void *page, struct event *e);
 #define BTN_DEL    31
 #define BTN_REC    32
 #define BTN_CANCEL 34
+#define BTN_LEVEL  39            /* START/END/LEVEL */
 #define KNOB_CTRL1 0
 #define KNOB_CTRL2 1
 #define KNOB_CTRL3 2
@@ -142,6 +143,7 @@ typedef int (*evfn)(void *page, struct event *e);
 #define LED_LENGTH 14
 #define LED_QTZ    15
 #define LED_PTN    16
+#define LED_LEVEL  22
 #define LED_HOLD   48
 #define LED_PAD    49            /* pads 1..12: LEDs 49..60 */
 #define LED_SUBPAD 62
