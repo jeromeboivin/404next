@@ -32,8 +32,9 @@ SHA-256 `0d782a37092566ca6c4e1f7f8388b6233c2f6c8bed782571619de096e164b627`; the 
 - **Step entry enters slices:** SUB PAD + a pad that is a slice chooses it, and its steps play the bank's slices as they are at
   playback, silent with chop mode off. The pad shows and edits its plain notes too. Every note you don't edit is written back
   as it was. Fixed: a pad's light stayed on after choosing it, as if it were a step.
-- **Drums** (prototype, played on one SP-404A; the exchange with a real PO-32 is untried): `drU` in the menu. A drum synth and sequencer after the
-  PO-32's: 16 sounds, 16 patterns, chains, 16 effects, pitch and morph knobs, on the 12 pads and BANK A–D. Bounces to a
+- **Drums** (prototype, played on one SP-404A; the exchange with a real PO-32 is untried): `drU` in the menu. A drum synth and sequencer, inspired by and
+  compatible with the PO-32: 16 sounds, 16 patterns, chains, 16 effects, pitch and morph knobs, on the 12 pads and BANK A–D. It adds new
+  synthesis of its own: a metal section (hats, cowbell) and a partials section (cymbals, tambourine, clave). Bounces to a
   pad, follows the SP-404's patterns, and exchanges sounds and patterns with a PO-32 by audio, both ways. See the user
   guide.
 - **Pattern render:** `rnd` in the menu. A pattern onto an empty pad, 1, 2, 4 or 8 times round, at its tempo or another, mono or stereo:
