@@ -13,10 +13,10 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 ## 404Next v3.10 (in preparation: the move to EXTRAfirmware v2.41)
 
-**Nothing of the finished 3.10 has run on hardware yet.** Its one full test is ready
-([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French): a robot on the test
-card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. Earlier builds of three pieces did run on the SP-404A: the drums, 12 voices
-while resampling, and the probe that measured the render's speed. What the sections of v2.41 and v2.40 below confirm was
+**The finished 3.10 passed its full test on the owner's SP-404A** (2026-12-26, update file `0d782a37…`): all 24 checks of
+([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French), where a robot on the test
+card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. It doesn't press the real buttons or hear the
+outputs: the owner's short listen is still to be done. What the sections of v2.41 and v2.40 below confirm was
 seen by upstream, on their builds: the code around it is now ours, and resampling differs (12 voices, the pattern plays
 on, the final REC records at once).
 
@@ -30,9 +30,12 @@ default; `render.rs` and `render_edges.rs` the render, sample for sample against
 **Notes that kept sounding.** Two causes found and fixed in the emulator (a key let go after the page changed; MARK on a held `POL`
 key). The stuck `POL` note upstream reports was not reproduced as they describe it, so it stays a possible issue.
 
-**An overload that didn't end, fixed in the emulator, still to be tried on hardware.** Many quick `POL` chords two octaves up on a long stereo source with GATE
-and LOOP: on the owner's SP-404A notes played on after the last key, and a resample stayed at `rEC` with no button answering. With the fix the notes
-end, up to about 2 s after the last key, and the resample goes on to its end.
+**An overload that didn't end, fixed and confirmed on hardware.** Many quick `POL` chords two octaves up on a long stereo source with GATE
+and LOOP: on the owner's SP-404A notes played on after the last key, and a resample stayed at `rEC` with no button answering. With the fix, on the same machine
+and card, there is silence one second after the last key and the resample goes on to its end. In the emulator with a slow card the last notes can go on for a few seconds.
+
+**Open: a pattern render that started late, once.** With an earlier 3.10 build, one render of the 20 made on the SP-404A began 14.5 ms into the pattern: its
+first hit was cut and the loop clicked. Not seen again, not reproduced in the emulator, cause unknown. Rendering again gives a good pad.
 
 ## 404Next v3.00 (sample browser, with preview)
 

@@ -1,6 +1,6 @@
 # Installing 404Next
 
-> **This guide is for 3.10, in preparation**, which has only run in the emulator. To install the release, 3.00, follow
+> **This guide is for 3.10, in preparation**, which has passed its automatic test on an SP-404A but is not released yet. To install the release, 3.00, follow
 > [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/INSTALL.md). The update file and the files in
 > `/404NEXT` must be of the same version: those of 3.00 and 3.10 don't work together.
 

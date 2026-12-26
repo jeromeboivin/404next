@@ -1,6 +1,6 @@
 # 404Next user guide
 
-> **This guide is for 3.10, in preparation**, which has only run in the emulator. The release, 3.00, has
+> **This guide is for 3.10, in preparation**, which has passed its automatic test on an SP-404A but is not released yet. The release, 3.00, has
 > [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
@@ -777,7 +777,7 @@ to keep a set; delete it to go back to the first sounds and patterns. [Backups](
 
 ## Pattern render
 
-> Only run in the emulator so far.
+> On an SP-404A, one render in 20 (with an earlier build) began a little late and clicked at the loop. If you hear that, delete the pad and render again.
 
 Puts a pattern onto an empty pad, as a sample that loops: in silence, in less time than the pattern lasts, and dry. To
 capture effects, the sidechain or the drums, use [live resample](#live-resample).

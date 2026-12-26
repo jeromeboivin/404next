@@ -3526,7 +3526,7 @@ To try on hardware, with the card copied first:
 7. MIDI clock and notes coming in during a render, and MIDI SYNC as it was after.
 8. 8 passes of a long pattern, then a power cycle, a Backup Save and a Load: the pad is as it was.
 
-## 3.10's release (stage 8; emulator only)
+## 3.10's release (stage 8)
 
 **Notes that kept sounding.** Looked for with `tests/pol_load.rs`. Two causes, both also in upstream's 2.41, both fixed in `feat/chroma.c`:
 
@@ -3570,6 +3570,10 @@ played on after their keys, and pads, REC and CTRL 2 `OFF` went unanswered until
   (`rEC`, a pattern of quick chords and a card of 8 ms: the pattern had stopped, its notes were still in the queue). `OFF` ends that at once, and the search
   still reports it, as it allows 20 s. Two of the sessions that had not ended, 9 and 11, are now in the quick tests.
 - **With the processor at half speed**, a card of 1.5 ms: silence 1 s after the 30 s of fast notes, less than 2 s after the 10 s; the part that froze goes to its end.
+- **Confirmed on the SP-404A** (2026-12-26, the robot's whole script): silence 1 s after the last key in both, and the part that froze goes to its end, 12.5 s
+  recorded without a gap. The renders are the emulator's byte for byte.
+- **A render that started late, once** (first run, an earlier build): 640 frames, 14.5 ms, into the pattern, the rest identical. 19 other renders on the machine started
+  in time. Not reproduced, not at half speed either; cause unknown.
 
 **Files of different versions**, tried with the real files: 3.10's update file with 3.00's `BROWSER.BIN`, or the other way round: SHIFT + SUB PAD does nothing.
 A `.PLG` of another version: its name isn't in the menu. Nothing crashes.

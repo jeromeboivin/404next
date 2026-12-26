@@ -16,7 +16,7 @@ record chromatic notes and slices, and Roland's backups keep these settings.
 > `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.
 
 > **The source here is 3.10, in preparation:** `patch.py`, the web patcher's files in `docs/` and the guides are its. It
-> has only run in the emulator, not on an SP-404. For the release, use the
+> has passed its automatic test on an SP-404A but is not released yet. For the release, use the
 > [web patcher](https://jeromeboivin.github.io/404next/) or the files of tag `v3.00`.
 
 ## What it adds

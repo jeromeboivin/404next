@@ -30,7 +30,7 @@ A pad that already holds a sample asks before it is replaced, and protected bank
 
 ### Coming in 3.10
 
-In preparation: it runs in the emulator, and still has to pass its test on the machine.
+In preparation: its automatic test passed on an SP-404A; it is not released yet.
 
 - **Step entry.** Write a pattern one step at a time on the pads, with slices, triplets, swing and ratchets.
 - **Pattern render.** Put a pattern onto an empty pad, ready to loop, in silence and faster than it plays.

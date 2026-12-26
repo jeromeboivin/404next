@@ -2,7 +2,7 @@
 
 ## Unreleased (3.10)
 
-The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emulator so far. The version screen shows
+The base moves from EXTRAfirmware v2.30 to their **v2.41**. Its automatic test passed on an SP-404A. The version screen shows
 `3.10`.
 
 - **From EXTRAfirmware 2.40 and 2.41** (their entries are below):
@@ -38,6 +38,7 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
 - **Pattern render:** `rnd` in the menu. A pattern onto an empty pad, 1, 2, 4 or 8 times round, at its tempo or another, mono or stereo:
   silent, faster than it plays, dry (no effects, sidechain or drums), at the level heard. The pad loops without a gap: what
   rings at the end is added to the start. A pattern that plays stops, and doesn't start again. See the user guide.
+  - Known issue: once in 20 renders on the SP-404A, with an earlier build, the pad began 14.5 ms into the pattern (first hit cut, a click at the loop). Cause unknown; render it again.
 - **Plugins:** the sidechain, step entry, the drums and the render are files of their own next to `BROWSER.BIN` in `/404NEXT`:
   `SIDECHN.PLG`, `STEPS.PLG`, `DRUMS.PLG`, `RENDER.PLG`. One left out takes only its feature away. They run in 140 KB of Roland's free
   memory instead of 16. The update file, `BROWSER.BIN` and every `.PLG` must be of the same release: with 3.00's, or a test version's,
