@@ -2,13 +2,14 @@
 
 **New tricks for your SP-404SX or SP-404A.** 404Next is free custom firmware for Roland's classic sampler. Dig
 through your sample library and load sounds onto pads right on the machine, with no computer. Bend pads like
-tape, play a sample as a keyboard, chop a loop across the pads, choke your hi-hats and pan every pad.
+tape, play a sample as a keyboard, chop a loop across the pads, write patterns step by step, pump them with a sidechain and
+turn them into loops.
 
 <p align="center">
   <img src="firmware/docs/images/sample-browser.png" width="300" alt="An SP-404A running 404Next, with the sample browser open: P.1 on the display and seven file pads lit">
 </p>
 
-**[Get v3.00](https://github.com/jeromeboivin/404next/releases/tag/v3.00)** ·
+**[Get v3.10](https://github.com/jeromeboivin/404next/releases/tag/v3.10)** ·
 **[Make the update file in your browser](https://jeromeboivin.github.io/404next/)** ·
 [User manual](docs/manual/README.md) · [User guide](firmware/docs/USER_GUIDE.md)
 
@@ -28,15 +29,15 @@ scrolls across the display.
 
 A pad that already holds a sample asks before it is replaced, and protected banks stay protected.
 
-### Coming in 3.10
+### New in 3.10
 
-In preparation: its automatic test passed on an SP-404A; it is not released yet.
+The first four are in the same menu as the browser: **SHIFT + SUB PAD**, then CTRL 1.
 
 - **Step entry.** Write a pattern one step at a time on the pads, with slices, triplets, swing and ratchets.
 - **Pattern render.** Put a pattern onto an empty pad, ready to loop, in silence and faster than it plays.
-- **Live resample.** The pattern plays on while you resample it, with all 12 voices, your pads, effects and the input over it.
 - **Sidechain.** Let a kick pump the other pads.
 - **Drums** (a prototype). A drum synth and sequencer after the PO-32.
+- **Live resample.** Press RESAMPLE while a pattern plays: it plays on while you record it, with all 12 voices, your pads, effects and the input over it.
 - **From EXTRAfirmware 2.40 and 2.41:** chords on a chromatic bank, chromatic notes and slices in patterns, and settings kept in Roland's
   backups, the sidechain's and the drums' too.
 
@@ -61,10 +62,9 @@ exchange it. Pads you leave alone sound exactly as they do on Roland's firmware.
 404Next stands on the shoulders of **[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware)**
 by **good-scoop-labs**. They did the hard part: working out how the sampler's firmware thinks, finding room
 inside it, and adding varispeed, chromatic mode, chop mode, mute groups and pan, each one checked on real
-hardware and sounding bit-for-bit like stock when switched off. That is amazing work, and every feature above
-except the sample browser is theirs. 404Next 3.00 is their v2.30 with the sample browser on top. The next version, 3.10, moves to
-their v2.41, which brings chords, chromatic notes and slices in patterns, and settings kept in Roland's backups
-([what comes from where](firmware/FORK.md)).
+hardware and sounding bit-for-bit like stock when switched off. That is amazing work. 404Next 3.10 is built on their v2.41,
+which also brought chords, chromatic notes and slices in patterns, and settings kept in Roland's backups. The sample browser,
+step entry, the pattern render, live resample, the sidechain and the drums are ours ([what comes from where](firmware/FORK.md)).
 
 If you enjoy these features, go give their repository a star, and support them through
 [GitHub Sponsors](https://github.com/sponsors/good-scoop-labs).
@@ -78,10 +78,13 @@ You need your SP-404SX or SP-404A, its AC adaptor and an SD card it formatted (b
    (the SP-404A uses the same file) and unzip it.
 2. Drop its `sp404sx_up.bin` onto the **[web patcher](https://jeromeboivin.github.io/404next/)**. It makes the
    404Next file right in your browser; nothing is uploaded.
-3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says `3.00`.
-4. For the sample browser, put `BROWSER.BIN` from the
-   [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.00) in a `404NEXT` folder on the
+3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says `3.10`.
+4. For the browser, step entry, the sidechain, the drums and the render, put `BROWSER.BIN` and the four `.PLG` files from the
+   [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.10) in a `404NEXT` folder on the
    card, and your sounds in folders inside a `LIBRARY` folder.
+
+**Coming from 3.00?** Change the update file and the files in `404NEXT` together: the two versions don't mix
+([how](firmware/docs/INSTALL.md#coming-from-300)).
 
 Step by step, with what the display shows at each step: [INSTALL.md](firmware/docs/INSTALL.md).
 
@@ -90,7 +93,8 @@ mode off first). Never power off while the display shows `UPd`.
 
 ## Tested on real hardware, and on a virtual one
 
-3.00 was tested on an SP-404A, from installing to loading a two-minute file. Before that, every build runs in
+3.10 was tested on an SP-404A: a robot on the test card worked the panel through 24 checks, and its owner listened to the result.
+Before that, every build runs in
 **an emulator of the whole machine** that we wrote for this project. It plays the firmware with sound, replays a set of
 recorded sessions (press this pad, turn that knob, expect this sound) and only then does a build go
 near a real sampler. It comes with a debugger, too.

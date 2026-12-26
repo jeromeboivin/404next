@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Coming in 3.10.** Not in a released version yet. It works in the emulator but **has not been tried on the machine**.
+> **New in 3.10.**
 
 One or more **key** pads turn the other pads down while they sound, and let them come back as they fade. This gives the
 "pumping" of a kick under a loop. You choose pads, not buses.

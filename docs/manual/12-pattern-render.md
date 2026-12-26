@@ -2,7 +2,8 @@
 
 [Contents](README.md)
 
-> **Coming in 3.10.** Not in a released version yet. It works in the emulator but **has not been tried on the machine**.
+> **New in 3.10.** Once in 20 tries on an SP-404A, with an earlier build, the pad began a little late and clicked where it loops.
+> If you hear that, delete the pad and do it again.
 
 Puts a pattern onto an empty pad, as a sample that loops. You hear nothing while it works, and it takes less time than
 playing the pattern.

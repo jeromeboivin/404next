@@ -21,7 +21,7 @@ Place each pad between left and right.
 
    ![The menu is closed](images/pan-closed.png)
 
-**Coming in 3.10:** [CANCEL] does nothing in this menu.
+**New in 3.10:** [CANCEL] does nothing in this menu.
 
 **NOTE:** In FWD mode, [SHIFT] + [START/END/LEVEL] stays Roland's BWD function.
 

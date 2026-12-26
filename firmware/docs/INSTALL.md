@@ -1,8 +1,6 @@
 # Installing 404Next
 
-> **This guide is for 3.10, in preparation**, which has passed its automatic test on an SP-404A but is not released yet. To install the release, 3.00, follow
-> [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/INSTALL.md). The update file and the files in
-> `/404NEXT` must be of the same version: those of 3.00 and 3.10 don't work together.
+> The update file and the files in `/404NEXT` must be of the same version: those of 3.00 and 3.10 don't work together.
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A. It is not made or endorsed by Roland.
 
@@ -21,7 +19,7 @@
 onto it and click **Download sp404sx_up.bin**. The page checks the file and the result exactly like the
 Python patcher, and nothing leaves your computer.
 
-**Or with Python** (3.8 or newer, no packages): download this repository, open a terminal in its folder
+**Or with Python** (3.8 or newer, no packages): download this release's source, open a terminal in its `firmware` folder
 and run
 
 ```
@@ -62,13 +60,13 @@ groups), `PAN.BIN` (pans) and `SIDECHN.BIN` (the sidechain). The drums keep thei
 
 The features of the [menu](USER_GUIDE.md#the-features-menu) are files of their own on the card, so the update file stays the size it was:
 
-| File | Gives you |
-|---|---|
-| `BROWSER.BIN` | The menu and the sample browser. The others need it |
-| `STEPS.PLG` | Step entry |
-| `SIDECHN.PLG` | The sidechain |
-| `DRUMS.PLG` | The drums |
-| `RENDER.PLG` | The pattern render |
+| File | Gives you | SHA-256 in 3.10 |
+|---|---|---|
+| `BROWSER.BIN` | The menu and the sample browser. The others need it | `be90e192c2b1a14e439a02860e83772cbaf249b22666c8ea4521ef24b74efa20` |
+| `STEPS.PLG` | Step entry | `b0d4f7f2775268f59b140d964493759639224f575b437f04a38585164a0a0c84` |
+| `SIDECHN.PLG` | The sidechain | `99553cfd69838dec7506acbcac317870e3aaf62a2048c210acb429d31d43ee92` |
+| `DRUMS.PLG` | The drums | `492c6b2410ff0e8845cf1cb9a84a0da9eb4909029808156ddc7cb0050737a181` |
+| `RENDER.PLG` | The pattern render | `16453533db5e38e5afe9cfd3f1b25293b71b8add289b42407f04aad1b919bca6` |
 
 **All of them must be of the same version as the update file.** Copy the update file, `BROWSER.BIN` and **every** `.PLG` together, each
 time you change version.

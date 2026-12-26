@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased (3.10)
+## v3.10
 
-The base moves from EXTRAfirmware v2.30 to their **v2.41**. Its automatic test passed on an SP-404A. The version screen shows
-`3.10`.
+The base moves from EXTRAfirmware v2.30 to their **v2.41**. Tested on an SP-404A. The version screen shows `3.10`. Output `sp404sx_up.bin`
+SHA-256 `0d782a37092566ca6c4e1f7f8388b6233c2f6c8bed782571619de096e164b627`; the card's files are release assets, their SHA-256 in
+[INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card).
 
 - **From EXTRAfirmware 2.40 and 2.41** (their entries are below):
   - **Chords** on a chromatic bank: CTRL 2 `POL` in its menu, up to 12 notes of a mono sample, 6 of a stereo one, each at

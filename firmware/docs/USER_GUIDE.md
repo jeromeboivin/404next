@@ -1,6 +1,6 @@
 # 404Next user guide
 
-> **This guide is for 3.10, in preparation**, which has passed its automatic test on an SP-404A but is not released yet. The release, 3.00, has
+> This guide is for 3.10. For 3.00, see
 > [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
