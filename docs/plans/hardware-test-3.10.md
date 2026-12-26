@@ -4,8 +4,8 @@ Un robot fait le test : un fichier sur la carte qui appuie sur les boutons et to
 machine joue, et note tout. Un programme sur l'ordinateur lit ensuite le résultat. À toi : installer, le lancer, une courte
 écoute, et remettre tes sons.
 
-**Résultat (2026-12-26, SP-404A, mise à jour `0d782a37…`) :** le robot est allé jusqu'à `End`, et ses 24 vérifications sont bonnes. Il
-reste la courte écoute (partie 3). Un point reste ouvert : au premier essai, avec une version d'avant, un rendu sur 20 (tous
+**Résultat (2026-12-26, SP-404A, mise à jour `0d782a37…`) :** le robot est allé jusqu'à `End`, et ses 24 vérifications sont bonnes. La
+courte écoute (partie 3), faite ensuite avec les sons d'origine, est bonne aussi. Un point reste ouvert : au premier essai, avec une version d'avant, un rendu sur 20 (tous
 essais confondus) est parti 14,5 ms trop tard. Il n'a pas été revu, et sa cause n'est pas connue.
 
 Tout est dans `out/hardware-test-3.10/`, sur l'ordinateur seulement (fabriqué par `scripts/hardware-test-3.10-kit.sh`).

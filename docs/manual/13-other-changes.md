@@ -27,7 +27,7 @@ The settings go with the card. They are saved about a second after you change th
 
 ## Backups
 
-| | Version 3.00 | Version 3.10 (coming, not tried on the machine yet) |
+| | Version 3.00 | Version 3.10 |
 |---|---|---|
 | **Backup Save** | Leaves out all these files | Includes them all |
 | **Backup Load** | Erases them: speeds, chromatic banks, mute groups, chopped banks and pans go back to their defaults | Brings them all back with the samples, at once |

@@ -10,14 +10,10 @@ into equal slices across its bank's pads, per-pad **mute groups** (choke), per-p
 that plays WAV and AIFF files from a library on the card and loads them onto any pad, without a computer. Patterns
 record chromatic notes and slices, and Roland's backups keep these settings.
 
-> **Current release: v3.00** (the version screen shows `3.00`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`.
-> The sample browser's file: `BROWSER.BIN` from the release page, SHA-256
-> `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.
-
-> **The source here is 3.10, in preparation:** `patch.py`, the web patcher's files in `docs/` and the guides are its. It
-> has passed its automatic test on an SP-404A but is not released yet. For the release, use the
-> [web patcher](https://jeromeboivin.github.io/404next/) or the files of tag `v3.00`.
+> **Current release: v3.10** (the version screen shows `3.10`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `0d782a37092566ca6c4e1f7f8388b6233c2f6c8bed782571619de096e164b627`.
+> The files for the card, `BROWSER.BIN` and the four `.PLG`, are on the release page; [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card) has
+> their SHA-256.
 
 ## What it adds
 

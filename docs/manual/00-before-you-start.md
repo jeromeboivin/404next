@@ -38,7 +38,7 @@ In version 3.00, [SHIFT] + [SUB PAD] opens the sample browser directly, without 
 
 ## Check your version
 
-Hold [MARK] while you turn the power on. The display shows the version, such as `3.00`.
+Hold [MARK] while you turn the power on. The display shows the version, such as `3.10`.
 
 ## Back up your card
 

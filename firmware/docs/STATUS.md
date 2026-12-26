@@ -1,6 +1,6 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v3.00 is the build the owner tested on the SP-404A,
+What has been confirmed on hardware, and what hasn't yet. Releases v3.10 and v3.00 are the builds the owner tested on the SP-404A,
 byte for byte. EXTRAfirmware's releases, tested by its authors: v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
 includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
@@ -11,12 +11,13 @@ version screen (one byte). Release v2.11 = the last fix test build plus the `2.1
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
-## 404Next v3.10 (in preparation: the move to EXTRAfirmware v2.41)
+## 404Next v3.10 (the move to EXTRAfirmware v2.41)
 
-**The finished 3.10 passed its full test on the owner's SP-404A** (2026-12-26, update file `0d782a37…`): all 24 checks of
+**Confirmed on hardware** (the owner's SP-404A, 2026-12-26, update file `0d782a37…`): all 24 checks of the robot's test
 ([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French), where a robot on the test
 card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. It doesn't press the real buttons or hear the
-outputs: the owner's short listen is still to be done. What the sections of v2.41 and v2.40 below confirm was
+outputs: for those the owner played 3.10 with their own sounds afterwards, and found everything good. Not covered by these tests: an SP-404SX,
+MIDI, and the exchange with a real PO-32. What the sections of v2.41 and v2.40 below confirm was
 seen by upstream, on their builds: the code around it is now ours, and resampling differs (12 voices, the pattern plays
 on, the final REC records at once).
 
