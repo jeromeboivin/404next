@@ -3525,3 +3525,72 @@ To try on hardware, with the card copied first:
 6. CANCEL early, late and at 99; the card pulled out; a nearly full card: `FUL`. The pad stays empty, and 1.07 plays as before.
 7. MIDI clock and notes coming in during a render, and MIDI SYNC as it was after.
 8. 8 passes of a long pattern, then a power cycle, a Backup Save and a Load: the pad is as it was.
+
+## 3.10's release (stage 8)
+
+**Notes that kept sounding.** Looked for with `tests/pol_load.rs`. Two causes, both also in upstream's 2.41, both fixed in `feat/chroma.c`:
+
+- **A key let go on another page.** 1.07 tells the page shown that a pad is up. After PATTERN SELECT, say, that is not the chromatic one, so the key
+  was taken for a plain pad and its note played on, in `MON` as in `POL`. `chr_release` now looks for the key's own note whatever the page.
+- **MARK on a held `POL` key.** MARK starts the note again, in a voice that belonged to no key, so letting go stopped nothing. `chr_owner` gives it the key.
+
+`chr_owner` and `chr_menu` are in the piece at `aa5f0`, empty until now; `build.py`'s placement changed, none of its checks. 808 bytes are free in 44 pieces.
+
+**The stuck note upstream reports** (one channel of a stereo voice, with an empty queue) was not seen. `search_for_a_stuck_note` (ignored: it is long)
+draws sessions of fast chords: 4 to 20 s stereo sources, GATE, LOOP and REVERSE on or off, +1 and +2 octaves, with or without resampling, the drums, a pattern and
+other pads, on cards that answer in 0 to 8 ms. 103 sessions: 87 left nothing, 16 ended in the overload below, none left a note otherwise.
+
+**An overload that didn't end; fixed after the machine showed it.** Fast `POL` chords two octaves up, on a long stereo source with GATE and LOOP: notes
+played on after their keys, and pads, REC and CTRL 2 `OFF` went unanswered until power-off. All 16 sessions that ended in it had a card of 1.5 ms or more:
+
+| The card answers in | Sessions | Overloaded, before the fix |
+|---|---|---|
+| 0 ms | 17 | 0 |
+| 0.3 ms | 18 | 0 |
+| 1.5 ms | 24 | 1 |
+| 4 ms | 25 | 8 |
+| 8 ms | 19 | 7 |
+
+- **On the SP-404A** (the robot, 2026-12-26) it takes less: four pads changing every 250 ms for 10 s, or every 70 ms for 30 s, left notes sounding.
+  In an earlier run a resample stayed at `rEC`, with no button answering. The emulator is too fast: it counts one cycle an instruction and no wait for the
+  memory. With its processor at half speed and a card of 1.5 ms it does what the machine did, the frozen `rEC` included.
+- **Why.** A voice's start reads the card, and that read makes the queued blocks until none is left (`0x0C094E78`). Under this load blocks are queued
+  faster than they are made, so the call never came back (seen open for 57 s), and the sample task came to no release. One cause for both faults.
+- **The way out** (`chr_fillbrk`). Such a call now makes what was queued when its first block was done, then leaves and raises event 2048 again. The same for the
+  call that a voice makes before it is set up again (`0x0C094E84`): none of that voice's own blocks may be left, and all of them were queued by then.
+  The notes on "issue1" above are about something else: that build made blocks from inside a fill. Leaving a nested call early had not been tried.
+- **Leaving wasn't enough**: each start still costs up to 0.4 s, and starts for keys already up kept the task behind. `chr_request` now drops a key's
+  note when its pad is up before its turn comes (GATE on, `HOLDST` 0). Not SUB PAD's, not MIDI's. Step entry plays pads of banks that aren't the
+  panel's, so `st_request` marks them down for the time of the call.
+- **Tried and dropped:** leaving a card read's call after a single block. The starts were shorter, but the same 30 s of notes didn't get to its end.
+- **What stays.** Under such playing the task is late: at half speed the last notes end up to about 2 s after the last key, and blocks come late, which can be
+  heard. When nothing waits, nothing changes: at the emulator's own speed, three or four held notes changing
+  every 250 to 300 ms make as many blocks as before, none later.
+- **Searched again:** the 40 sessions of `POL_SEEDS=5..45`, 11 of which had not ended before. All end now: 35 at once, 4 within 8 s, and one after 27 s
+  (`rEC`, a pattern of quick chords and a card of 8 ms: the pattern had stopped, its notes were still in the queue). `OFF` ends that at once, and the search
+  still reports it, as it allows 20 s. Two of the sessions that had not ended, 9 and 11, are now in the quick tests.
+- **With the processor at half speed**, a card of 1.5 ms: silence 1 s after the 30 s of fast notes, less than 2 s after the 10 s; the part that froze goes to its end.
+- **Confirmed on the SP-404A** (2026-12-26, the robot's whole script): silence 1 s after the last key in both, and the part that froze goes to its end, 12.5 s
+  recorded without a gap. The renders are the emulator's byte for byte.
+- **A render that started late, once** (first run, an earlier build): 640 frames, 14.5 ms, into the pattern, the rest identical. 19 other renders on the machine started
+  in time. Not reproduced, not at half speed either; cause unknown.
+
+**Files of different versions**, tried with the real files: 3.10's update file with 3.00's `BROWSER.BIN`, or the other way round: SHIFT + SUB PAD does nothing.
+A `.PLG` of another version: its name isn't in the menu. Nothing crashes.
+
+**`DIAG=1` no longer fits.** What finds no place takes 3,092 bytes; the pieces where code may go have 2,468 left: 624 short at least, and splitting makes it worse.
+Leaving out `diag_trace` (332 bytes) isn't enough. To record on hardware, build it with a feature left out, or make it a plugin.
+
+**To try on hardware:** [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md) replaces the lists at the end of the parts above. The kit is
+made by `scripts/hardware-test-3.10-kit.sh`.
+
+**The test robot** (`src/firmware/robot/`, `build.py --robot`, never released) does that test alone. It is `BROWSER.BIN` with a player added, so the update file and the
+plugins on the test card are the release's, byte for byte.
+
+- **Buttons and knobs** go in where 1.07's scans report them (`0x0C1389C8`, `0x0C138998`), from the UI task's knob scan, as the WSP probe's did on the SP-404A.
+- **It waits for the display**: 1.07's three digits are at `0x0CDAA4AC`, the blinking dots apart, at `0x0CDAA4B9`.
+- **It listens** to the block 1.07 has just mixed, all four buses, at the end of DMA channel 0's block: sidechain and drums in, effects and outputs not.
+- **Its script** is `scripts/hardware-test-3.10-robot.txt`, made into `/404NEXT/ROBOT.IN` by `scripts/robot-script.py`. A part that fails is noted, with what the
+  display showed, and the next one goes on.
+- **It brought about the overload above** on the machine and, before the fix, in the emulator with a slow card.
+- `examples/hardware_kit.rs` has `robot`, which plays it in the emulator for the reference.

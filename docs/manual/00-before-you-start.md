@@ -27,8 +27,9 @@ Some functions live in files on the SD card, in a folder named `404NEXT` at the 
 
 - Varispeed, chromatic mode, mute groups, chop mode, pan and live resample need no file.
 - A file you leave out only takes its own function away.
-- **NOTE:** The update file and the `404NEXT` files must come from the same version. Files from 3.00 and 3.10 do not
-  work together.
+- **NOTE:** The update file and **all** the `404NEXT` files must come from the same version. Files from 3.00 and 3.10 do not
+  work together. If [SHIFT] + [SUB PAD] does nothing, `BROWSER.BIN` is missing or from another version. If a function is not in the
+  menu, its `.PLG` file is.
 
 ## Version 3.00 and version 3.10
 
@@ -45,7 +46,7 @@ Back up your SD card before you try a new version: copy the whole card to a comp
 
 **NOTE:** In version 3.00, do not rely on the sampler's own Backup Save and Backup Load: Backup Save leaves out the
 404Next settings, and Backup Load erases the ones on the card. Version 3.10 keeps them all: see
-[Backups](13-other-changes.md#backups).
+[Backups](13-other-changes.md#backups). Still copy the card to a computer before a Backup Load, in any version.
 
 To go back to Roland's software, first turn chop mode off on every
 bank (see [Chop mode](04-chop-mode.md)), then install Roland's original update file.

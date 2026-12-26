@@ -46,7 +46,10 @@ static void b_tick(int ms);
 #define ENTRY      520           /* a folder entry: attributes, size, then the name */
 #define ATTR_DIR   0x10
 
-static const char t_library[] = "/LIBRARY";
+#ifndef LIBRARY
+#define LIBRARY "/LIBRARY"
+#endif
+static const char t_library[] = LIBRARY;
 static const char t_enp[] = "ENP";
 static const char t_rep[] = "REP";
 static const char t_prt[] = "PRT";

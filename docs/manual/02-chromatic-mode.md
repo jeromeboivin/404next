@@ -26,7 +26,7 @@ The display shows `C.ON` when you select a chromatic bank and after each key you
 | Knob | Display | Sets |
 |---|---|---|
 | [CTRL 1] | `C 1` to `C16` | The MIDI channel of this bank. Only free channels are shown. |
-| [CTRL 2] | `OFF` / `MON` | `OFF` (left third): the bank has normal pads again. `MON`: chromatic, one note at a time. |
+| [CTRL 2] | `OFF` / `MON` / `POL` | `OFF` (left third): the bank has normal pads again. `MON`: chromatic, one note at a time. `POL`: [chords](#playing-chords) (3.10). |
 | [CTRL 3] | `o-2` to `o 2` | The octave of the pads, two down to two up |
 
 ![CTRL 1 chooses the MIDI channel](images/chromatic-channel.png)
@@ -49,7 +49,9 @@ notes of a mono sample, 6 of a stereo one. Each note keeps its own velocity.
 - **NOTE:** About a second after you choose `POL`, the samples on the bank's other 11 pads go silent, also in patterns.
   Their memory is used for the chords. They come back about a second after you choose `MON` or `OFF`.
 - A bank cannot be `POL` and chopped at the same time.
-- Rarely, when very many notes play, one can keep sounding. Set [CTRL 2] to `OFF` to stop it.
+- **NOTE:** With a slow SD card, very many fast notes two octaves up on a long stereo sample can be too much: the notes play on and
+  no button answers. Turn the power off and on. Play fewer notes, or a lower octave.
+- If one note keeps sounding and the buttons still answer, set [CTRL 2] to `OFF` to stop it.
 
 ## Turning it off
 

@@ -32,12 +32,14 @@ The settings go with the card. They are saved about a second after you change th
 | **Backup Save** | Leaves out all these files | Includes them all |
 | **Backup Load** | Erases them: speeds, chromatic banks, mute groups, chopped banks and pans go back to their defaults | Brings them all back with the samples, at once |
 
-**NOTE:** In version 3.00, copy the whole card to a computer before a Backup Load.
+**NOTE:** In any version, copy the whole card to a computer before a Backup Load. It deletes all the samples and patterns on the
+card, then brings the backup's back.
 
 **NOTE:** A backup made with version 3.00 or Roland's software holds no settings and no drums. After you load it, the
 settings are all at their defaults, the sidechain's too. The drums stay as they were.
 
-**NOTE:** The sidechain settings and the drums are in the backup only if `BROWSER.BIN` is in the `404NEXT` folder.
+**NOTE:** The sidechain settings and the drums are in the backup only if `BROWSER.BIN` is in the `404NEXT` folder,
+from the same version as the update file.
 
 ## Limits
 

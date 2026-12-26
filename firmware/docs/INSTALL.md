@@ -1,6 +1,6 @@
 # Installing 404Next
 
-> **This guide is for 3.10, in preparation**, which has only run in the emulator. To install the release, 3.00, follow
+> **This guide is for 3.10, in preparation**, which has passed its automatic test on an SP-404A but is not released yet. To install the release, 3.00, follow
 > [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/INSTALL.md). The update file and the files in
 > `/404NEXT` must be of the same version: those of 3.00 and 3.10 don't work together.
 
@@ -32,7 +32,7 @@ It prints
 
 ```
 404Next v3.10 written to out/sp404sx_up.bin
-SHA-256 3512ac175ff0e99ec5ffaed6ed68c52028aa6870c3240898ac672dcda2d50833
+SHA-256 0d782a37092566ca6c4e1f7f8388b6233c2f6c8bed782571619de096e164b627
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -56,7 +56,7 @@ display shows a BPM that changes as you turn it.
 
 The firmware keeps its settings in `/ROLAND/SP-404SX/SMPL/` on the card, creating each file the first time you
 use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `CHOP.BIN` (chop mode), `MUTEGRP.BIN` (mute
-groups) and `PAN.BIN` (pans).
+groups), `PAN.BIN` (pans) and `SIDECHN.BIN` (the sidechain). The drums keep theirs in `/404NEXT/DRUMS.BIN`.
 
 ## 4. Add the files on the card
 
@@ -70,9 +70,12 @@ The features of the [menu](USER_GUIDE.md#the-features-menu) are files of their o
 | `DRUMS.PLG` | The drums |
 | `RENDER.PLG` | The pattern render |
 
+**All of them must be of the same version as the update file.** Copy the update file, `BROWSER.BIN` and **every** `.PLG` together, each
+time you change version.
+
 1. Download these files from the [release page](https://github.com/jeromeboivin/404next/releases), of the same version
    as your update file. (3.00 has `BROWSER.BIN` only, with the SHA-256 `e2db8683308b52f2b02a1fdf036278aa0ef0ee3fc953275b8aca52fd796131b7`.)
-2. On your computer, make a folder named `404NEXT` at the root of the card and copy them into it:
+2. On your computer, make a folder named `404NEXT` at the root of the card and copy them into it, over any that are there:
    `/404NEXT/BROWSER.BIN` and so on. Do this on every card you use. One left out takes only its feature away.
 3. Put your WAV and AIFF files in folders inside a `LIBRARY` folder at the root of the card, such as
    `/LIBRARY/DRUMS/`.
@@ -80,6 +83,36 @@ The features of the [menu](USER_GUIDE.md#the-features-menu) are files of their o
 On the SP-404SX/A, press **SHIFT + SUB PAD** (FUNC + SUB PAD on the SP-404SX) on the main screen: the display shows
 `Lib` and REC blinks. Press **REC**: `F 1`, and the pads show your folders. See the [user guide](USER_GUIDE.md#sample-browser). Without `BROWSER.BIN`,
 SHIFT + SUB PAD does nothing.
+
+Files that don't go together do no harm, but they are ignored:
+
+| What you see | What it means |
+|---|---|
+| SHIFT + SUB PAD does nothing, the display stays at `---` | `BROWSER.BIN` is missing, or not of the update file's version |
+| The menu opens, but a feature isn't in it | Its `.PLG` is missing, or not of `BROWSER.BIN`'s version |
+
+Without a matching `BROWSER.BIN` a Backup Save also leaves the sidechain and the drums out.
+
+## Coming from 3.00
+
+1. Copy the whole card to a computer.
+2. Install the 3.10 update file (section 2).
+3. Copy 3.10's `BROWSER.BIN`, over 3.00's, and all the `.PLG` files into `/404NEXT` (section 4).
+
+Your samples, patterns, settings and library stay as they are. SHIFT + SUB PAD now opens a menu: turn CTRL 1 to `Lib` and press REC for
+the browser.
+
+**Copy the card before a Backup Load, always.** It deletes all the samples and patterns on the card, then brings the backup's back. A
+backup made with 3.00 holds no settings: they go back to their defaults.
+
+## Going back to 3.00
+
+1. Turn chop mode off on every chopped bank (below).
+2. Install 3.00's update file the same way: `sp404sx_up.bin` with the SHA-256 `49642c1c92e6d146dd0e5b0179ede40a3b93255fc1eff999f7ac48faa124cad4`,
+   made by the [`patch.py` of 3.00](https://github.com/jeromeboivin/404next/tree/v3.00/firmware).
+3. Put 3.00's `BROWSER.BIN` back in `/404NEXT`: 3.00 ignores 3.10's. The `.PLG` files may stay, 3.00 doesn't read them.
+
+On 3.00, a `POL` bank plays as `MON`, chromatic notes and slices in patterns are silent, and a Backup Load erases the settings on the card.
 
 ## Going back to stock or an older version
 

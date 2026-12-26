@@ -34,8 +34,8 @@ the bank's own samples with the slices' speeds, mute groups and pans. See [INSTA
 
 ## Using it
 
-**SHIFT + SUB PAD does nothing.** The card needs the browser's file at `/404NEXT/BROWSER.BIN`, from the release
-page, on the card in the slot (see [INSTALL.md](INSTALL.md), "Add the files on the card"). It opens the features menu from the
+**SHIFT + SUB PAD does nothing.** The card in the slot needs `/404NEXT/BROWSER.BIN`, of the same version as the update file: one of
+another version is ignored (see [INSTALL.md](INSTALL.md), "Add the files on the card"). It opens the features menu from the
 main screen: with SELECT lit (pattern mode) only once it has been opened in sample mode since power-on, and on
 another page not at all.
 
@@ -101,8 +101,12 @@ source. Turn CTRL 2 to `MON` or `OFF`: about a second later they play their own 
 **The chop menu offers nothing on a bank.** The bank is chromatic at `POL`; chop mode and `POL` exclude each other.
 Set the bank to `MON` or `OFF` first.
 
-**A note of a `POL` bank keeps sounding and pads don't respond.** A rare known issue under heavy load. Open the
-chromatic menu (SHIFT + TIME/BPM) and turn CTRL 2 to `OFF`; please open an issue with what was playing.
+**A note of a `POL` bank keeps sounding.** Open the chromatic menu (SHIFT + TIME/BPM) and turn CTRL 2 to `OFF`; please open
+an issue with what was playing, and on which page. Two causes of it are fixed in 3.10.
+
+**`POL` notes play on and nothing answers any more**, neither the pads nor REC nor the menus. The card can't keep up with that many notes
+two octaves up on a long stereo sample. Switch the SP-404 off and on. Play fewer notes at once or a lower octave, or use a
+shorter sample or a faster card.
 
 **A pattern's chromatic notes or slices are silent.** They play only while the bank is chromatic (or chopped).
 Turn chromatic mode or chop mode back on. On an older version or stock they are always silent.
@@ -111,10 +115,10 @@ Turn chromatic mode or chop mode back on. On an older version or stock they are 
 further note takes the place of an older one. A stereo sample, or a panned mono one in a chord, takes two.
 
 **EXT SOURCE was on, then resampling switched it off.** Starting resampling switches the input off. Turn EXT SOURCE on
-again once it records.
+again once the destination pad is chosen.
 
-**PATTERN SELECT does nothing while resampling.** It works once the recording has started, not while choosing the
-destination pad or sampling from the inputs. To record a pattern, start it before RESAMPLE.
+**PATTERN SELECT does nothing while resampling.** It works once the destination pad is chosen (its pad lit, REC blinking), and while
+it records. It does nothing before that, or while sampling from the inputs.
 
 **Settings came back at their defaults after a Backup Load.** The backup was made with 3.00 or Roland's
 firmware, which leave the settings files out, or it was loaded on 3.00, which erases them. Backups saved and loaded with 3.10

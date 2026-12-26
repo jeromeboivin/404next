@@ -340,7 +340,12 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
             chr_st.key[b] = POL(b) ? KEY_SUB : (unsigned char)(pad + 1);
             chr_st.mkey[b] = 0;
             chr_st.show = 1;
-        } else pad = chr_keydown(b, pad);
+        } else {
+            /* a pad let go before its note's turn came (the sample task is behind): nothing to play. With GATE on, where
+               HOLDST follows the panel at once; not SUB PAD's note. (Step entry's pads: st_request) */
+            if (kind == K_PANEL && !HOLDST[pad] && !chr_st.sub && PAD_E(chr_tab.b[b].src - 1)[19]) return 0;
+            pad = chr_keydown(b, pad);
+        }
     }
     r = R_PLAYREQ(q, kind, pad, vel);
     chr_st.pend = 0;
@@ -443,18 +448,33 @@ NOINLINE static void chr_holdclr(int b) {
     volatile int *h = HOLDST + 12 * b, *e = h + 12;
     do if (*h == 3) *h = 0; while (++h < e);
 }
+/* Roland restarts a POL bank's source under its notes, which it has stopped by now: one voice in place of them all, which
+   must end with a key still down (HOLDST: not 0 while a pad with GATE is held or latched). That key: the newest note's, else
+   another one down, whose pitch cur is then, else the newest note's if it isn't a pad's (MIDI). 0: none, or a MON bank. */
+NOINLINE static int chr_owner(int b) {
+    const volatile int *held = HOLDST - 1;          /* by key pad + 1 */
+    int k = chr_st.key[b], n;
+    if (!POL(b)) return 0;
+    if (k && k < KEY_MIDI && held[k]) return k;
+    for (n = 11; n >= 0; n--)
+        if (held[12 * b + 1 + n]) {
+            chr_st.cur[b] = (unsigned char)(n + 12 * ((chr_tab.b[b].mode & 7) - 2) + S0);
+            return 12 * b + 1 + n;
+        }
+    return k < KEY_MIDI ? 0 : k;
+}
 /* A key or a MIDI note of a POL bank gets a voice of its own, the bank's other notes keep playing:
    Roland's play_pad without its stop of the pad's voices (playns_stub). The note already sounding (same pitch)
    restarts, or on a loop source (GATE off, LOOP on) only stops, as a pad pressed twice. Every start of a source leaves
    the tag for its voice (chr_vstart): the note's pitch (cur: in a POL bank the newest note), the key. */
 NOINLINE int chr_play(int kind, int pad, int vel) {
-    int b, p, v, pol = 0;
+    int b, p, v, pol = 0, key = 0;
     if (!chr_st.ram) return 0;                      /* before the first tick past the UI guard: no voice starts */
     b = chr_srcbank(pad);
     if (b >= 0) {
         if ((p = chr_st.pend) != 0) {
             if (POL(b)) {                           /* a key or a MIDI note of a POL bank */
-                pol = 1;
+                pol = 1; key = chr_st.key[b];
                 if ((v = chr_vfind(pad, p, 0)) >= 0) {
                     DIAG_N(DC_POL_RESTART);
                     chr_vstopk(b, pad, v, 0);
@@ -466,9 +486,10 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
             }
             chr_st.cur[b] = (unsigned char)p;
         } else if (kind != K_PANEL || !chr_ok()) chr_st.cur[b] = 0;   /* pattern, other pages: its own pitch */
-        /* else a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
-           replays it from the new mark), so it keeps the note it is playing (POL: the newest one) */
-        chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = pol ? chr_st.key[b] : 0;
+        else key = chr_owner(b);
+        /* (a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
+           replays it from the new mark), so it keeps the note it is playing (POL: the newest one, chr_owner)) */
+        chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = (unsigned char)key;
         chr_tvel = (unsigned char)(pol ? (vel > 127 ? 127 : vel) : 0);   /* a POL note's own velocity (pol_fill) */
     }
     mute_choke(pad);
@@ -488,19 +509,21 @@ NOINLINE int chr_smpmode(void *obj, smpgetfn orig) {
     return chr_st.polst ? 0 : orig(obj);
 }
 /* Every pad release (replaces the pointer to Roland's 0x0C084B48). Releasing the key that sounds releases the
-   source (Roland's gate handling); releasing any other key of a chromatic bank does nothing. */
+   source (Roland's gate handling); releasing any other key of a chromatic bank does nothing. The key's note is looked
+   for whatever the page: it may have changed since the press (PATTERN SELECT with a key held, or a release the sample
+   task comes to late), and a note whose release goes to the pad instead never ends. */
 NOINLINE void chr_release(int pad) {
-    int b = chr_keyof(pad), src, v;
-    if (b >= 0) {
-        src = chr_tab.b[b].src - 1;
+    int on = chr_keyof(pad), b = 0, src = -1, v;
+    if ((unsigned)pad < 120) { b = chr_bankof(pad); src = chr_tab.b[b].src - 1; }
+    if (src >= 0) {
         if (POL(b)) {                               /* the key's own note, as Roland's release: only with GATE on */
-            if ((v = chr_vfind(src, 0, chr_st.sub ? KEY_SUB : pad + 1)) >= 0 && PAD_E(src)[19]) chr_vstopk(b, src, v, 1);
-            return;
-        }
-        if (chr_st.key[b] != pad + 1) return;
-        pad = src;
+            if ((v = chr_vfind(src, 0, chr_st.sub ? KEY_SUB : pad + 1)) >= 0) {
+                if (PAD_E(src)[19]) chr_vstopk(b, src, v, 1);
+                return;
+            }
+        } else if (chr_st.key[b] == pad + 1) { chr_st.key[b] = 0; on = -1; pad = src; }   /* MON: once */
     }
-    R_RELPAD(pad);
+    if (on < 0) R_RELPAD(pad);
 }
 /* Audio: speed of a source's voice v = the pad's speed x 2^(semitones/12) (octaves as exact shifts), at most just
    under 8x; exactly r for its own pitch and every other pad. MON: the bank's note; POL: voice v's own (a voice not

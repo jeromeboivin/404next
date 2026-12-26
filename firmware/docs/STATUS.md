@@ -13,8 +13,10 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 ## 404Next v3.10 (in preparation: the move to EXTRAfirmware v2.41)
 
-**Nothing of it has run on hardware yet**; the full test comes at the end of 3.10
-([`docs/plans/v3.10-milestone.md`](../../docs/plans/v3.10-milestone.md)). What the sections of v2.41 and v2.40 below confirm was
+**The finished 3.10 passed its full test on the owner's SP-404A** (2026-12-26, update file `0d782a37…`): all 24 checks of
+([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French), where a robot on the test
+card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. It doesn't press the real buttons or hear the
+outputs: the owner's short listen is still to be done. What the sections of v2.41 and v2.40 below confirm was
 seen by upstream, on their builds: the code around it is now ours, and resampling differs (12 voices, the pattern plays
 on, the final REC records at once).
 
@@ -23,7 +25,17 @@ for chords, 12 voices and 12 notes while resampling, another pattern chosen whil
 through a Backup Save and Load, the sidechain's and the drums' too (`backups.rs` has the cases around it: older backups,
 missing files, a full card). Rust tests (`crates/four0four-next-machine/tests/new_base.rs`) cover chromatic notes and
 slices in patterns, the sound of EXT SOURCE in a resample, and a backup made by 1.07, which loads with every setting at its
-default.
+default; `render.rs` and `render_edges.rs` the render, sample for sample against 1.07; `pol_load.rs` notes left after their key.
+
+**Notes that kept sounding.** Two causes found and fixed in the emulator (a key let go after the page changed; MARK on a held `POL`
+key). The stuck `POL` note upstream reports was not reproduced as they describe it, so it stays a possible issue.
+
+**An overload that didn't end, fixed and confirmed on hardware.** Many quick `POL` chords two octaves up on a long stereo source with GATE
+and LOOP: on the owner's SP-404A notes played on after the last key, and a resample stayed at `rEC` with no button answering. With the fix, on the same machine
+and card, there is silence one second after the last key and the resample goes on to its end. In the emulator with a slow card the last notes can go on for a few seconds.
+
+**Open: a pattern render that started late, once.** With an earlier 3.10 build, one render of the 20 made on the SP-404A began 14.5 ms into the pattern: its
+first hit was cut and the loop clicked. Not seen again, not reproduced in the emulator, cause unknown. Rendering again gives a good pad.
 
 ## 404Next v3.00 (sample browser, with preview)
 

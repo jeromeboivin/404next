@@ -888,9 +888,9 @@ PLACEMENT = (
     ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs', 'vari_ev', '.text.rspstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
-    ('.chrb', 'chrb', ()),
+    ('.chrb', 'chrb', ('rsp_first',)),
     ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode', 'pol_fill', 'rsp_ptnmsg',
-                        'rsp_refresh')),
+                        'rsp_refresh', 'ext_load', 'rsp_fx', 'chr_vstopk')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
     ('.chrl', 'chrl', ('file_io',)),
@@ -899,34 +899,40 @@ PLACEMENT = (
     ('.chrq', 'chrq', ('show_num',)),
     ('.chrs', 'chrs', ('chr_used', 'chr_ptnmap')),
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
-    ('.chrv', 'chrv', ('chr_release', 'chop_erase', 'pan_channels')),
+    ('.chrv', 'chrv', ('chop_erase', 'pan_channels')),
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
-    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_kept', '.rodata.st')),
+    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', '.rodata.st')),
     ('.chrw', 'chrw', ('chop_tick', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
-    ('.mutea', 'mutea', ('ext_tick', 'pan_event', 'st_tick')),
+    ('.mutea', 'mutea', ('ext_tick', 'pan_event', 'rsp_ptnev')),
     ('.muteb', 'muteb', ('chop_load_pad',)),
     ('.muted', 'muted', ('vari_show', 'chop_cmd', 'chr_playmask', 'chop_unload')),
-    ('.mutee', 'mutee', ('.rodata.mute', 'chop_apply', 'mute_page_refresh')),
-    ('.pand', 'pand', ('chr_menu_ev', 'chr_padkey', 'chr_holdget')),
-    ('.chopv', 'chopv', ()),
+    ('.mutee', 'mutee', ('.rodata.mute', 'chop_apply', 'mute_page_refresh', 'chop_cpath')),
+    ('.pand', 'pand', ('chr_menu_ev', 'chr_padkey', 'chr_holdget', 'st_tick')),
+    ('.chopv', 'chopv', ('chr_ledwant', 'rsp_rsmev')),
     ('.chopm', 'chopm', ('pan_show', 'bk_name')),
     ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
     ('.chopz', 'chopz', ('pad_fp',)),
     ('.chopw', 'chopw', ('vari_event', 'chr_ptnrec')),
     ('.polh', 'polh', ('chop_isopen',)),
-    ('.bd764', 'bd764', ('bk_job',)),
+    ('.bd7c4', 'bd7c4', ('bk_job',)),
     ('.polk', 'polk', ('chr_bankof',)),
-    ('.polx1', 'polx1', ('chr_open', 'chr_menu', 'st_xop')),
+    ('.polx1', 'polx1', ('chr_open', 'st_xop')),
     ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
     ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
     ('.polf1', 'polf1', ()),
+    ('.be258', 'be258', ('chr_release',)),
+    ('.cf568', 'cf568', ('ext_pev',)),
+    # (404Next: v2.41 leaves this piece empty; upstream's diagnostics builds ran code here on hardware, and 3.10's
+    # chr_menu and chr_ledsync ran here on the SP-404A)
+    ('.aa5f0', 'aa5f0', ('chr_owner', 'chr_menu', 'chr_ledsync', 'pol_kept')),
+    ('.be404', 'be404', ('mute_close',)),
     ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'mute_show', 'chop_tabs', 'chop_valid',
-                   'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', '.text.polstart',
+                   'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chr_note', '.text.polstart',
                    'chr_page_event', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
                    'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open',
-                   'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
+                   'chr_page_enter', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
     ('.chrk', 'chrk', ('.chrdata',)),
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
@@ -1264,6 +1270,11 @@ def build_probe():
     """The WSP probe (probe/), a debug extension file used in place of the browser's: never released
     (docs/plans/wsp-probe-milestone.md). Returns the file."""
     return build_ext('probe', 'PROBE.BIN')
+
+def build_robot():
+    """The test robot (robot/), a debug extension file with the browser in it, used in place of the browser's: never
+    released (docs/plans/hardware-test-3.10.md). Returns the file."""
+    return build_ext('robot', 'ROBOT.BIN')
 
 def build_ext(name, out):
     """An extension file loaded from the card, from <name>/<name>.c and <name>.ld: linked for EXTRAM, header filled
@@ -1738,6 +1749,8 @@ if __name__ == '__main__':
     ap.add_argument('official', nargs='?'); ap.add_argument('-o', default='out/sp404sx_up.bin')
     ap.add_argument('--probe', action='store_true',
                     help="also build the WSP probe, a debug extension file, as probe/BROWSER.BIN next to the update file")
+    ap.add_argument('--robot', action='store_true',
+                    help="also build the test robot, a debug extension file, as robot/BROWSER.BIN next to the update file")
     ap.add_argument('--sites', action='store_true', help="write HOOKS into docs/DEVELOPMENT.md's patch-site table")
     a = ap.parse_args()
     if a.sites:                                          # the table between its two markers, nothing else
@@ -1768,6 +1781,13 @@ if __name__ == '__main__':
         open(pp, 'wb').write(probe)
         print(f'wrote {pp} ({len(probe)} of {EXT_MAX} B), the WSP probe: a debug build, never released. For a test '
               'session only, copy it to the card as /404NEXT/BROWSER.BIN in place of the browser\'s')
+    if a.robot:
+        robot = build_robot()
+        pp = os.path.join(os.path.dirname(a.o), 'robot', 'BROWSER.BIN')
+        os.makedirs(os.path.dirname(pp), exist_ok=True)
+        open(pp, 'wb').write(robot)
+        print(f'wrote {pp} ({len(robot)} of {EXT_MAX} B), the test robot: a debug build, never released. '
+              'scripts/hardware-test-3.10-kit.sh puts it on the test card')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; heap RAM tables {info['ram'][0]:#x}..{info['ram'][1]:#x} "
           f"(cleared at the first tick past the UI guard); "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")

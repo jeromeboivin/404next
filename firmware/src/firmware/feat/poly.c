@@ -14,15 +14,25 @@ NOINLINE void chr_rseek(void *fd) {
 /* rd_stub: the forward feeders' card read (Roland's 0x0C0D2A80(handle, buffer, bytes), f = the feeder). A POL
    source's note: its piece from the bank's cache if it holds it (chop.c, test build E2), else its own seek first. */
 int pol_serve(int b, void *f, void *dst, u32 off, int n);
-/* fill_stub, after each block Roland's block-fill drain 0x0C094DF4 makes (its loop runs until its queue is empty, and
-   the sample task's main loop handles notes and releases only after it): when that was a POL note's block and the
-   drain was called from the main loop (its return address, pr = 0x0C095238; not the drains inside a card read), 1 =
+/* fill_stub, after each block Roland's block-fill drain 0x0C094DF4 makes (its loop runs until its queue is empty): 1 =
    leave the drain now, the rest of the queue for the next pass, event 2048 (blocks to make) raised for the sample task
-   again as Roland's own queueing does (0x0C094B3C). The notes then get their turn after every POL block. */
+   again as Roland's own queueing does (0x0C094B3C). When:
+   - Called from the main loop (its return address, pr = 0x0C095238), which handles notes and releases only after it:
+     after each POL note's block. The notes then get their turn after every POL block.
+   - Called inside a voice's start (0x0C094E84, before the voice is made anew: none of its blocks may be left) or a
+     feeder's card read (0x0C094E78): once the blocks that waited when it had made its first one are made. New ones come
+     in meanwhile, and under heavy POL load faster than they are made: Roland's loop then never ended, no release was
+     heard any more, and the notes played on for good (404Next 3.10; seen on the SP-404A). */
 NOINLINE int chr_fillbrk(unsigned pr) {
-    int f = chr_pblk;
+    int f = chr_pblk, w = BLKQ[0] + 1, r = BLKQ[1] + 1;      /* + 1: 0 is "no limit yet" in chr_blim */
     chr_pblk = 0;
-    if (!f || pr != DRAIN_MAIN) { DIAG_BLOCK(0); return 0; }
+    if (pr != DRAIN_MAIN) {
+        f = chr_blim;
+        if (!f || w == r) chr_blim = f = w == r ? 0 : w;     /* the first block; or the last: the loop ends by itself */
+        f = f == r;
+        if (f) chr_blim = 0;
+    }
+    if (!f) { DIAG_BLOCK(0); return 0; }
     R_EVSET(1, 2048);
     DIAG_BLOCK(1);
     return 1;

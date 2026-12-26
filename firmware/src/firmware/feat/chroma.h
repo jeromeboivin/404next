@@ -37,6 +37,9 @@ unsigned char chr_pblk SECT(".vbss");
 /* Per bank the keys whose pads are lit for its notes (bit k: pad 12 b + k; chr_ledsync). Heap RAM, cleared; in a
    section of its own at the end of it, so no table the audio path addresses moves. */
 unsigned short chr_lit[10] SECT(".ledram");
+/* Where a drain inside a note's start ends: the queue's write index + 1 after its first block; 0: none yet (chr_fillbrk).
+   Beside chr_lit, for the same reason. */
+short chr_blim SECT(".ledram");
 /* The velocity of the POL note chr_play is starting (0: not a POL note), taken by chr_vstart into chr_pv[v].vel with
    the rest of the tag. Here, at the end of the heap RAM block, so chr_st (image data, 52 B, no spare byte) and every
    table the audio path addresses stay where they are. */

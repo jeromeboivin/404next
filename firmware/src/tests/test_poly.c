@@ -44,6 +44,8 @@ static void cl(int f) {} static int cardok(void) { return 1; }
 #define R_WRITE wr
 #define R_CLOSE cl
 #define R_CARDOK cardok
+static short mock_q[2];                                  /* Roland's block queue: write index, read index */
+#define BLKQ mock_q
 #define MOCK_VOICES                                      /* this file models Roland's voices itself */
 #include "mock_chr.h"
 
@@ -163,7 +165,8 @@ static int m_playpad(int kind, int pad, int vel) {       /* play_pad 0x0C084974 
   return m_tail(kind, pad, vel);
 }
 static int m_playns(int kind, int pad, int vel) { return m_tail(kind, pad, vel); }    /* playns_stub */
-static void m_relpad(int pad) { if (padinfo[pad * 32 + 19]) { m_stop(pad, 1); m_vfree(7); m_vfree2(); } }   /* 0x0C084B48 */
+static int relpad = -2;                                   /* the pad last released (Roland's) */
+static void m_relpad(int pad) { relpad = pad; if (padinfo[pad * 32 + 19]) { m_stop(pad, 1); m_vfree(7); m_vfree2(); } }   /* 0x0C084B48 */
 static int kstops;                                       /* Roland's stop of the pads of one kind 0x0C083F3C (sample task
                                                             command 8; a pattern's stop posts it with kind 2): each slot
                                                             with a pad and that kind stops its whole pad (0x0C084B74 =
@@ -309,6 +312,25 @@ int main(void) {
   press(24); CHECK(lit_keys() == 1u << 0, "  the next note: its key, the other dark");
   release(24); CHECK(lit_keys() == 0, "  released: dark");
   set_mode(127);
+  /* ---- the page changes under a held key (404Next): its release still ends its note (PATTERN SELECT, say) */
+  set_mode(127); press(24); press(31);
+  { mock_page[0] = 0x0C12EFE0u;                             /* (the pattern page) */
+    relpad = -2; release(31);
+    CHECK(nvoices(26) == 1 && sounding(26, 0) && relpad == -2, "another page: a held key's release stops its note");
+    relpad = -2; release(29); CHECK(nvoices(26) == 1 && relpad == 29, "  a pad without a note: Roland's release");
+    release(24); CHECK(nvoices(26) == 0, "  the last one too");
+    set_mode(64); press(28); mock_page[0] = 0x0C12EFE0u;
+    relpad = -2; release(28); CHECK(relpad == 26, "  MON: the source released");
+    relpad = -2; release(28); CHECK(relpad == 28, "  once: then the pad is a pad there");
+    silence(); set_mode(127); }
+  /* ---- Roland restarts the source under its notes (MARK, 404Next): one voice, which ends with a key still down */
+  press(24); press(28); chr_play(K_PANEL, 26, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "restarted by Roland: one voice, at the newest note's pitch");
+  release(24); CHECK(nvoices(26) == 1, "  an older key's release: nothing");
+  release(28); CHECK(nvoices(26) == 0, "  the newest key's release ends it");
+  press(24); press(28); release(28); chr_play(K_PANEL, 26, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 0), "  the newest note over: at the pitch of the one that sounds");
+  release(24); CHECK(nvoices(26) == 0, "  which its key ends"); silence();
   /* every key x octave x source speed: each note's attack within 0.1 cent, earlier notes untouched */
   { int ok = 1;
     for (int o = 0; o < 5 && ok; o++) { set_oct(o * 26 + 5);
@@ -498,7 +520,7 @@ int main(void) {
   silence(); set_mode(127); press(24); chr_play(2, 26, 100);
   { int v = voice_at(26, 0); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "pattern playback of a POL source: no key on its voice"); }
   silence(); press(24); press(31); chr_play(K_PANEL, 26, 100);
-  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "Roland's restart (MARK): no key on its voice"); }
+  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 4 && chr_pv[v].key == 32 && !chr_pv[v].vel, "Roland's restart (MARK): the newest note's key on its voice"); }
   silence(); set_mode(64);
 
   /* ---- two notes of one long sample share the pad's file handle (Roland's forward feeder methods, as traced: init
@@ -573,8 +595,28 @@ int main(void) {
   silence();
   evsets = 0; chr_pblk = 1; CHECK(chr_fillbrk(0x0C095238u) == 1 && evsets == 1 && evtask == 1 && evbits == 2048 && !chr_pblk, "chr_fillbrk: flag set, the main loop's drain: break, event 2048 raised for task 1, flag cleared");
   CHECK(chr_fillbrk(0x0C095238u) == 0 && evsets == 1, "  no flag: no break, no event");
-  chr_pblk = 1; CHECK(chr_fillbrk(0x0C094E7Eu) == 0 && evsets == 1 && !chr_pblk, "  the drain called inside a card read (0x0C094E78): no break (the flag cleared)");
-  chr_pblk = 1; CHECK(chr_fillbrk(0x0C094E8Au) == 0 && evsets == 1 && !chr_pblk, "  (the other wrapper 0x0C094E84): no break");
+  /* the drains inside a card read (0x0C094E78) and a voice's start (0x0C094E84): modelled with n blocks waiting on entry
+     and `more` new ones coming in while each is made. Roland's loop ends only when the queue is empty */
+  { static const unsigned at[2] = { 0x0C094E7Eu, 0x0C094E8Au };
+    for (int k = 0; k < 2; k++) for (int start = 0; start < 256; start += 51) for (int n = 1; n < 40; n += 6) for (int more = 0; more < 3; more++) {
+      int made = 0, brk = 0, want = n + more;            /* what waits once the first block is made, and that block */
+      mock_q[1] = (short)start; mock_q[0] = (short)((start + n) & 255); evsets = 0;
+      while (mock_q[0] != mock_q[1] && made < 200) {
+        mock_q[1] = (short)((mock_q[1] + 1) & 255); mock_q[0] = (short)((mock_q[0] + more) & 255); made++; chr_pblk = 1;
+        if (chr_fillbrk(at[k])) { brk = 1; break; } }
+      if (made != want && more) { printf("  (n %d, more %d: %d made)\n", n, more, made); CHECK(0, "a nested drain's end"); }
+      if (!more && (made != n || evsets)) CHECK(0, "a nested drain with nothing new: every block, no event");
+      if (more && (!brk || evsets != 1)) CHECK(0, "a nested drain left with blocks queued raises event 2048");
+      if (chr_blim || chr_pblk) CHECK(0, "a nested drain leaves no limit behind"); }
+    CHECK(1, "  the drains inside a card read or a voice's start: every block that waited is made, then they end, however fast new ones come"); }
+  mock_q[0] = mock_q[1] = 0;
+  /* a key let go before the sample task came to its press: its note doesn't start (GATE on); MIDI and GATE off as before */
+  silence(); set_oct(64);
+  chr_request(REQOBJ, K_PANEL, 24, 100); CHECK(nvoices(26) == 0, "a key already up when its note's turn comes: no note");
+  press(24); CHECK(nvoices(26) == 1 && sounding(26, 0), "  held: its note"); release(24); m_runq(); silence();
+  sample(26, 1, 0, 0); chr_request(REQOBJ, K_PANEL, 24, 100); CHECK(nvoices(26) == 1, "  GATE off: the whole note, key up or not"); silence();
+  sample(26, 1, 1, 0); midi(5, 62, 100); CHECK(nvoices(26) == 1, "  a MIDI note has no pad: plays"); midi(5, 62, 0); m_runq(); silence();
+  chr_request(REQOBJ, K_MIDI, 24, 100); CHECK(nvoices(26) == 1 && sounding(26, 0), "  MIDI on the key's own pad (the SP-404SX's channels): plays"); silence();
   /* the task loop, modelled: per pass the drain (with the break) then the notes; 6 POL notes at +24 .. +29 with
      queued blocks, a release waiting */
   { int made[12] = { 0 }, order_ok = 1, passes = 0, rel_pass = -1, blocks_before = 0, pol_before = 0;

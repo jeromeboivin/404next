@@ -12,9 +12,9 @@ unpacked images, disassembly, memory dumps or traces with code bytes.
 
 | Path | What |
 |---|---|
-| `crates/` | Rust workspace: update-file tools (`four0four-next-image`), SH-2A CPU (`sh2a`), machine (`four0four-next-machine`), emulator binary (`four0four-next-emu`) |
+| `crates/` | Rust workspace: update-file tools (`four0four-next-image`), SH-2A CPU (`sh2a`), machine (`four0four-next-machine`), samples and patterns on a card (`four0four-next-pads`), emulator binary (`four0four-next-emu`) |
 | `firmware/` | Hard fork of SP-404SX/A EXTRAfirmware (C, patcher); see `firmware/FORK.md` |
-| `scripts/` | Release reproduction and CI helpers |
+| `scripts/` | Release reproduction and CI helpers; the kit of 3.10's [hardware test](plans/hardware-test-3.10.md) and its robot's script |
 | `docs/` | ADRs (`docs/adr/`), plans (`docs/plans/`), hardware notes |
 | `CONTEXT.md` | Glossary of the project's terms |
 | `official/` | Roland's update file, gitignored, never committed |

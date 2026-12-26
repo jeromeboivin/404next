@@ -336,7 +336,9 @@ static int x_refresh(void *page) {
 }
 static void x_tick(int ms) { if (hs.page == PG_BROWSER) b_tick(ms); }
 
+#ifndef ROBOT                    /* ../robot/robot.c has its own around these */
 /* size and sum are filled in by src/tools/build.py */
 __attribute__((section(".ext.header"), used)) const struct ext_hdr ext_header = {
     EXT_MAGIC, 0, 0, x_open, x_event, x_refresh, x_tick, x_backup,
 };
+#endif
