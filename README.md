@@ -2,8 +2,8 @@
 
 **New tricks for your SP-404SX or SP-404A.** 404Next is free custom firmware for Roland's classic sampler. Dig
 through your sample library and load sounds onto pads right on the machine, with no computer. Bend pads like
-tape, play a sample as a keyboard, chop a loop across the pads, write patterns step by step, pump them with a sidechain and
-turn them into loops.
+tape, play a sample as a keyboard, chop a loop across the pads, write patterns step by step and turn them into loops, pump the
+pads with a sidechain, and add a drum synth.
 
 <p align="center">
   <img src="firmware/docs/images/sample-browser.png" width="300" alt="An SP-404A running 404Next, with the sample browser open: P.1 on the display and seven file pads lit">
@@ -36,7 +36,13 @@ The first four are in the same menu as the browser: **SHIFT + SUB PAD**, then CT
 - **Step entry.** Write a pattern one step at a time on the pads, with slices, triplets, swing and ratchets.
 - **Pattern render.** Put a pattern onto an empty pad, ready to loop, in silence and faster than it plays.
 - **Sidechain.** Let a kick pump the other pads.
-- **Drums** (a prototype). A drum synth and sequencer after the PO-32.
+- **Drums** (a prototype). A drum machine played live by the sampler, inspired by and compatible with the PO-32: 16 sounds, 16 patterns
+  and 16 effects on the pads. It adds new synthesis of its own:
+  - a **metal** section, six square oscillators, for hats and cowbells;
+  - a **partials** section, up to 96 decaying sines over bands of noise, for cymbals, tambourines and claves.
+
+  Sounds and patterns can go to and from a PO-32 as audio, in its own format. The new sections stay on the SP-404: a PO-32 gets
+  a version without them. The exchange has not been tried with a real PO-32 yet.
 - **Live resample.** Press RESAMPLE while a pattern plays: it plays on while you record it, with all 12 voices, your pads, effects and the input over it.
 - **From EXTRAfirmware 2.40 and 2.41:** chords on a chromatic bank, chromatic notes and slices in patterns, and settings kept in Roland's
   backups, the sidechain's and the drums' too.
@@ -93,8 +99,8 @@ mode off first). Never power off while the display shows `UPd`.
 
 ## Tested on real hardware, and on a virtual one
 
-3.10 was tested on an SP-404A: a robot on the test card worked the panel through 24 checks, and its owner listened to the result.
-Before that, every build runs in
+3.10 was tested on an SP-404A: a robot on the test card worked the panel through 24 checks, all good, and then the sampler's owner
+played it with their own sounds. Before that, every build runs in
 **an emulator of the whole machine** that we wrote for this project. It plays the firmware with sound, replays a set of
 recorded sessions (press this pad, turn that knob, expect this sound) and only then does a build go
 near a real sampler. It comes with a debugger, too.
@@ -122,6 +128,7 @@ is at your own risk. This repository contains no Roland code: you supply Roland'
 don't share `sp404sx_up.bin` files, stock or modified; they are Roland's code. Share the patcher instead.
 
 Roland, SP-404SX and SP-404A are trademarks or registered trademarks of Roland Corporation; they are used here
-only to say which machines 404Next runs on.
+only to say which machines 404Next runs on. PO-32 is a product of Teenage Engineering, named here only to say what the drums are
+compatible with; 404Next is not affiliated with or endorsed by them.
 
 MIT licence ([LICENSE](LICENSE)). `firmware/` keeps EXTRAfirmware's MIT licence.
