@@ -5,8 +5,11 @@
 > **Prototype, new in 3.10.** It has been played on one SP-404A. **Exchanging sounds
 > with a real PO-32 has not been tried.** Details may change.
 
-A drum machine that makes its own sounds, after the Teenage Engineering PO-32: 16 sounds, 16 patterns of 16 steps,
+A drum machine that makes its own sounds, inspired by and compatible with the Teenage Engineering PO-32: 16 sounds, 16 patterns of 16 steps,
 chains, 16 effects, and two sound knobs. It can put what it plays onto pads.
+
+It adds new synthesis of its own, in five of the first sounds: a **metal** section, six square oscillators (hats, cowbell), and a
+**partials** section, up to 96 decaying sines over bands of noise (shaker, clave, tambourine, cymbals).
 
 The card needs `BROWSER.BIN` and `DRUMS.PLG` in `/404NEXT`.
 
@@ -157,7 +160,8 @@ sampler's patterns. Do it again to go back to their own tempo (`INT`).
 
 > **Not tried with a real PO-32 yet.**
 
-The PO-32 sends and receives all its sounds and patterns as audio. It takes about 35 seconds.
+The PO-32 sends and receives all its sounds and patterns as audio. It takes about 35 seconds. The
+SP-404 sends it a version without the metal and partials sections, which it can't play.
 
 **Sending**
 

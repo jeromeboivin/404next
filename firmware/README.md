@@ -127,7 +127,8 @@ Each is a file next to `BROWSER.BIN`; CTRL 1 chooses it in the menu, REC enters 
 
 - **Step entry** (`StP`, `STEPS.PLG`): write a pattern step by step on the pads, with slices, triplets, swing, ties and ratchets.
 - **Sidechain** (`SdC`, `SIDECHN.PLG`): one or more pads turn the others down while they sound.
-- **Drums** (`drU`, `DRUMS.PLG`; a prototype): a drum synth and sequencer after the PO-32, with 16 sounds, 16 patterns and 16 effects.
+- **Drums** (`drU`, `DRUMS.PLG`; a prototype): a drum machine inspired by and compatible with the PO-32, with 16 sounds, 16 patterns and 16
+  effects, and new synthesis of its own: metal and partials sections.
 - **Pattern render** (`rnd`, `RENDER.PLG`): a pattern onto an empty pad, ready to loop, in silence and faster than it plays. It is dry: no
   effects, sidechain or drums.
 

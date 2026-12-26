@@ -662,10 +662,14 @@ pattern still play.
 
 ## Drums
 
-A drum machine that makes its own sounds, after Teenage Engineering's PO-32: 16 sounds, 16 patterns of 16 steps, 16
+A drum machine that makes its own sounds, inspired by and compatible with Teenage Engineering's PO-32: 16 sounds, 16 patterns of 16 steps, 16
 effects to hold down, and two knobs. It exchanges sounds and patterns with a PO-32 by audio, and puts what it plays
 onto pads. It is a **prototype**: it has been
 played on one SP-404A, and exchanging with a real PO-32 has not been tried yet.
+
+It adds new synthesis of its own, in five of the first sounds: a **metal** section, six square oscillators (hats, cowbell), and a
+**partials** section, up to 96 decaying sines over bands of noise (shaker, clave, tambourine, cymbals).
+A PO-32 can't play these sections: it is sent a version of those sounds without them.
 
 It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/DRUMS.PLG` on the card.
 
