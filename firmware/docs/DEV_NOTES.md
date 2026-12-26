@@ -3594,3 +3594,31 @@ plugins on the test card are the release's, byte for byte.
   display showed, and the next one goes on.
 - **It brought about the overload above** on the machine and, before the fix, in the emulator with a slow card.
 - `examples/hardware_kit.rs` has `robot`, which plays it in the emulator for the reference.
+
+## Playing in step entry: live edits and probabilities (after 3.10; the robot's checks pass on the SP-404A)
+
+Code: `steps/steps.c`, "playing", and `steps/steps.h` (the file's bytes, the draws). How 1.07 plays a pattern, addresses only:
+
+- **A queue.** One task reads the pattern ahead and queues records of 8 bytes (0x0CDAA79C: write and read indexes, then 512
+  entries); another takes them out in time (0x0C0B3EBC). Before a tick's notes comes a mark, for which it calls 0x0C0B5A04
+  through the literal 0x0C0B40E0 and adds 1 to 0x0C13B234, which goes back to 0 with the pattern. Every other record goes to
+  0x0C0B8C0C through the literal 0x0C0B40FC. Those two literals are the hooks, set in RAM by the plugin's init.
+- **Bytes 3 and 5 reach the hook as they are in the file**, in the note and in its end (the same record, with bit 7 of the
+  velocity set). 1.07 sets neither to anything but 0 and 64, and gives byte 3 no meaning.
+- **0x0C0B8C0C** drops a second note of a pad in the same tick, so the choice between a ratchet and its plain hit is made before
+  it. It then plays the record (0x0C0B2FB8), and while recording sends it to the recorder (0x0C0B892C). 0x0C0B2FB8 keeps the
+  notes that sound: an end without its note does nothing, and a stop ends them all.
+- **Recording over a pattern** writes it again from the records that play. So hits not drawn go to the recorder alone (pl_rec), or
+  the pattern would lose them. The words at 0x0C13B280 say it records: the first and the tenth are 1.
+- **Reloading the pattern that plays stops the sequencer.** The editor doesn't: its own list plays at the tick's mark, 1.07's
+  notes are left out, and the file waits. The two loop on their own: after a change of length the editor counts by the
+  new one, while 1.07's pattern goes round as it was loaded.
+- **The tasks.** The hooks run in the sequencer's task, which can interrupt the UI task: `pl.edit` keeps them off the list
+  during an event, and the ticks missed are played at the next one.
+- **A record's velocity is linear in the amplitude:** 127, 84 and 42 play at 100, 66 and 33 % in the emulator.
+- **The display's segments:** 0x0C0AE5C8(digit, segments, 0xFF00, 1), a to g as bits 0 to 6.
+
+Checked in the emulator (`crates/four0four-next-machine/tests/steps.rs`): the tick count runs on through edits, each click is on
+its step; the draws in the editor, in pattern mode and while recording. To try on hardware: the test robot does it alone,
+[`docs/plans/hardware-test-steps.md`](../../docs/plans/hardware-test-steps.md) (`scripts/steps-test-kit.sh`); with 3.10's `STEPS.PLG` all its checks fail, as they should.
+On the SP-404A, 2026-12-26: all 14 pass. The pads' lights and the real buttons are still to be looked at. Not tried: a pattern driven by MIDI clock.

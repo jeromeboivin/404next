@@ -74,16 +74,16 @@ expect_lit = "1"
 [[step]]
 expect_dark = "3"
 
-# Hold step 5 and turn CTRL 2 all the way: four hits in the step.
+# Hold step 5 and turn CTRL 2 to the fourth motif: four hits in the step.
 [[step]]
 hold = "5"
 
 [[step]]
 turn = "CTRL 2"
-to = 1023
+to = 160
 
 [[step]]
-expect_display = "r 4"
+expect_display = "8°°"
 
 [[step]]
 release = "5"

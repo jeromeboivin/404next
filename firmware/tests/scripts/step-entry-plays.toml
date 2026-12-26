@@ -79,7 +79,7 @@ wait = "2s"
 [[step]]
 expect_plays = "low"
 
-# A2 onto step 5 while it plays: saved and reloaded half a second later.
+# A2 onto step 5 while it plays: heard from the next time the pattern reaches it.
 [[step]]
 hold = "SUB PAD"
 

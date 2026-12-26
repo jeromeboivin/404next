@@ -96,9 +96,16 @@ within = "1s"
 [[step]]
 tap = "1"
 
-# Pad 9: bar 2 from its first beat.
+# FUNC + CTRL 1: within bar 2, its first beat.
 [[step]]
-tap = "9"
+hold = "FUNC"
+
+[[step]]
+turn = "CTRL 1"
+to = 100
+
+[[step]]
+release = "FUNC"
 
 [[step]]
 until_display = " 2.1"
