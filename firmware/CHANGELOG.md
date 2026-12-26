@@ -16,8 +16,8 @@ The base moves from EXTRAfirmware v2.30 to their **v2.41**. Only run in the emul
   - **Notes that kept sounding, fixed** (two causes, both also in EXTRAfirmware 2.41; found in the emulator): a chromatic key let go
     after the page had changed, by PATTERN SELECT say, in `MON` as in `POL`; and MARK pressed while a `POL` key was held. Whether the
     stuck `POL` note that EXTRAfirmware reports was one of these isn't certain.
-  - Known issue: with a slow card, very many `POL` notes struck fast, two octaves up on a long stereo sample, can sound on for some
-    seconds, or overload the SP-404 for good (seen in the emulator only): they play on, and pads, REC and menus no longer answer. Switch it off and on.
+  - **Fast `POL` chords no longer hold the SP-404 for good** (upstream's code too): many notes two octaves up on a long stereo sample could
+    play on after their keys, or leave a resample at `rEC` with no button answering. The last ones can still go on for a second or two.
 - **What differs from theirs while resampling:** 12 voices play, not 4, chords included; the pattern plays on when the
   recording starts and when it ends; the final REC records at once, so there is no wait at `RDY`.
   PATTERN SELECT works before the recording too, and so does EXT SOURCE (below).

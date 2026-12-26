@@ -30,9 +30,9 @@ default; `render.rs` and `render_edges.rs` the render, sample for sample against
 **Notes that kept sounding.** Two causes found and fixed in the emulator (a key let go after the page changed; MARK on a held `POL`
 key). The stuck `POL` note upstream reports was not reproduced as they describe it, so it stays a possible issue.
 
-**Known issue, emulator only: an overload that doesn't end.** On a card that takes 1.5 ms or more to answer, many quick `POL` chords two octaves up
-on a long stereo source with GATE and LOOP: the notes play on and no button answers until power-off. A milder form is easier to reach: notes sound on for some seconds after the last key.
-Never seen at 0.3 ms or less.
+**An overload that didn't end, fixed in the emulator, still to be tried on hardware.** Many quick `POL` chords two octaves up on a long stereo source with GATE
+and LOOP: on the owner's SP-404A notes played on after the last key, and a resample stayed at `rEC` with no button answering. With the fix the notes
+end, up to about 2 s after the last key, and the resample goes on to its end.
 
 ## 404Next v3.00 (sample browser, with preview)
 

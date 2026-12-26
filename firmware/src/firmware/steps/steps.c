@@ -141,9 +141,16 @@ static void st_write(void) {
 
 /* ---- opening and closing ---- */
 static int st_request(void *q, int kind, int pad, int vel) {
+    int r = 0;
     if (kind != K_PANEL) return st.req(q, kind, pad, vel);
-    if (st.stage == 2 && R_HELD(BTN_SUBPAD)) return st.req(q, kind, st.sbank * 12 + pad % 12, vel);
-    return 0;
+    if (st.stage == 2 && R_HELD(BTN_SUBPAD)) {
+        volatile int *h = HOLDST + st.sbank * 12 + pad % 12;
+        int was = *h;
+        *h = 1;                                     /* down, though its bank may not be the panel's (chr_request) */
+        r = st.req(q, kind, st.sbank * 12 + pad % 12, vel);
+        *h = was;
+    }
+    return r;
 }
 
 static void st_leds_off(void) {

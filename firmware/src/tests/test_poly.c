@@ -44,6 +44,8 @@ static void cl(int f) {} static int cardok(void) { return 1; }
 #define R_WRITE wr
 #define R_CLOSE cl
 #define R_CARDOK cardok
+static short mock_q[2];                                  /* Roland's block queue: write index, read index */
+#define BLKQ mock_q
 #define MOCK_VOICES                                      /* this file models Roland's voices itself */
 #include "mock_chr.h"
 
@@ -593,8 +595,28 @@ int main(void) {
   silence();
   evsets = 0; chr_pblk = 1; CHECK(chr_fillbrk(0x0C095238u) == 1 && evsets == 1 && evtask == 1 && evbits == 2048 && !chr_pblk, "chr_fillbrk: flag set, the main loop's drain: break, event 2048 raised for task 1, flag cleared");
   CHECK(chr_fillbrk(0x0C095238u) == 0 && evsets == 1, "  no flag: no break, no event");
-  chr_pblk = 1; CHECK(chr_fillbrk(0x0C094E7Eu) == 0 && evsets == 1 && !chr_pblk, "  the drain called inside a card read (0x0C094E78): no break (the flag cleared)");
-  chr_pblk = 1; CHECK(chr_fillbrk(0x0C094E8Au) == 0 && evsets == 1 && !chr_pblk, "  (the other wrapper 0x0C094E84): no break");
+  /* the drains inside a card read (0x0C094E78) and a voice's start (0x0C094E84): modelled with n blocks waiting on entry
+     and `more` new ones coming in while each is made. Roland's loop ends only when the queue is empty */
+  { static const unsigned at[2] = { 0x0C094E7Eu, 0x0C094E8Au };
+    for (int k = 0; k < 2; k++) for (int start = 0; start < 256; start += 51) for (int n = 1; n < 40; n += 6) for (int more = 0; more < 3; more++) {
+      int made = 0, brk = 0, want = n + more;            /* what waits once the first block is made, and that block */
+      mock_q[1] = (short)start; mock_q[0] = (short)((start + n) & 255); evsets = 0;
+      while (mock_q[0] != mock_q[1] && made < 200) {
+        mock_q[1] = (short)((mock_q[1] + 1) & 255); mock_q[0] = (short)((mock_q[0] + more) & 255); made++; chr_pblk = 1;
+        if (chr_fillbrk(at[k])) { brk = 1; break; } }
+      if (made != want && more) { printf("  (n %d, more %d: %d made)\n", n, more, made); CHECK(0, "a nested drain's end"); }
+      if (!more && (made != n || evsets)) CHECK(0, "a nested drain with nothing new: every block, no event");
+      if (more && (!brk || evsets != 1)) CHECK(0, "a nested drain left with blocks queued raises event 2048");
+      if (chr_blim || chr_pblk) CHECK(0, "a nested drain leaves no limit behind"); }
+    CHECK(1, "  the drains inside a card read or a voice's start: every block that waited is made, then they end, however fast new ones come"); }
+  mock_q[0] = mock_q[1] = 0;
+  /* a key let go before the sample task came to its press: its note doesn't start (GATE on); MIDI and GATE off as before */
+  silence(); set_oct(64);
+  chr_request(REQOBJ, K_PANEL, 24, 100); CHECK(nvoices(26) == 0, "a key already up when its note's turn comes: no note");
+  press(24); CHECK(nvoices(26) == 1 && sounding(26, 0), "  held: its note"); release(24); m_runq(); silence();
+  sample(26, 1, 0, 0); chr_request(REQOBJ, K_PANEL, 24, 100); CHECK(nvoices(26) == 1, "  GATE off: the whole note, key up or not"); silence();
+  sample(26, 1, 1, 0); midi(5, 62, 100); CHECK(nvoices(26) == 1, "  a MIDI note has no pad: plays"); midi(5, 62, 0); m_runq(); silence();
+  chr_request(REQOBJ, K_MIDI, 24, 100); CHECK(nvoices(26) == 1 && sounding(26, 0), "  MIDI on the key's own pad (the SP-404SX's channels): plays"); silence();
   /* the task loop, modelled: per pass the drain (with the break) then the notes; 6 POL notes at +24 .. +29 with
      queued blocks, a release waiting */
   { int made[12] = { 0 }, order_ok = 1, passes = 0, rel_pass = -1, blocks_before = 0, pol_before = 0;

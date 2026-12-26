@@ -821,10 +821,10 @@ It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/RENDER.PLG` on the card.
   newly recorded sample can match another pad's fingerprint and take that pad's speed instead of normal;
   turning CTRL 3 again fixes it.
 - CTRL 3 also sets the current pad's speed on the TIME/BPM page in pattern mode.
-- Known issue: `POL` notes two octaves up on a long stereo sample read the card at many times the usual rate. With a slow card,
-  striking many of them fast can leave notes sounding for some seconds after the last key, or overload the SP-404 for good: the
-  notes play on, and the pads, REC and the menus no longer answer. Switch it off and on; a resample that was recording is lost. Fewer notes at once, a lower octave, a shorter sample or a
-  faster card avoid it. (Seen in the emulator only.)
+- `POL` notes two octaves up on a long stereo sample read the card at many times the usual rate. When many are struck fast, the SP-404 can fall behind: the
+  sound breaks up, a very short note may not play, and the last notes can go on for a second or two after the last key (longer after a pattern of such
+  chords on a slow card; CTRL 2 to `OFF` in the chromatic menu ends them). Fewer notes at once, a lower
+  octave, a shorter sample or a faster card avoid it.
 - A `POL` note that keeps sounding with the pads still answering: EXTRAfirmware's authors have seen it once. Two causes are fixed in
   3.10, but it isn't certain that they were that one. CTRL 2 to `OFF` in the chromatic menu ends it; please report what was playing.
 - Step entry enters every step at full velocity, and keeps no swing setting of its own: swing is kept in where the

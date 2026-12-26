@@ -373,6 +373,15 @@ fn no_note_is_left_after_chords_under_load() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Sessions, 9 and 11, that 1.07's nested drains used to hold for good (`chr_fillbrk`): notes, REC and pads went unanswered until
+/// power-off, because a voice's start waited for a queue that fast chords on a slow card never let run empty.
+#[test]
+fn fast_chords_on_a_slow_card_end_with_their_keys() {
+    let Some(build) = build() else { return };
+    let wrong = sessions(build, 9..12, 3);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 #[ignore = "a search of many minutes, by hand: POL_SEEDS=5..45 cargo test --release --test pol_load -- --ignored --nocapture"]
 fn search_for_a_stuck_note() {

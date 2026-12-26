@@ -340,7 +340,12 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
             chr_st.key[b] = POL(b) ? KEY_SUB : (unsigned char)(pad + 1);
             chr_st.mkey[b] = 0;
             chr_st.show = 1;
-        } else pad = chr_keydown(b, pad);
+        } else {
+            /* a pad let go before its note's turn came (the sample task is behind): nothing to play. With GATE on, where
+               HOLDST follows the panel at once; not SUB PAD's note. (Step entry's pads: st_request) */
+            if (kind == K_PANEL && !HOLDST[pad] && !chr_st.sub && PAD_E(chr_tab.b[b].src - 1)[19]) return 0;
+            pad = chr_keydown(b, pad);
+        }
     }
     r = R_PLAYREQ(q, kind, pad, vel);
     chr_st.pend = 0;

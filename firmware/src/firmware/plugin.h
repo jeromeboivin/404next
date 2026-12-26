@@ -115,6 +115,7 @@ struct plg_hdr {
 typedef int (*reqfn)(void *q, int kind, int pad, int vel);
 #define REQ_PTR   ((reqfn volatile *)0x0C08948C)
 #define K_PANEL    6             /* a play request from a pad on the panel */
+#define HOLDST    ((volatile int *)0x0CE327DC)   /* by pad: not 0 while a pad with GATE is down or latched */
 
 /* The Play page's event slot: the loader's hook. */
 typedef int (*evfn)(void *page, struct event *e);
