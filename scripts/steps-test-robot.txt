@@ -1,0 +1,229 @@
+# What the test robot does for the steps (docs/plans/hardware-test-steps.md): ratchets, probabilities, volumes, and a pattern
+# changed while it plays. Made into /404NEXT/ROBOT.IN by robot-script.py, which has the words. The card: steps-test-kit.sh.
+
+wait 1000                       # out of the menu the robot was started from
+leave
+
+macro held BUTTON                # 1.07 hands a knob's move over before a button's of the same instant
+  down BUTTON
+  wait 150
+macro free BUTTON
+  up BUTTON
+  wait 150
+macro open PATTERN
+  feature STP
+  press PATTERN
+  until _1.1 3000
+macro save_pattern
+  press CANCEL
+  wait 2000
+  leave
+macro forget_pattern
+  hold FUNC: CANCEL
+  wait 500
+  leave
+macro play PATTERN MS
+  press PTN
+  wait 500
+  rec MS
+  press PATTERN
+  wait MS
+  press PATTERN
+  wait 300
+  press PTN
+
+part 1                          # the volume's columns: 100, 66, 33 %, and a step taken off by its own level
+open 2
+press LEVEL 1
+until 127 500
+press 6
+until _84 500
+press 11
+until _42 500
+press 4 4
+press LEVEL
+save_pattern
+play 2 5000
+save 1
+else
+  leave
+end
+
+part 2                          # changed while it plays: four steps to 33 %, to 66 %, the fourth taken off
+open 3
+press LEVEL 1 2 3 4
+rec 6000
+press REC
+wait 700
+press 9 10 11 12
+wait 1700
+press 5 6 7 12
+wait 2200
+press REC
+wait 500
+save 2
+held 5                          # and the fine setting: held, a pad's own level takes nothing off
+turn 3 20
+until _20 500
+turn 3 100
+until 100 500
+free 5
+save_pattern
+else
+  leave
+end
+
+part 3                          # a full pattern, changed as fast as it goes: its beat must not move
+open 1
+hold SUB: 2
+wait 1200
+watch 1
+rec 6000
+press REC
+wait 300
+press 1 2 3 4 5 6 7 8 1 2 3 4 5 6 7 8 1 3 5 7 2 4 6 8
+wait 1000
+press REC
+wait 500
+watch 0
+save 3
+forget_pattern
+else
+  leave
+end
+
+part 4                          # the 22 ratchets, as they are drawn, and three of them as they sound
+open 4
+press 1
+held 1
+motif o...
+motif o.o.
+motif ooo
+motif oooo
+motif oo..
+motif o..o
+motif ooo.
+motif oo.o
+motif o.oo
+motif .o..
+motif ..o.
+motif ...o
+motif .oo.
+motif .o.o
+motif ..oo
+motif .ooo
+motif o..
+motif oo.
+motif o.o
+motif .o.
+motif ..o
+motif .oo
+motif oooo
+free 1
+press 5
+held 5
+motif ooo
+free 5
+press 7
+held 7
+motif o.oo
+free 7
+rec 4000
+press REC
+wait 4000
+press REC
+wait 500
+save 4
+save_pattern
+else
+  leave
+end
+
+macro half STEP
+  held STEP
+  turn 1 64
+  until P50 500
+  free STEP
+
+part 5                          # eight steps that play half the time, in the editor and from pattern mode
+open 5
+press 1 2 3 4 5 6 7 8
+half 1
+half 2
+half 3
+half 4
+half 5
+half 6
+half 7
+half 8
+rec 6000
+press REC
+wait 6000
+press REC
+wait 500
+save 5
+save_pattern
+play 5 6000
+save 6
+else
+  leave
+end
+
+part 6                          # never: a ratchet that gives its plain hit, a step that stays silent; then recorded over
+open 6
+press 1 5 7
+held 5
+turn 1 0
+until P_0 500
+free 5
+held 1
+motif oooo
+turn 3 0
+until r_0 500
+free 1
+save_pattern
+play 6 5000
+save 7
+press PTN REC 6 REC
+wait 3500
+press 2
+wait 3000
+press CANCEL
+wait 4000
+until Ptn 3000
+press PTN
+wait 500
+else
+  press CANCEL
+  wait 3000
+  press PTN
+  leave
+end
+
+part 7                          # the pages: CTRL 1 alone, pads 9 to 12 do nothing
+open 7
+press LENGTH
+turn 3 5
+until __2 500
+press LENGTH
+press 12
+until _1.1 2000
+turn 1 40
+until _1.3 1000
+turn 1 127
+until _2.3 1000
+held FUNC
+turn 1 2
+until _2.1 1000
+free FUNC
+turn 1 1
+until _1.1 1000
+press QTZ LEVEL
+turn 1 10
+until _1.1. 2000
+forget_pattern
+else
+  leave
+end
+
+finish

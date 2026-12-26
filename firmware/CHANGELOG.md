@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+`STEPS.PLG` alone changes: the update file and the other files are 3.10's. Tested on an SP-404A by the
+test robot ([its 14 checks](../docs/plans/hardware-test-steps.md)); the pads' lights are still to be looked at.
+
+- **Step entry, ratchets:** hold a step and turn CTRL 2 for any rhythm of hits and silences in four or three parts, drawn on
+  the display. It was 1 to 4 even hits.
+- **Step entry, probability:** hold a step and turn CTRL 1 for how often it plays, 0 to 100, and CTRL 3 for how often its
+  ratchet does (a plain hit plays instead). Kept in the pattern, and played in pattern mode once the menu has been opened
+  since power-on.
+- **Step entry, volume:** START/END/LEVEL shows four steps as columns of pads, at 33, 66 or 100 %. Hold a pad and turn CTRL 3
+  for 1 to 127.
+- **Step entry:** pads 9 to 12 no longer show the beats of the bar, which looked like steps. CTRL 1 turns the pages, SHIFT +
+  CTRL 1 those of the bar. Another grid starts where the page was.
+- **Step entry:** changing a pattern while it plays no longer starts it again from the top.
+
 ## v3.10
 
 The base moves from EXTRAfirmware v2.30 to their **v2.41**. Tested on an SP-404A. The version screen shows `3.10`. Output `sp404sx_up.bin`

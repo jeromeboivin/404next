@@ -8,6 +8,12 @@
    (7 when it came by MIDI), byte 4 the velocity, byte 5 the release velocity (64), bytes 6-7 the length. After the end
    record comes one whose first two bytes are the length in bars. A hit keeps its bytes 1, 2, 4 and 5 as they were read.
 
+   Byte 3 is 0 in 1.07's patterns, and 1.07 carries it (and byte 5) along untouched to where the note plays: the
+   probabilities of a step go there. The hits of a pad in a step share two draws a pass, made at the first of them:
+   does the step sound, and if so does its ratchet, or one plain hit instead. Byte 3 of that first hit is 1 + the
+   step's probability (0..100), with bit 7 set when the hit is the plain one; its byte 5 is the ratchet's probability,
+   or 127 when the step has none. Byte 3 of the others is 102, or 103 for the plain hit. All 0 when both are 100.
+
    EXTRAfirmware 2.40 and later record a chop slice as its pad's note on channel 12 or 13 (the pad's 0 or 1, + 12): it
    plays only while the pad is a slice, and so does the pad's plain note, as always. So a pad that is a slice now
    (SE_SLICE + the pad, for the functions below) has both kinds, and gets slices; a pad that isn't has its plain notes
@@ -29,15 +35,25 @@
 #define SE_SLICE  120            /* + the pad: the pad as a slice */
 #define SE_OTHER  255            /* se_pad of a note that names no pad */
 
-struct se_hit { unsigned short t, len; unsigned char note, ch, v, rv; } __attribute__((aligned(4)));   /* bytes 1, 2, 4, 5 */
+#define SE_WITH   102            /* byte 3 of a hit after its step's first */
+#define SE_INSTEAD 103           /* the same, for the plain hit that plays when the ratchet doesn't */
+#define SE_NORATCH 127           /* byte 5 of a step's first hit: no ratchet */
+
+struct se_hit { unsigned short t, len; unsigned char note, ch, v, rv, x, pad[3]; } __attribute__((aligned(4)));   /* bytes 1, 2, 4, 5, 3 */
 struct se { struct se_hit *h; int n, max, bars; };
 
-/* A hit copied as two words: a struct assignment would call memcpy, which the extension doesn't have. */
+/* A hit copied as three words: a struct assignment would call memcpy, which the extension doesn't have. */
 typedef unsigned __attribute__((may_alias)) se_word;
 static void se_cp(struct se_hit *d, const struct se_hit *s) {
     ((se_word *)d)[0] = ((const se_word *)s)[0];
     ((se_word *)d)[1] = ((const se_word *)s)[1];
+    ((se_word *)d)[2] = ((const se_word *)s)[2];
 }
+
+/* Byte 3: the first hit of a step with probabilities; the plain hit in place of a ratchet; one we know. */
+static int se_leads(int x) { x &= 127; return x >= 1 && x <= 101; }
+static int se_instead(int x) { return x == SE_INSTEAD || (x > 128 && se_leads(x)); }
+static int se_known(int x) { return se_leads(x) || x == SE_WITH || x == SE_INSTEAD; }
 
 /* What a hit is on: a pad (0..119), SE_SLICE + the pad for its slice, or SE_OTHER. */
 static int se_pad(const struct se_hit *h) {
@@ -81,6 +97,7 @@ static int se_add(struct se *s, unsigned t, int p, int len) {
     if (p >= SE_SLICE) { p -= SE_SLICE; s->h[i].ch = 0x4C; }
     if (p >= 60) { p -= 60; s->h[i].ch++; }
     s->h[i].note = (unsigned char)(SE_NOTE + p); s->h[i].v = SE_VEL; s->h[i].rv = 64;
+    s->h[i].x = 0;
     s->n++;
     return i;
 }
@@ -107,21 +124,147 @@ static int se_first(const struct se *s, int (*slice)(int pad)) {
     return -1;
 }
 
+/* Hit i goes: when it leads a step, the next one of the step leads (a finer grid than the step's clears a part of it). */
+static void se_handover(struct se *s, int i) {
+    struct se_hit *h = &s->h[i];
+    int j, p = se_pad(h), x;
+    if (!se_leads(h->x) || p == SE_OTHER) return;
+    if (p >= SE_SLICE) p -= SE_SLICE;
+    for (j = i + 1; j < s->n; j++) {
+        x = s->h[j].x;
+        if (!se_is(&s->h[j], SE_SLICE + p)) continue;
+        if (x == SE_WITH || x == SE_INSTEAD) { s->h[j].x = (unsigned char)((h->x & 127) | (x == SE_INSTEAD ? 128 : 0)); s->h[j].rv = h->rv; }
+        return;
+    }
+}
+
 static void se_clear(struct se *s, int p, unsigned t0, unsigned t1) {
     int i = se_at(s, t0);
     while (i < s->n && s->h[i].t < t1)
-        if (se_is(&s->h[i], p)) se_del(s, i); else i++;
+        if (se_is(&s->h[i], p)) { se_handover(s, i); se_del(s, i); } else i++;
 }
 
-/* Pad p in the step at t0, `step` ticks long: off, or r hits evenly in it (1 = a plain hit at t0 + off). 0, or -1
-   when the list is full. */
-static int se_put(struct se *s, int p, unsigned t0, unsigned step, unsigned off, int r) {
-    unsigned d = r > 1 ? se_div(step, (unsigned)r) : step - off;
-    int k;
+/* The volume of pad p's step: the velocity (1..127) of its loudest hit, 0 when it has none. */
+static int se_vol(const struct se *s, int p, unsigned t0, unsigned step) {
+    int i, v = 0;
+    for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; i++)
+        if (se_is(&s->h[i], p)) { if (!v) v = 1; if (s->h[i].v > v) v = s->h[i].v; }
+    return v;
+}
+static void se_setvol(struct se *s, int p, unsigned t0, unsigned step, int v) {
+    int i;
+    for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; i++) if (se_is(&s->h[i], p)) s->h[i].v = (unsigned char)v;
+}
+/* The volume view's levels, a third each, and the nearest to a volume. */
+static const unsigned char se_levels[4] = { 0, 42, 84, SE_VEL };
+static int se_level(int v) { return !v ? 0 : v < 63 ? 1 : v < 106 ? 2 : 3; }
+
+/* The motifs of a step, in CTRL 2's order: which of 4 even positions are hit (bit 0 the first), or of 3 (SE_THREE). The
+   first is the plain hit, which lasts the whole step; the others' hits last one position. */
+#define SE_THREE  0x10
+#define SE_MOTIFS 22
+static const unsigned char se_motifs[SE_MOTIFS] = {
+    0x01, 0x05, 0x17, 0x0F,                                    /* o... o.o. ooo oooo */
+    0x03, 0x09, 0x07, 0x0B, 0x0D,                              /* oo.. o..o ooo. oo.o o.oo */
+    0x02, 0x04, 0x08, 0x06, 0x0A, 0x0C, 0x0E,                  /* .o.. ..o. ...o .oo. .o.o ..oo .ooo */
+    0x11, 0x13, 0x15, 0x12, 0x14, 0x16                         /* o.. oo. o.o .o. ..o .oo */
+};
+/* Position k of n (3 or 4) in a step. */
+static unsigned se_sub(unsigned step, int k, int n) { return n == 4 ? (unsigned)k * step >> 2 : (unsigned)k * step / 3; }
+
+/* The motif of pad p in the step at t0 (off: where a plain hit goes, with swing): its place in se_motifs, or -1 when
+   the step is empty or its hits make none. */
+static int se_motif(const struct se *s, int p, unsigned t0, unsigned step, unsigned off) {
+    int i, k, n, c = 0, m, all;
+    unsigned o = 0, len = 0;
+    for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; i++)
+        if (se_is(&s->h[i], p) && !se_instead(s->h[i].x)) { c++; o = s->h[i].t - t0; len = s->h[i].len; }
+    if (!c) return -1;
+    if (c == 1 && (o == off || !o) && len != se_sub(step, 1, 3) && (!o || len != se_sub(step, 1, 4))) return 0;
+    for (n = 4; n >= 3; n--) {
+        if (n == 4 && c == 1 && !o) continue;                  /* one short hit at the start: o.. */
+        m = n == 3 ? SE_THREE : 0; all = 1;
+        for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; i++) {
+            if (!se_is(&s->h[i], p) || se_instead(s->h[i].x)) continue;
+            for (k = 0; k < n && t0 + se_sub(step, k, n) != s->h[i].t; k++) ;
+            if (k < n) m |= 1 << k; else all = 0;
+        }
+        for (k = 0; all && k < SE_MOTIFS; k++) if (se_motifs[k] == m) return k;
+    }
+    return c == 1 && o == off ? 0 : -1;
+}
+
+/* The probabilities of pad p's step at t0, 0..100: that it sounds, and that its ratchet does. */
+static void se_odds(const struct se *s, int p, unsigned t0, unsigned step, int *sound, int *ratchet) {
+    int i;
+    *sound = *ratchet = 100;
+    for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; i++)
+        if (se_is(&s->h[i], p) && se_leads(s->h[i].x)) {
+            *sound = (s->h[i].x & 127) - 1;
+            if (s->h[i].rv <= 100) *ratchet = s->h[i].rv;
+            return;
+        }
+}
+
+/* Sets them. A ratchet that may not play gets the plain hit that plays instead, at the start of the step; ratchet is
+   left aside when the step has none. 0, or -1 when the list is full. */
+static int se_setodds(struct se *s, int p, unsigned t0, unsigned step, unsigned off, int sound, int ratchet) {
+    int i, m, x, first = 1, r = 0, v = se_vol(s, p, t0, step);
+    for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; )
+        if (se_is(&s->h[i], p) && se_instead(s->h[i].x)) se_del(s, i); else i++;
+    m = se_motif(s, p, t0, step, off);
+    if (m <= 0) ratchet = 100;
+    if (ratchet < 100) {
+        i = se_add(s, t0, p, (int)step);
+        if (i < 0) { ratchet = 100; r = -1; } else { s->h[i].x = SE_INSTEAD; s->h[i].v = (unsigned char)v; }
+    }
+    for (i = se_at(s, t0); i < s->n && s->h[i].t < t0 + step; i++) {
+        if (!se_is(&s->h[i], p)) continue;
+        x = s->h[i].x;
+        if (sound == 100 && ratchet == 100) {
+            if (x) { s->h[i].x = 0; s->h[i].rv = 64; }
+            continue;
+        }
+        if (first) {
+            s->h[i].x = (unsigned char)((sound + 1) | (se_instead(x) ? 128 : 0));
+            s->h[i].rv = (unsigned char)(m > 0 ? ratchet : SE_NORATCH);
+        } else {
+            s->h[i].x = se_instead(x) ? SE_INSTEAD : SE_WITH;
+            s->h[i].rv = 64;
+        }
+        first = 0;
+    }
+    return r;
+}
+
+/* Pad p in the step at t0, `step` ticks long: motif m of se_motifs (0: a plain hit at t0 + off), with its odds. It
+   keeps the volume it had. 0, or -1 when the list is full. */
+static int se_put(struct se *s, int p, unsigned t0, unsigned step, unsigned off, int m, int sound, int ratchet) {
+    int k, n = se_motifs[m] & SE_THREE ? 3 : 4, v = se_vol(s, p, t0, step);
     se_clear(s, p, t0, t0 + step);
-    if (r == 1) return se_add(s, t0 + off, p, (int)d) < 0 ? -1 : 0;
-    for (k = 0; k < r; k++) if (se_add(s, t0 + (unsigned)k * d, p, (int)d) < 0) return -1;
-    return 0;
+    if (!m) { if (se_add(s, t0 + off, p, (int)(step - off)) < 0) return -1; }
+    else for (k = 0; k < n; k++)
+        if ((se_motifs[m] >> k & 1) && se_add(s, t0 + se_sub(step, k, n), p, (int)se_sub(step, 1, n)) < 0) return -1;
+    if (v) se_setvol(s, p, t0, step, v);
+    return se_setodds(s, p, t0, step, off, sound, ratchet);
+}
+
+/* Whether a hit plays, from its bytes 3 and 5: d is what its pad's last step drew (bit 0 it sounds, bit 1 its
+   ratchet), kept from one hit of the step to the next; a and b are two draws, 0..99. */
+static int se_plays(unsigned char *d, int x, int rv, int a, int b) {
+    if (!se_known(x)) return 1;
+    if (se_leads(x)) *d = (unsigned char)((a < (x & 127) - 1) | (rv > 100 || b < rv) << 1);
+    return (*d & 1) && (*d >> 1) != se_instead(x);
+}
+static unsigned se_rnd(unsigned *x) { *x ^= *x << 13; *x ^= *x >> 17; *x ^= *x << 5; return *x; }
+static int se_d100(unsigned *x) { return (int)((se_rnd(x) >> 16) * 100 >> 16); }
+
+/* The digits of motif m on a 3-digit display, segments a..g as bits 0..6: positions 1 to 3 are the upper circles of the
+   digits, position 4 the lower circle of the first. A silence is that circle's own bottom segment. */
+static void se_draw(int m, unsigned char *d) {
+    int k, c = se_motifs[m];
+    for (k = 0; k < 3; k++) d[k] = c >> k & 1 ? 0x63 : 0x40;
+    if (!(c & SE_THREE)) d[0] |= c & 8 ? 0x5C : 0x08;
 }
 
 /* Pad p's hits in the step at t0 last until tick `end`: a tie over the steps up to it. */
@@ -131,16 +274,19 @@ static void se_tie(struct se *s, int p, unsigned t0, unsigned step, unsigned end
         if (se_is(&s->h[i], p) && end > s->h[i].t) s->h[i].len = (unsigned short)(end - s->h[i].t);
 }
 
-/* Moves the hits on the second sixteenth of each eighth from swing a to swing b. */
+/* Moves the hits on the second sixteenth of each eighth from swing a to swing b, but for ratchets: they stay. */
 static void se_swing(struct se *s, int a, int b) {
     unsigned from = 24 + se_offset(a), to = 24 + se_offset(b), t, e;
-    int i, j;
+    int i, j, p;
     struct se_hit h;
     if (from == to) return;
     for (i = 0; i < s->n; i++) {
         t = s->h[i].t;
         e = se_div(t, 48) * 48;                /* the eighth it is in */
-        if (t - e == from) s->h[i].t = (unsigned short)(e + to);
+        if (t - e != from) continue;
+        p = se_pad(&s->h[i]);
+        if (p != SE_OTHER && se_motif(s, p, e + 24, 24, from - 24) > 0) continue;
+        s->h[i].t = (unsigned short)(e + to);
     }
     for (i = 1; i < s->n; i++)             /* back in order: a hit moves past at most a few others */
         for (j = i; j > 0 && s->h[j - 1].t > s->h[j].t; j--) { se_cp(&h, &s->h[j]); se_cp(&s->h[j], &s->h[j - 1]); se_cp(&s->h[j - 1], &h); }
@@ -160,7 +306,7 @@ static void se_write(const struct se *s, se_putfn put, void *c) {
     for (i = 0; i < n; i++) {
         t = s->h[i].t; next = i + 1 < n ? s->h[i + 1].t : end; gap = next - t;
         r[0] = (unsigned char)(gap > 255 ? 255 : gap);
-        r[1] = s->h[i].note; r[2] = s->h[i].ch; r[3] = 0; r[4] = s->h[i].v; r[5] = s->h[i].rv;
+        r[1] = s->h[i].note; r[2] = s->h[i].ch; r[3] = s->h[i].x; r[4] = s->h[i].v; r[5] = s->h[i].rv;
         r[6] = (unsigned char)(s->h[i].len >> 8); r[7] = (unsigned char)s->h[i].len;
         put(r, c);
         se_rest(gap - r[0], put, c);
@@ -185,6 +331,7 @@ static int se_read(struct se *s, struct se_rd *d, const unsigned char *r) {
         i = se_add(s, d->t, 0, r[6] << 8 | r[7]);
         if (i < 0) return -1;
         s->h[i].note = r[1]; s->h[i].ch = r[2]; s->h[i].v = r[4]; s->h[i].rv = r[5];
+        s->h[i].x = se_known(r[3]) ? r[3] : 0;
     }
     d->t += r[0];
     return 0;
