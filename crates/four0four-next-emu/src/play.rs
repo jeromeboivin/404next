@@ -120,10 +120,13 @@ fn runner(shared: Arc<Shared>, midi_in: Receiver<Vec<u8>>) {
             continue;
         }
         if target - m.bus.now > MAX_LAG {
-            anchor = Some((now, m.bus.now.saturating_sub(MAX_LAG / 2)));
+            // Half of it stays to be made up. The machine is late, so it must not wait here.
+            anchor = Some((now, m.bus.now + MAX_LAG / 2));
         }
         let (w0, c0) = *measure.get_or_insert((now, m.bus.now));
         midi_port::feed(&midi_in, m);
+        // Nothing here shows what ran, and the time goes to the sound.
+        m.set_recording(false);
         match m.run(SLICE, &[]) {
             Stop::Limit => {}
             stop => e.stopped = Some(stop.to_string()),

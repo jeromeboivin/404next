@@ -43,6 +43,10 @@ pub trait Bus {
         let word = self.fetch16(addr)?;
         Some(Decoder::get().first(word))
     }
+
+    /// An instruction may have changed what decides which interrupts the CPU takes: its mask, its
+    /// register bank number, or that it sleeps.
+    fn cpu_changed(&mut self) {}
 }
 
 /// SR bits.
@@ -229,25 +233,45 @@ impl Cpu {
     /// [`Bus::fetch_insn`] gives it (`len` 2 or 4). The CPU must be awake and the PC even.
     #[inline(always)]
     pub fn step_decoded<B: Bus>(&mut self, bus: &mut B, insn: Insn, len: u32) -> Step {
-        let addr = self.pc;
-        self.instructions += 1;
+        let (mut pc, mut n) = (self.pc, self.instructions);
+        let step = self.step_at(bus, insn, len, &mut pc, &mut n);
+        (self.pc, self.instructions) = (pc, n);
+        step
+    }
+
+    /// [`Cpu::step_decoded`] with the PC and the instruction count held by the caller, who runs
+    /// many steps and so need not store them for each: `self.pc` and `self.instructions` aren't
+    /// read, and what they hold afterwards means nothing.
+    #[inline(always)]
+    pub fn step_at<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        insn: Insn,
+        len: u32,
+        pc: &mut u32,
+        n: &mut u64,
+    ) -> Step {
+        let addr = *pc;
+        *n += 1;
         match self.exec(bus, insn, addr) {
-            Flow::Next => self.pc = addr.wrapping_add(len),
-            Flow::Jump(target) => self.pc = target,
+            Flow::Next => *pc = addr.wrapping_add(len),
+            Flow::Jump(target) => *pc = target,
             Flow::Delayed(target) => {
                 let slot = addr.wrapping_add(2);
                 let Some(slot_insn) = bus.fetch_slot(slot) else {
-                    self.pc = target;
-                    return self.raise(bus, vector::ADDRESS_ERROR, target);
+                    return self.raise_at(bus, vector::ADDRESS_ERROR, target, pc);
                 };
-                self.pc = target;
                 if slot_insn.slot_illegal() {
-                    return self.raise(bus, vector::SLOT_ILLEGAL, target);
+                    return self.raise_at(bus, vector::SLOT_ILLEGAL, target, pc);
                 }
-                self.instructions += 1;
+                *pc = target;
+                *n += 1;
                 match self.exec(bus, slot_insn, slot) {
                     Flow::Next => {}
-                    Flow::Sleep => self.sleeping = true,
+                    Flow::Sleep => {
+                        self.sleeping = true;
+                        bus.cpu_changed();
+                    }
                     Flow::Exception { vector, .. } => {
                         // Only undefined FPU operations get here (their encodings are defined).
                         let vector = if vector == vector::ILLEGAL {
@@ -255,24 +279,35 @@ impl Cpu {
                         } else {
                             vector
                         };
-                        return self.raise(bus, vector, target);
+                        return self.raise_at(bus, vector, target, pc);
                     }
                     Flow::Jump(_) | Flow::Delayed(_) => {
                         unreachable!("PC-modifying slot instruction")
                     }
                 }
             }
-            Flow::Exception { vector, pc } => return self.raise(bus, vector, pc),
+            Flow::Exception { vector, pc: at } => return self.raise_at(bus, vector, at, pc),
             Flow::Sleep => {
-                self.pc = addr.wrapping_add(2);
+                *pc = addr.wrapping_add(2);
                 self.sleeping = true;
+                bus.cpu_changed();
             }
         }
-        if let Some(vector) = self.pending.take() {
-            let pc = self.pc;
-            return self.raise(bus, vector, pc);
+        if let Some(vector) = self.pending {
+            let at = *pc;
+            return self.raise_at(bus, vector, at, pc);
         }
         Step::Executed
+    }
+
+    /// [`Cpu::raise`] for [`Cpu::step_at`]: the exception's `at` goes on the stack, and the PC it
+    /// leads to into `pc`.
+    #[cold]
+    #[inline(never)]
+    fn raise_at<B: Bus>(&mut self, bus: &mut B, vector: u32, at: u32, pc: &mut u32) -> Step {
+        let step = self.raise(bus, vector, at);
+        *pc = self.pc;
+        step
     }
 
     /// Fetches and decodes the instruction at `addr`. `None` is an address error.
@@ -465,9 +500,12 @@ impl Cpu {
         }
     }
 
-    fn set_ctrl(&mut self, reg: Ctrl, v: u32) {
+    fn set_ctrl<B: Bus>(&mut self, bus: &mut B, reg: Ctrl, v: u32) {
         match reg {
-            Ctrl::Sr => self.sr = v & sr::MASK,
+            Ctrl::Sr => {
+                self.sr = v & sr::MASK;
+                bus.cpu_changed();
+            }
             Ctrl::Gbr => self.gbr = v,
             Ctrl::Vbr => self.vbr = v,
             Ctrl::Tbr => self.tbr = v,
@@ -504,12 +542,10 @@ impl Cpu {
         }
         match insn {
             // Data transfer
-            MovImm { imm, n } => r!(n) = imm as i32 as u32,
             MovWPc { disp, n } => r!(n) = self.load(bus, Size::W, pc4.wrapping_add(disp as u32)),
             MovLPc { disp, n } => {
                 r!(n) = self.load(bus, Size::L, (pc4 & !3).wrapping_add(disp as u32))
             }
-            Mov { m, n } => r!(n) = r!(m),
             MovStore { size, m, n } => {
                 let (a, v) = (r!(n), r!(m));
                 self.store(bus, size, a, v)
@@ -557,7 +593,6 @@ impl Cpu {
                 r!(m) = r!(m).wrapping_sub(size.bytes());
                 r!(0) = self.load(bus, size, r!(m));
             }
-            Mova { disp } => r!(0) = (pc4 & !3).wrapping_add(disp as u32),
             MovmlPush { m } => {
                 for i in (0..=m as usize).rev() {
                     let v = if i == 15 { self.pr } else { self.r[i] };
@@ -600,45 +635,14 @@ impl Cpu {
                 self.pr = self.read32(bus, a);
                 self.r[15] = self.r[15].wrapping_add(4);
             }
-            Movrt { n } => r!(n) = !self.t() as u32,
-            Movt { n } => r!(n) = self.t() as u32,
-            Nott => self.sr ^= sr::T,
             Pref { .. } => {}
-            SwapB { m, n } => {
-                let v = r!(m);
-                r!(n) = (v & 0xFFFF_0000) | ((v & 0xFF) << 8) | ((v >> 8) & 0xFF);
-            }
-            SwapW { m, n } => r!(n) = r!(m).rotate_left(16),
-            Xtrct { m, n } => r!(n) = (r!(m) << 16) | (r!(n) >> 16),
 
             // Arithmetic
-            Add { m, n } => r!(n) = r!(n).wrapping_add(r!(m)),
-            AddImm { imm, n } => r!(n) = r!(n).wrapping_add(imm as i32 as u32),
-            Addc { m, n } => {
-                let (s1, c1) = r!(n).overflowing_add(r!(m));
-                let (s2, c2) = s1.overflowing_add(self.t() as u32);
-                r!(n) = s2;
-                self.set_t(c1 | c2);
-            }
             Addv { m, n } => {
                 let (s, o) = (r!(n) as i32).overflowing_add(r!(m) as i32);
                 r!(n) = s as u32;
                 self.set_t(o);
             }
-            CmpEqImm { imm } => self.set_t(r!(0) == imm as i32 as u32),
-            Insn::Cmp { cond, m, n } => {
-                let (a, b) = (r!(n), r!(m));
-                let t = match cond {
-                    Cond::Eq => a == b,
-                    Cond::Hs => a >= b,
-                    Cond::Ge => a as i32 >= b as i32,
-                    Cond::Hi => a > b,
-                    Cond::Gt => a as i32 > b as i32,
-                };
-                self.set_t(t);
-            }
-            CmpPl { n } => self.set_t(r!(n) as i32 > 0),
-            CmpPz { n } => self.set_t(r!(n) as i32 >= 0),
             CmpStr { m, n } => {
                 let x = r!(n) ^ r!(m);
                 self.set_t(x.to_be_bytes().contains(&0));
@@ -696,32 +700,6 @@ impl Cpu {
                 }
                 r!(n) /= r!(0);
             }
-            DmulsL { m, n } => {
-                let p = (r!(n) as i32 as i64).wrapping_mul(r!(m) as i32 as i64) as u64;
-                self.mach = (p >> 32) as u32;
-                self.macl = p as u32;
-            }
-            DmuluL { m, n } => {
-                let p = r!(n) as u64 * r!(m) as u64;
-                self.mach = (p >> 32) as u32;
-                self.macl = p as u32;
-            }
-            Dt { n } => {
-                r!(n) = r!(n).wrapping_sub(1);
-                self.set_t(r!(n) == 0);
-            }
-            Exts { size, m, n } => {
-                r!(n) = match size {
-                    Size::B => r!(m) as u8 as i8 as u32,
-                    _ => r!(m) as u16 as i16 as u32,
-                }
-            }
-            Extu { size, m, n } => {
-                r!(n) = match size {
-                    Size::B => r!(m) & 0xFF,
-                    _ => r!(m) & 0xFFFF,
-                }
-            }
             MacL { m, n } => {
                 let a = r!(n);
                 let vn = self.read(bus, Size::L, a) as i32;
@@ -740,39 +718,15 @@ impl Cpu {
                 r!(m) = r!(m).wrapping_add(2);
                 self.mac_w(vn as i32 * vm as i32);
             }
-            MulL { m, n } => self.macl = r!(n).wrapping_mul(r!(m)),
             Mulr { n } => r!(n) = r!(n).wrapping_mul(r!(0)),
-            MulsW { m, n } => {
-                self.macl = (r!(n) as i16 as i32).wrapping_mul(r!(m) as i16 as i32) as u32
-            }
-            MuluW { m, n } => self.macl = (r!(n) & 0xFFFF) * (r!(m) & 0xFFFF),
-            Neg { m, n } => r!(n) = r!(m).wrapping_neg(),
-            Negc { m, n } => {
-                let tmp = 0u32.wrapping_sub(r!(m));
-                let res = tmp.wrapping_sub(self.t() as u32);
-                self.set_t(tmp != 0 || tmp < res);
-                r!(n) = res;
-            }
-            Sub { m, n } => r!(n) = r!(n).wrapping_sub(r!(m)),
-            Subc { m, n } => {
-                let (d1, b1) = r!(n).overflowing_sub(r!(m));
-                let (d2, b2) = d1.overflowing_sub(self.t() as u32);
-                r!(n) = d2;
-                self.set_t(b1 | b2);
-            }
             Subv { m, n } => {
                 let (d, o) = (r!(n) as i32).overflowing_sub(r!(m) as i32);
                 r!(n) = d as u32;
                 self.set_t(o);
             }
 
-            // Logic
-            And { m, n } => r!(n) &= r!(m),
-            AndImm { imm } => r!(0) &= imm as u32,
+            // Logic on memory
             AndB { imm } => self.gbr_byte(bus, |v| v & imm),
-            Not { m, n } => r!(n) = !r!(m),
-            Or { m, n } => r!(n) |= r!(m),
-            OrImm { imm } => r!(0) |= imm as u32,
             OrB { imm } => self.gbr_byte(bus, |v| v | imm),
             Tas { n } => {
                 let a = r!(n);
@@ -780,81 +734,13 @@ impl Cpu {
                 self.set_t(v == 0);
                 bus.write8(a, v | 0x80);
             }
-            Tst { m, n } => self.set_t(r!(n) & r!(m) == 0),
-            TstImm { imm } => self.set_t(r!(0) & imm as u32 == 0),
             TstB { imm } => {
                 let v = bus.read8(self.gbr.wrapping_add(r!(0)));
                 self.set_t(v & imm == 0);
             }
-            Xor { m, n } => r!(n) ^= r!(m),
-            XorImm { imm } => r!(0) ^= imm as u32,
             XorB { imm } => self.gbr_byte(bus, |v| v ^ imm),
 
-            // Shifts
-            Rotl { n } => {
-                self.set_t(r!(n) >> 31 != 0);
-                r!(n) = r!(n).rotate_left(1);
-            }
-            Rotr { n } => {
-                self.set_t(r!(n) & 1 != 0);
-                r!(n) = r!(n).rotate_right(1);
-            }
-            Rotcl { n } => {
-                let t = r!(n) >> 31 != 0;
-                r!(n) = (r!(n) << 1) | self.t() as u32;
-                self.set_t(t);
-            }
-            Rotcr { n } => {
-                let t = r!(n) & 1 != 0;
-                r!(n) = (r!(n) >> 1) | ((self.t() as u32) << 31);
-                self.set_t(t);
-            }
-            Shad { m, n } => {
-                let s = r!(m);
-                r!(n) = if s as i32 >= 0 {
-                    r!(n) << (s & 31)
-                } else if s & 31 == 0 {
-                    ((r!(n) as i32) >> 31) as u32
-                } else {
-                    ((r!(n) as i32) >> ((!s & 31) + 1)) as u32
-                };
-            }
-            Shld { m, n } => {
-                let s = r!(m);
-                r!(n) = if s as i32 >= 0 {
-                    r!(n) << (s & 31)
-                } else if s & 31 == 0 {
-                    0
-                } else {
-                    r!(n) >> ((!s & 31) + 1)
-                };
-            }
-            Shal { n } | Shll { n } => {
-                self.set_t(r!(n) >> 31 != 0);
-                r!(n) <<= 1;
-            }
-            Shar { n } => {
-                self.set_t(r!(n) & 1 != 0);
-                r!(n) = ((r!(n) as i32) >> 1) as u32;
-            }
-            Shlr { n } => {
-                self.set_t(r!(n) & 1 != 0);
-                r!(n) >>= 1;
-            }
-            ShllN { bits, n } => r!(n) <<= bits,
-            ShlrN { bits, n } => r!(n) >>= bits,
-
             // Branches
-            Bf { disp } => {
-                if !self.t() {
-                    return Flow::Jump(pc4.wrapping_add(disp as i32 as u32));
-                }
-            }
-            Bt { disp } => {
-                if self.t() {
-                    return Flow::Jump(pc4.wrapping_add(disp as i32 as u32));
-                }
-            }
             Bfs { disp } => {
                 let target = if self.t() {
                     pc4
@@ -906,12 +792,10 @@ impl Cpu {
             }
 
             // System control
-            Clrt => self.set_t(false),
             Clrmac => {
                 self.mach = 0;
                 self.macl = 0;
             }
-            Sett => self.set_t(true),
             Ldbank { m } => r!(0) = self.bank_entry(r!(m)).map_or(0, |e| *e),
             Stbank { n } => {
                 let v = r!(0);
@@ -919,11 +803,11 @@ impl Cpu {
                     *e = v;
                 }
             }
-            Ldc { reg, m } => self.set_ctrl(reg, r!(m)),
+            Ldc { reg, m } => self.set_ctrl(bus, reg, r!(m)),
             LdcL { reg, m } => {
                 let v = self.read32(bus, r!(m));
                 r!(m) = r!(m).wrapping_add(4);
-                self.set_ctrl(reg, v);
+                self.set_ctrl(bus, reg, v);
             }
             Lds { reg, m } => self.set_sys(reg, r!(m)),
             LdsL { reg, m } => {
@@ -937,13 +821,11 @@ impl Cpu {
                 let (a, v) = (r!(n), self.ctrl(reg));
                 self.write32(bus, a, v);
             }
-            Sts { reg, n } => r!(n) = self.sys(reg),
             StsL { reg, n } => {
                 r!(n) = r!(n).wrapping_sub(4);
                 let (a, v) = (r!(n), self.sys(reg));
                 self.write32(bus, a, v);
             }
-            Nop => {}
             Resbank => {
                 if self.flag(sr::BO) {
                     for i in 0..15 {
@@ -960,6 +842,7 @@ impl Cpu {
                     };
                 } else {
                     self.bn -= 1;
+                    bus.cpu_changed();
                     let b = self.banks[self.bn];
                     self.r[..15].copy_from_slice(&b.r);
                     self.gbr = b.gbr;
@@ -974,6 +857,7 @@ impl Cpu {
                 let s = self.read32(bus, a.wrapping_add(4));
                 r!(15) = a.wrapping_add(8);
                 self.sr = s & sr::MASK;
+                bus.cpu_changed();
                 return Flow::Delayed(pc);
             }
             Sleep => return Flow::Sleep,
@@ -1070,9 +954,15 @@ impl Cpu {
                 };
             }
 
-            // FPU register operations
-            Fabs { .. }
-            | Fadd { .. }
+            // FPU register operations: the common ones on ordinary numbers first
+            Fadd { m, n } if self.quick_add(m, n, 0) => {}
+            Fsub { m, n } if self.quick_add(m, n, 1 << 31) => {}
+            Fmul { m, n } if self.quick_mul(m, n) => {}
+            Fmac { m, n } if self.quick_mac(m, n) => {}
+            Fdiv { m, n } if self.quick_div(m, n) => {}
+            FcmpGt { m, n } if self.quick_compare(m, n, |a, b| a > b) => {}
+            FcmpEq { m, n } if self.quick_compare(m, n, |a, b| a == b) => {}
+            Fadd { .. }
             | Fsub { .. }
             | Fmul { .. }
             | Fdiv { .. }
@@ -1080,17 +970,11 @@ impl Cpu {
             | FcmpGt { .. }
             | Fcnvds { .. }
             | Fcnvsd { .. }
-            | Fldi0 { .. }
-            | Fldi1 { .. }
-            | Flds { .. }
-            | Fsts { .. }
             | Float { .. }
             | Ftrc { .. }
             | Fmac { .. }
-            | Fneg { .. }
             | Fsqrt { .. }
-            | Fschg
-            | Fmov { .. } => {
+            | Fschg => {
                 if !self.exec_fpu(insn) {
                     return Flow::Exception {
                         vector: vector::ILLEGAL,
@@ -1098,8 +982,197 @@ impl Cpu {
                     };
                 }
             }
+            _ => {
+                if let Some(target) = self.exec_plain(insn, addr) {
+                    return Flow::Jump(target);
+                }
+            }
         }
         Flow::Next
+    }
+
+    /// Executes a plain instruction ([`Insn::plain`]) located at `addr`, and returns where it
+    /// jumps, if it does: `None` goes on to the next one. It leaves the PC and the instruction
+    /// count to the caller.
+    #[inline(always)]
+    pub fn exec_plain(&mut self, insn: Insn, addr: u32) -> Option<u32> {
+        use Insn::*;
+        let pc4 = addr.wrapping_add(4);
+        macro_rules! r {
+            ($i:expr) => {
+                self.r[$i as usize & 15]
+            };
+        }
+        match insn {
+            MovImm { imm, n } => r!(n) = imm as i32 as u32,
+            Mov { m, n } => r!(n) = r!(m),
+            Mova { disp } => r!(0) = (pc4 & !3).wrapping_add(disp as u32),
+            Movrt { n } => r!(n) = !self.t() as u32,
+            Movt { n } => r!(n) = self.t() as u32,
+            Nott => self.sr ^= sr::T,
+            SwapB { m, n } => {
+                let v = r!(m);
+                r!(n) = (v & 0xFFFF_0000) | ((v & 0xFF) << 8) | ((v >> 8) & 0xFF);
+            }
+            SwapW { m, n } => r!(n) = r!(m).rotate_left(16),
+            Xtrct { m, n } => r!(n) = (r!(m) << 16) | (r!(n) >> 16),
+            Add { m, n } => r!(n) = r!(n).wrapping_add(r!(m)),
+            AddImm { imm, n } => r!(n) = r!(n).wrapping_add(imm as i32 as u32),
+            Addc { m, n } => {
+                let (s1, c1) = r!(n).overflowing_add(r!(m));
+                let (s2, c2) = s1.overflowing_add(self.t() as u32);
+                r!(n) = s2;
+                self.set_t(c1 | c2);
+            }
+            CmpEqImm { imm } => self.set_t(r!(0) == imm as i32 as u32),
+            Insn::Cmp { cond, m, n } => {
+                let (a, b) = (r!(n), r!(m));
+                let t = match cond {
+                    Cond::Eq => a == b,
+                    Cond::Hs => a >= b,
+                    Cond::Ge => a as i32 >= b as i32,
+                    Cond::Hi => a > b,
+                    Cond::Gt => a as i32 > b as i32,
+                };
+                self.set_t(t);
+            }
+            CmpPl { n } => self.set_t(r!(n) as i32 > 0),
+            CmpPz { n } => self.set_t(r!(n) as i32 >= 0),
+            DmulsL { m, n } => {
+                let p = (r!(n) as i32 as i64).wrapping_mul(r!(m) as i32 as i64) as u64;
+                self.mach = (p >> 32) as u32;
+                self.macl = p as u32;
+            }
+            DmuluL { m, n } => {
+                let p = r!(n) as u64 * r!(m) as u64;
+                self.mach = (p >> 32) as u32;
+                self.macl = p as u32;
+            }
+            Dt { n } => {
+                r!(n) = r!(n).wrapping_sub(1);
+                self.set_t(r!(n) == 0);
+            }
+            Exts { size, m, n } => {
+                r!(n) = match size {
+                    Size::B => r!(m) as u8 as i8 as u32,
+                    _ => r!(m) as u16 as i16 as u32,
+                }
+            }
+            Extu { size, m, n } => {
+                r!(n) = match size {
+                    Size::B => r!(m) & 0xFF,
+                    _ => r!(m) & 0xFFFF,
+                }
+            }
+            MulL { m, n } => self.macl = r!(n).wrapping_mul(r!(m)),
+            MulsW { m, n } => {
+                self.macl = (r!(n) as i16 as i32).wrapping_mul(r!(m) as i16 as i32) as u32
+            }
+            MuluW { m, n } => self.macl = (r!(n) & 0xFFFF) * (r!(m) & 0xFFFF),
+            Neg { m, n } => r!(n) = r!(m).wrapping_neg(),
+            Negc { m, n } => {
+                let tmp = 0u32.wrapping_sub(r!(m));
+                let res = tmp.wrapping_sub(self.t() as u32);
+                self.set_t(tmp != 0 || tmp < res);
+                r!(n) = res;
+            }
+            Sub { m, n } => r!(n) = r!(n).wrapping_sub(r!(m)),
+            Subc { m, n } => {
+                let (d1, b1) = r!(n).overflowing_sub(r!(m));
+                let (d2, b2) = d1.overflowing_sub(self.t() as u32);
+                r!(n) = d2;
+                self.set_t(b1 | b2);
+            }
+            And { m, n } => r!(n) &= r!(m),
+            AndImm { imm } => r!(0) &= imm as u32,
+            Not { m, n } => r!(n) = !r!(m),
+            Or { m, n } => r!(n) |= r!(m),
+            OrImm { imm } => r!(0) |= imm as u32,
+            Tst { m, n } => self.set_t(r!(n) & r!(m) == 0),
+            TstImm { imm } => self.set_t(r!(0) & imm as u32 == 0),
+            Xor { m, n } => r!(n) ^= r!(m),
+            XorImm { imm } => r!(0) ^= imm as u32,
+            Rotl { n } => {
+                self.set_t(r!(n) >> 31 != 0);
+                r!(n) = r!(n).rotate_left(1);
+            }
+            Rotr { n } => {
+                self.set_t(r!(n) & 1 != 0);
+                r!(n) = r!(n).rotate_right(1);
+            }
+            Rotcl { n } => {
+                let t = r!(n) >> 31 != 0;
+                r!(n) = (r!(n) << 1) | self.t() as u32;
+                self.set_t(t);
+            }
+            Rotcr { n } => {
+                let t = r!(n) & 1 != 0;
+                r!(n) = (r!(n) >> 1) | ((self.t() as u32) << 31);
+                self.set_t(t);
+            }
+            Shad { m, n } => {
+                let s = r!(m);
+                r!(n) = if s as i32 >= 0 {
+                    r!(n) << (s & 31)
+                } else if s & 31 == 0 {
+                    ((r!(n) as i32) >> 31) as u32
+                } else {
+                    ((r!(n) as i32) >> ((!s & 31) + 1)) as u32
+                };
+            }
+            Shld { m, n } => {
+                let s = r!(m);
+                r!(n) = if s as i32 >= 0 {
+                    r!(n) << (s & 31)
+                } else if s & 31 == 0 {
+                    0
+                } else {
+                    r!(n) >> ((!s & 31) + 1)
+                };
+            }
+            Shal { n } | Shll { n } => {
+                self.set_t(r!(n) >> 31 != 0);
+                r!(n) <<= 1;
+            }
+            Shar { n } => {
+                self.set_t(r!(n) & 1 != 0);
+                r!(n) = ((r!(n) as i32) >> 1) as u32;
+            }
+            Shlr { n } => {
+                self.set_t(r!(n) & 1 != 0);
+                r!(n) >>= 1;
+            }
+            ShllN { bits, n } => r!(n) <<= bits,
+            ShlrN { bits, n } => r!(n) >>= bits,
+            Bf { disp } => {
+                if !self.t() {
+                    return Some(pc4.wrapping_add(disp as i32 as u32));
+                }
+            }
+            Bt { disp } => {
+                if self.t() {
+                    return Some(pc4.wrapping_add(disp as i32 as u32));
+                }
+            }
+            Clrt => self.set_t(false),
+            Sett => self.set_t(true),
+            Sts { reg, n } => r!(n) = self.sys(reg),
+            Nop => {}
+            Fmov { m, n } if !self.sz() => self.fr[n as usize & 15] = self.fr[m as usize & 15],
+            Fmov { m, n } => {
+                let (m, n) = ((m & 14) as usize, (n & 14) as usize);
+                self.fr[n] = self.fr[m];
+                self.fr[n + 1] = self.fr[m + 1];
+            }
+            Fldi0 { n } => self.fr[n as usize & 15] = 0,
+            Fldi1 { n } => self.fr[n as usize & 15] = 0x3F80_0000,
+            Flds { m } => self.fpul = self.fr[m as usize & 15],
+            Fsts { n } => self.fr[n as usize & 15] = self.fpul,
+            Fneg { n } => self.fr[self.fpu_reg(n)] ^= 0x8000_0000,
+            Fabs { n } => self.fr[self.fpu_reg(n)] &= 0x7FFF_FFFF,
+            _ => unreachable!("not a plain instruction: {insn:?}"),
+        }
+        None
     }
 
     /// AND.B/OR.B/XOR.B #imm,@(R0,GBR).

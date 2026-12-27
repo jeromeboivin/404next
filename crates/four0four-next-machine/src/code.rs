@@ -1,10 +1,11 @@
-//! Decoded instructions from SDRAM, so a fetch skips the memory read and the decode table.
+//! Decoded instructions from SDRAM and on-chip RAM, so a fetch skips the memory read and the decode
+//! table.
 //!
-//! A direct-mapped table: the slot of an instruction is given by the low bits of its address
-//! (the same for SDRAM's cached and uncached views), and the slot keeps the address it holds.
-//! A write to SDRAM empties the slots of every instruction it may touch, including a 32-bit one
-//! that starts in the halfword before, so the CPU always sees what memory holds: the cache
-//! changes host time only, never what runs.
+//! A direct-mapped table: the slot of an instruction is given by the low bits of its address (the
+//! same for SDRAM's cached and uncached views, and for an offset in on-chip RAM as in SDRAM), and
+//! the slot keeps the address it holds. A write to either memory empties the slots of every
+//! instruction it may touch, including a 32-bit one that starts in the halfword before, so the CPU
+//! always sees what memory holds: the cache changes host time only, never what runs.
 
 use sh2a::Insn;
 
@@ -18,8 +19,17 @@ const EMPTY: u32 = 1;
 pub struct Entry {
     pub insn: Insn,
     pub len: u8,
+    pub kind: Kind,
+}
+
+/// What [`crate::Machine`]'s bursts must look out for when they run an instruction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Nothing: [`Insn::plain`], and 2 bytes long, so where the next one is needn't be looked up.
+    Plain,
     /// Its first word is one that a known busy-wait loop starts with.
-    pub may_loop: bool,
+    MayLoop,
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -41,7 +51,7 @@ impl Default for CodeCache {
                 len: 2,
                 // An empty slot's address may still be asked for, as a bad PC: `burst` leaves
                 // what may be a busy loop to the slow path.
-                may_loop: true,
+                kind: Kind::MayLoop,
             },
         };
         let slots = vec![empty; SLOTS].into_boxed_slice();
@@ -77,7 +87,7 @@ impl CodeCache {
         self.slots[slot(addr as usize >> 1)] = Slot { addr, entry };
     }
 
-    /// Empties what a write of `size` bytes at SDRAM offset `o` may change.
+    /// Empties what a write of `size` bytes at offset `o` of SDRAM or on-chip RAM may change.
     #[inline]
     pub fn written(&mut self, o: usize, size: u8) {
         let first = o.saturating_sub(2) >> 1;
@@ -98,7 +108,7 @@ mod tests {
         let e = Entry {
             insn: Insn::Nop,
             len: 2,
-            may_loop: false,
+            kind: Kind::Other,
         };
         let at = |o: u32| 0x0C00_0000 + o;
         for o in [0x100, 0x102, 0x104, 0x106] {

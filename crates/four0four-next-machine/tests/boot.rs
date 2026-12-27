@@ -279,7 +279,7 @@ fn countdown_loops_run_at_once_with_the_same_result() {
 }
 
 #[test]
-fn code_rewritten_in_sdram_runs_as_rewritten() {
+fn rewritten_code_runs_as_rewritten() {
     // The bus keeps decoded instructions; a write must replace what runs next. The program
     // runs `mov #1,r0` at 0x0C080806, rewrites it to `mov #7,r0` through the uncached view and
     // runs it again.
@@ -299,6 +299,17 @@ fn code_rewritten_in_sdram_runs_as_rewritten() {
     let file = update_file(&code, &[0x2C08_0806, 0xE007]);
     let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
     assert_eq!(m.run(1000, &[]), Stop::Sleep { pc: 0x0C08_0814 });
+    assert_eq!((m.cpu.r[3], m.cpu.r[6]), (2, 7));
+
+    // And the same from the on-chip RAM, which rewrites itself there.
+    let mut m = Machine::direct_boot(&file, &Options::default()).unwrap();
+    for (i, &w) in code.iter().enumerate() {
+        m.bus.write(0xFFF8_0000 + 2 * i as u32, 2, w.into());
+    }
+    m.bus.write(0xFFF8_0100, 4, 0xFFF8_0006);
+    m.bus.write(0xFFF8_0104, 4, 0xE007);
+    m.cpu.pc = 0xFFF8_0000;
+    assert_eq!(m.run(1000, &[]), Stop::Sleep { pc: 0xFFF8_0014 });
     assert_eq!((m.cpu.r[3], m.cpu.r[6]), (2, 7));
 }
 
@@ -404,7 +415,8 @@ fn stock_boot_is_deterministic() {
 
 /// `run` leaves out the checks that can't matter from one instruction to the next. Stepping one at
 /// a time makes them all, and so does running with a watchpoint: 1.07's start-up, with its
-/// interrupts, device accesses and task switches, goes the same way in all three.
+/// interrupts, device accesses and task switches, goes the same way in all three, and in a machine
+/// that doesn't record.
 #[test]
 fn runs_go_as_single_steps_do() {
     let Some(file) = stock() else { return };
@@ -421,18 +433,36 @@ fn runs_go_as_single_steps_do() {
             steps,
         )
     };
-    let (mut run, mut watched, mut stepped) = (start.clone(), start.clone(), start);
+    let (mut run, mut watched, mut unrecorded) = (start.clone(), start.clone(), start.clone());
+    let mut stepped = start;
+    unrecorded.set_recording(false);
+    let before = unrecorded.trace_hash();
     // Nothing is connected there: a write would stop the machine anyway.
     watched.watch = vec![0x1400_0000];
     for _ in 0..5 {
         assert_eq!(run.run(8_000_000, &[]), Stop::Limit);
         assert_eq!(watched.run(8_000_000, &[]), Stop::Limit);
+        assert_eq!(unrecorded.run(8_000_000, &[]), Stop::Limit);
         while stepped.cpu.instructions < run.cpu.instructions {
             assert_eq!(stepped.step(), None);
         }
         assert_eq!(seen(&run), seen(&stepped));
         assert_eq!(seen(&watched), seen(&stepped));
+        let state = |m: &Machine| {
+            let c = &m.cpu;
+            (
+                m.bus.now,
+                c.instructions,
+                c.r,
+                c.sr,
+                c.pc,
+                m.interrupts.clone(),
+            )
+        };
+        assert_eq!(state(&unrecorded), state(&stepped));
     }
+    assert_eq!(unrecorded.trace_hash(), before);
+    assert!(unrecorded.bus.sdram == stepped.bus.sdram, "memory differs");
     assert!(run.interrupts.values().sum::<u64>() > 100);
     assert!(run.bus.sdram == stepped.bus.sdram, "memory differs");
 }
