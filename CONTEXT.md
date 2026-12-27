@@ -108,6 +108,36 @@ _Avoid_: installer, builder
 The user's desktop tool (SP404SXWaveConverter) that turns audio into Roland's pad format and prepares the library.
 _Avoid_: prep tool, Wave Converter (that is Roland's own program: say "Roland's Wave Converter")
 
+### Replacing Roland's code
+
+**Replacement**:
+Our own C code that takes over from one part of the stock firmware and behaves the same. What isn't replaced yet still comes from the user's own update file.
+_Avoid_: decompilation, matching build, port
+
+**Part**:
+A piece of the stock firmware that is replaced as a whole, such as a page or the MIDI input.
+_Avoid_: module, component, plugin
+
+**Same behaviour**:
+Nothing a user can notice differs from the stock firmware: display, lights, buttons, the samples sent to the DSP, the files on the card, the MIDI response. Timing may differ by an amount too small to notice.
+_Avoid_: byte-exact, identical firmware
+
+**Reader**:
+A session that studies Roland's code and writes only descriptions. It never writes a replacement.
+_Avoid_: analyst, dirty team
+
+**Writer**:
+A session that writes a replacement from descriptions and never sees Roland's code.
+_Avoid_: clean team
+
+**Description**:
+What a part does, in our own words, written by a reader and complete enough for a writer to work from alone.
+_Avoid_: spec, disassembly notes
+
+**Comparison**:
+Running the stock firmware and a build with a replacement through the same scripted sessions in the emulator, to show that they have the same behaviour.
+_Avoid_: byte compare, golden test
+
 ### Samples and pads
 
 **Pad**:

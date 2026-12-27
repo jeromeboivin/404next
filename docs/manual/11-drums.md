@@ -145,7 +145,8 @@ Hold **[SELECT]** and press a key to choose a pattern. Press more keys, one afte
 3. Press **[REC]**. The pattern or chain lands on the pad, cut to its bars, ready to loop.
 
 - A pad that already has a sample asks `rEP` first. [CANCEL] goes back.
-- Hold [EXT SOURCE] + [RESAMPLE] to put only the chosen sound on a pad.
+- Hold [EXT SOURCE] + [RESAMPLE] to put only the chosen sound on a pad. You get a single hit, recorded until it goes
+  silent, not the sound's part of the pattern.
 - **MEMO:** To record the drums with your pads and effects, press [CANCEL] twice while they play, then use the
   sampler's own resampling.
 
