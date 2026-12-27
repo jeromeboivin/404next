@@ -22,6 +22,7 @@ static const char p_steps[] = "/404NEXT/STEPS.PLG";
 static const char p_drums[] = "/404NEXT/DRUMS.PLG";
 static const char p_render[] = "/404NEXT/RENDER.PLG";
 static const char p_generate[] = "/404NEXT/GENERATE.PLG";
+static const char p_convert[] = "/404NEXT/CONVERT.PLG";
 
 /* The slots, by page: PLUGINS in src/tools/build.py. */
 static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
@@ -31,6 +32,7 @@ static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
     { p_drums,     0x0CE3DC54u, 0x17800 },
     { p_render,    0x0CE55454u, 0x3000 },
     { p_generate,  0x0CE58454u, 0x5800 },
+    { p_convert,   0x0CE5DC54u, 0x2000 },
 };
 #define PLG(p) ((struct plg_hdr *)slots[p].base)
 #define SAMPLER (*(volatile const int *)0x0CC1CB8C)     /* 1.07's sampler: 0 idle, 1 armed, 3 recording */
@@ -48,8 +50,8 @@ typedef int (*tickfn)(int ret, int ms);
 #define PTN_EVENT  ((evfn volatile *)0x0C12EFFC)       /* the pattern page's event slot */
 #define SLOT_PTN   18
 
-/* The menu's entries, in CTRL 1's order, and what each shows (by page). The generator isn't: the drums open
-   it. */
+/* The menu's entries, in CTRL 1's order, and what each shows (by page). The generator and the conversion aren't: the drums
+   open them. */
 #define M_N 5
 static const unsigned char m_order[M_N] = { PG_BROWSER, PG_STEPS, PG_SIDECHAIN, PG_DRUMS, PG_RENDER };
 static const char m_name[M_N][4] = { "LIB", "SDC", "STP", "DRU", "RND" };

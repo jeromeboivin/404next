@@ -13,17 +13,17 @@
    - refresh(page): every 100 ms while its page is on, in the UI task: the display and the LEDs are its own.
    - tick(ms): every 100 ms from init on, its page on or not (card access allowed, lock 14 not held). Before a Backup
      Save or Load, once with 1000: what waits to be written is written now.
-   The host's menu is the only way from one page to another, but for the generator, which opens from the
-   drums' page and uses them (drums/api.h). */
+   The host's menu is the only way from one page to another, but for the generator and the conversion, which open from
+   the drums' page and use them (drums/api.h). */
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
 #define PLG_VERSION 5u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
-                                        after a Backup Load. 4: a fifth slot. 5: a sixth; one plugin
-                                        may open and use another */
+                                        after a Backup Load. 4: a fifth slot. 5: two more; one
+                                        plugin may open and use another */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
-enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_GENERATE, PG_N };
+enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_GENERATE, PG_CONVERT, PG_N };
 
 typedef signed char s8;
 struct event { int type; unsigned char id; s8 val; };      /* type 0: a button, val 1 pressed; 1: a knob, 0..127 */

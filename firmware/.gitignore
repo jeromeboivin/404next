@@ -42,4 +42,7 @@ src/firmware/render/*.map
 src/firmware/generator/*.o
 src/firmware/generator/*.elf
 src/firmware/generator/*.map
+src/firmware/convert/*.o
+src/firmware/convert/*.elf
+src/firmware/convert/*.map
 *.PLG

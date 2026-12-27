@@ -375,12 +375,13 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
 # Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
 # (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
-EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x29000, 0x4000
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2B000, 0x4000
 PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
            ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
            ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17800),
            ('render', 'RENDER.PLG', 0x0CE55454, 0x3000),
-           ('generator', 'GENERATE.PLG', 0x0CE58454, 0x5800))
+           ('generator', 'GENERATE.PLG', 0x0CE58454, 0x5800),
+           ('convert', 'CONVERT.PLG', 0x0CE5DC54, 0x2000))
 # 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
 # pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
 # through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.
@@ -1640,6 +1641,9 @@ def build(official):
     # the pattern render sets its pad's speed itself (render.c, VARI_TAB)
     rsrc = open(os.path.join(SRC, 'render', 'render.c')).read()
     assert all(f'){a:#010X})'.replace('0X', '0x') in rsrc for a in (syms['vari_tab'], syms['vari_dirty_ms'])), 'render.c: the speeds'
+    # the conversion sets its pads' mute groups itself (convert.c, MUTE_TAB)
+    csrc = open(os.path.join(SRC, 'convert', 'convert.c')).read()
+    assert f'#define MUTE_TAB   ((unsigned char *){syms["mute_st"] + 4:#010X})'.replace('0X', '0x') in csrc, 'convert.c: the mute groups'
     # how step entry tells a slice's pad (steps.c, st_slice): by the pointers chop mode moves
     rom, plg = (open(os.path.join(SRC, f)).read() for f in ('roland.h', 'plugin.h'))
     for n in ('PADPTR', 'PADINFO'):

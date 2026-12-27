@@ -1,6 +1,6 @@
 //! The generator (`firmware/src/firmware/generator`) in the emulator: it opens from the drums, what it makes is heard,
-//! nothing of it stays but what REC keeps, which DEL undoes, and the rest of the sampler keeps its interrupts and its
-//! floating-point numbers meanwhile.
+//! nothing of it stays but what REC keeps, which DEL undoes and the conversion takes, and the rest of the sampler keeps
+//! its interrupts and its floating-point numbers meanwhile.
 //! Skipped as `drums.rs` is, and without the models' files, which are not in the repository: `GENERATOR_MODELS`, or
 //! `out/small-models/card`.
 
@@ -315,6 +315,46 @@ fn rec_keeps_and_del_undoes() {
         drums_file(&mut m).unwrap() == old,
         "not the drums as they were"
     );
+}
+
+/// From the generator to 1.07's own patterns: REC, CANCEL, and the conversion.
+#[test]
+fn what_it_keeps_converts() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    open(&mut m);
+    m.bus.button(b("FUNC"), true);
+    wait(&mut m, ms(100)).unwrap();
+    make(&mut m);
+    m.bus.button(b("FUNC"), false);
+    tap(&mut m, b("REC")).unwrap();
+    until(&mut m, "don", 1000);
+    tap(&mut m, b("CANCEL")).unwrap();
+    until(&mut m, "P 1", 2000);
+    // That pattern alone, not those the model has follow it.
+    with(&mut m, "PATTERN SELECT", &["1"]);
+    let want = play(&mut m);
+    with(&mut m, "FUNC", &["RESAMPLE"]);
+    until(&mut m, "A--", 3000);
+    tap(&mut m, b("REC")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    tap(&mut m, b("5")).unwrap();
+    tap(&mut m, b("REC")).unwrap();
+    until(&mut m, "Ptn", 60_000);
+    until(&mut m, "P 1", 5000);
+    for _ in 0..2 {
+        tap(&mut m, b("CANCEL")).unwrap();
+        wait(&mut m, ms(300)).unwrap();
+    }
+    tap(&mut m, b("PATTERN SELECT")).unwrap();
+    wait(&mut m, ms(300)).unwrap();
+    m.bus.wsp.take_output();
+    tap(&mut m, b("5")).unwrap();
+    wait(&mut m, ms(2400)).unwrap();
+    let o = m.bus.wsp.take_output();
+    let at = o.iter().position(|f| *f != [0, 0]).expect("silence");
+    assert!(near("converted", &o[at..at + 88_200], &want));
 }
 
 /// While patterns are made, the drums that play are the same to the sample: the interrupt that plays them and the

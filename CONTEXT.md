@@ -97,6 +97,10 @@ _Avoid_: PO-32, Tonic (Teenage Engineering's product)
 Makes new sounds and sets of 12 patterns for the drums on the sampler itself, from two small trained models on the card. What it makes becomes the drums' own sounds and patterns once kept (REC). In the emulator only so far.
 _Avoid_: AI, randomizer (its draws follow what the models learned)
 
+**Conversion**:
+A pattern of the drums, or their chain, made into a sample for each sound and a pattern of 1.07's that plays them.
+_Avoid_: bounce (one sample of the whole pattern), export
+
 **Bounce**:
 A pattern of the drums rendered straight to a pad, without being played.
 _Avoid_: resample (that is Roland's own, which records what plays)
