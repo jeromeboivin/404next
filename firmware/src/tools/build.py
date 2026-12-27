@@ -375,11 +375,12 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
 # Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
 # (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
-EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x23000, 0x4000
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x29000, 0x4000
 PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
            ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
-           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17000),
-           ('render', 'RENDER.PLG', 0x0CE54C54, 0x3000))
+           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17800),
+           ('render', 'RENDER.PLG', 0x0CE55454, 0x3000),
+           ('generator', 'GENERATE.PLG', 0x0CE58454, 0x5800))
 # 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
 # pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
 # through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.
@@ -1288,9 +1289,9 @@ def build_plugin(name, out, base, room):
     """A plugin (plugin.h), from <name>/<name>.c and plugin.ld (the drums: drums.ld): linked for base. Returns the
     file, and the memory it takes in all."""
     fpu = name == 'drums'
-    ld = 'drums.ld' if fpu else '../plugin.ld'
-    f, syms = link_card_file(name, out, CF_FPU if fpu else CF_CARD, ['-T', ld, f'--defsym=PLG_BASE={base:#x}'], base,
-                             ALLOW_FPU if fpu else ALLOW_CARD)
+    ld, floats = 'drums.ld' if fpu else '../plugin.ld', fpu or name == 'generator'
+    f, syms = link_card_file(name, out, CF_FPU if floats else CF_CARD, ['-T', ld, f'--defsym=PLG_BASE={base:#x}'], base,
+                             ALLOW_FPU if floats else ALLOW_CARD)
     end = syms['plg_end']
     if fpu:                                              # its code for the on-chip RAM goes at the file's end
         assert syms['fast_image'] == base + len(f), f'{name}: the on-chip part'

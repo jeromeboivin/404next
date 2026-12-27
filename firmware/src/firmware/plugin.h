@@ -13,15 +13,17 @@
    - refresh(page): every 100 ms while its page is on, in the UI task: the display and the LEDs are its own.
    - tick(ms): every 100 ms from init on, its page on or not (card access allowed, lock 14 not held). Before a Backup
      Save or Load, once with 1000: what waits to be written is written now.
-   The host's menu is the only way from one page to another. */
+   The host's menu is the only way from one page to another, but for the generator, which opens from the
+   drums' page and uses them (drums/api.h). */
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
-#define PLG_VERSION 4u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
-                                        after a Backup Load. 4: a fifth slot */
+#define PLG_VERSION 5u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
+                                        after a Backup Load. 4: a fifth slot. 5: a sixth; one plugin
+                                        may open and use another */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
-enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_N };
+enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_GENERATE, PG_N };
 
 typedef signed char s8;
 struct event { int type; unsigned char id; s8 val; };      /* type 0: a button, val 1 pressed; 1: a knob, 0..127 */
@@ -36,6 +38,8 @@ struct host {
     int  (*import)(const char *path, int pad, int keep);   /* 1.07's import of a WAV or AIFF file onto a pad (0..119),
                                                     keep: 0 deletes the file after. UI task. 0, or -1 not started */
     int  (*importing)(void);                     /* 1 while it runs; then 0, or what 1.07 said went wrong (IMP_) */
+    const struct plg_hdr *(*plugin)(int page);   /* 0 if it isn't there */
+    void (*go)(int page);                        /* to the page of one that is, this one's things put away */
 };
 #define IMP_UNSUPPORTED 4
 #define IMP_NOCARD      19
@@ -49,11 +53,13 @@ struct plg_hdr {
     int  (*event)(void *page, struct event *e);
     int  (*refresh)(void *page);
     void (*tick)(int ms);
+    const void *api;                             /* for other plugins, or 0 */
 };
 /* base, size, sum and end are filled in by src/tools/build.py */
-#define PLUGIN(init, open, event, refresh, tick) \
+#define PLUGIN(init, open, event, refresh, tick) PLUGIN_API(init, open, event, refresh, tick, 0)
+#define PLUGIN_API(init, open, event, refresh, tick, api) \
     __attribute__((section(".ext.header"), used)) const struct plg_hdr ext_header = { \
-        PLG_MAGIC, 0, 0, 0, 0, init, open, event, refresh, tick }
+        PLG_MAGIC, 0, 0, 0, 0, init, open, event, refresh, tick, api }
 
 /* An entry for 1.07 to call, `name`, around the C function `fn` (up to four arguments, an int back): 1.07's calls
    expect MACH and MACL kept, C's don't. */

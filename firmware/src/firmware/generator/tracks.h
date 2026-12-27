@@ -1,0 +1,49 @@
+/* 404Next generator: from what the models make to the drums' sounds and patterns (../drums/bank.h). Integers only.
+
+   The model has 8 parts, each a track of its own; the drums have 4, a sound n playing on track n & 3. So two parts share
+   a track, and where both have a hit the pad from 1 to 4 wins. */
+#ifndef GENERATOR_TRACKS_H
+#define GENERATOR_TRACKS_H
+#include "../drums/bank.h"
+#include "model.h"
+
+/* Pads 1 to 8: main kick, main snare, clap, second kick, second snare, closed hat, open hat, percussion. */
+static const unsigned char gt_part[GN_PARTS] = { 0, 4, 3, 1, 5, 6, 7, 2 };                 /* the model's part, from 0 */
+/* And keys 9 to 16, that no generated pattern plays: tom, cowbell, cymbal, shaker, bass, synth, blip, zap. */
+static const unsigned char gt_type[DR_SOUNDS] = { GN_BD, GN_SD, GN_CLAP, GN_BD, GN_SD, GN_CH, GN_OH, GN_PERC,
+                                                  15, 5, 6, 13, 0, 14, 2, 16 };
+
+/* One slot of a set as a pattern: a hit where its probability is at least `least` (128: one half). Accents and fills are
+   drawn from theirs, the same way each time for the same dice, so that another `least` only adds or takes hits. */
+static void gt_pattern(const struct gn_set *set, int slot, int least, u32 dice, struct dr_pattern *to) {
+    struct dr_pattern p;
+    unsigned char *b = (unsigned char *)&p;
+    int i, pad, s, at;
+    for (i = 0; i < (int)sizeof p; i++) b[i] = 0;
+    dice += (u32)slot * 0x9E3779B9u;
+    for (pad = GN_PARTS - 1; pad >= 0; pad--)                                /* 1 to 4 come last, and win */
+        for (s = at = 0; s < DR_STEPS; s++, at++) {
+            u32 r = gn_random(&dice);
+            const unsigned char *q;
+            if (at == set->length[slot]) at = 0;                             /* a shorter one starts again */
+            q = set->p[slot][gt_part[pad]][at];
+            if (q[GN_HIT] < least || !q[GN_HIT]) continue;
+            p.lane[pad & 3].trig[s] = (unsigned char)((pad >> 2) << 4 | ((r >> 24) < q[GN_ACCENT] ? DR_ACCENT : 0) |
+                                                      ((r >> 16 & 255) < q[GN_FILL] ? 4 : 1));
+        }
+    for (i = 0; i < DR_LANES; i++)
+        for (s = 0; s < DR_STEPS; s++)
+            if (p.lane[i].trig[s] & DR_ACCENT) p.accent[s >> 3] |= (unsigned char)(1 << (s & 7));
+    for (i = 0; i < (int)sizeof p; i++) ((unsigned char *)to)[i] = b[i];
+}
+
+/* The patterns that follow each other with this one among them, as a chain that begins with it; how many. */
+static int gt_chain(const struct gn_set *set, int slot, unsigned char *chain) {
+    int first = slot, last = slot, n = 0, i;
+    while (first > 0 && set->chain >> (first - 1) & 1) first--;
+    while (last < GN_SLOTS - 1 && set->chain >> last & 1) last++;
+    for (i = slot; i <= last; i++) chain[n++] = (unsigned char)i;
+    for (i = first; i < slot; i++) chain[n++] = (unsigned char)i;
+    return n;
+}
+#endif

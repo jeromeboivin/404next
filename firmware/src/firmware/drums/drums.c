@@ -19,9 +19,11 @@
 #include "modem.h"
 #include "kit.h"
 #include "extra_kit.h"
+#include "api.h"
 
 #define BTN_FX1    25            /* FX 1..5 and MFX: 25..30, left to 1.07 */
 #define BTN_RESAMPLE 33
+#define BTN_MARK   36            /* opens the generator, if its file is there */
 #define BTN_BPM    40
 #define BTN_TAP    44
 #define BTN_ACC    19            /* BANK E/J */
@@ -129,7 +131,8 @@ static void dr_command(const volatile u8 *c) {
     case C_TOUCH: de_touch(&E, c[1] == 255 ? -1 : c[1]); break;
     case C_PATTERN:                              /* the chain changed: from its start at the next bar */
         E.chainpos = 255;
-        if (!E.playing) { E.chainpos = 0; E.pat = B.chain[0] & 15; }
+        if (!E.playing) { E.chainpos = 0; E.pat = E.b->chain[0] & 15; }
+        else if (c[1]) E.pat = (u8)(c[1] - 1);   /* until then */
         break;
     }
 }
@@ -547,6 +550,9 @@ static int dr_event(void *page, struct event *e) {
         else if (R_HELD(BTN_ACC)) xfer_receive();
         break;
     case BTN_TAP: tap(); break;
+    case BTN_MARK:
+        if (H->plugin(PG_GENERATE)) { leave(); H->go(PG_GENERATE); }
+        break;
     case BTN_RESAMPLE:
         u.bn = 1; u.bsound = R_HELD(BTN_EXT); u.bars = 1; u.dpad = -1; u.dbank = R_PGET(P_BANK, 0);
         say(u.bsound ? num('S', a.sel + 1) : t_bnc);
@@ -854,4 +860,25 @@ static int dr_init(const struct host *h) {
     return 0;
 }
 
-PLUGIN(dr_init, dr_open, dr_event, dr_refresh, dr_tick);
+/* ------------------------------------------------------------------ for the generator (api.h) */
+
+static void api_use(const struct dr_bank *b) { *(const struct dr_bank *volatile *)&E.b = b ? b : &B; put(C_TOUCH, 255, 0); }
+static void api_play(int on) { put(on ? C_PLAY : C_STOP, 0, 0); }
+static void api_hit(int k) { hit(k, 64); }
+static void api_touch(int k) { put(C_TOUCH, k < 0 ? 255 : k, 0); }
+static void api_rechain(int pat) { put(C_PATTERN, pat + 1, 0); }
+static int api_playing(void) { return E.playing; }
+static int api_pattern(void) { return E.pat & 15; }
+static int api_sounds(int k) { return E.lane[k & 3].snd == k && de_sounds(&E, k & 3); }
+static unsigned api_clock(void) { return a.clock; }
+static void api_keep(const struct dr_bank *b, int chain) {
+    u8 n = B.nchain;
+    copy(&B, b, chain ? (int)sizeof B : (int)sizeof B - DR_CHAIN);
+    if (!chain) B.nchain = n;
+    put(C_TOUCH, 255, 0);
+    changed();
+}
+static const struct drums_api api = { &B, api_use, api_play, api_hit, api_touch, api_rechain, api_playing, api_pattern,
+                                      api_sounds, api_clock, api_keep };
+
+PLUGIN_API(dr_init, dr_open, dr_event, dr_refresh, dr_tick, &api);
