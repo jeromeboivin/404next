@@ -9,3 +9,6 @@ __pycache__/
 
 # Local output: patched files, test cards
 /out/
+
+# Local planning maps and tickets: may hold notes on Roland's code, never committed
+/.scratch/

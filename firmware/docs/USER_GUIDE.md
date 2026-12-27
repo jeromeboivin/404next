@@ -788,7 +788,8 @@ The display draws M as N.
 - **RESAMPLE** (`bnC`): choose the bank and pad (free pads blink), then **REC**. The pattern, or the whole chain, lands on the
   pad cut exactly to its bars, ready to loop. **CTRL 1** makes it go round 1, 2, 4 or 8 times. A pad that has a sample asks
   once more (`rEP`); CANCEL goes back.
-- **EXT SOURCE** held + **RESAMPLE**: the chosen sound alone.
+- **EXT SOURCE** held + **RESAMPLE**: the chosen sound alone, as a single hit recorded until it goes silent, not its part
+  of the pattern.
 - **As it plays:** press CANCEL twice with the drums playing, and use the SP-404's own resampling. It records them with your
   pads and effect.
 
