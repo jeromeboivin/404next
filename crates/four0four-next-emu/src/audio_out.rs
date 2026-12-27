@@ -13,6 +13,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -22,6 +23,23 @@ const MAX_LATENCY: f64 = 0.25;
 /// The audio that must wait before the device plays it, at the start and after the queue ran
 /// dry, in seconds.
 const CUSHION: f64 = 0.1;
+
+/// Errors of the device closer together than this are one hold-up, reported once.
+const HOLD_UP: Duration = Duration::from_secs(1);
+
+/// When the device last reported an error. A computer too busy to fill the device's buffer in
+/// time makes ALSA repeat the same error hundreds of times before the sound comes back.
+#[derive(Default)]
+struct Errors(Option<Instant>);
+
+impl Errors {
+    /// Whether an error at `now` begins a hold-up.
+    fn first(&mut self, now: Instant) -> bool {
+        self.0
+            .replace(now)
+            .is_none_or(|last| now.duration_since(last) >= HOLD_UP)
+    }
+}
 
 /// The frames waiting for the device.
 #[derive(Default)]
@@ -138,6 +156,7 @@ impl AudioOut {
     ) -> Result<Stream, String> {
         let queue = self.feed.queue.clone();
         let channels = config.channels as usize;
+        let mut errors = Errors::default();
         device
             .build_output_stream(
                 *config,
@@ -150,7 +169,11 @@ impl AudioOut {
                         }
                     }
                 },
-                |e| eprintln!("audio output: {e}"),
+                move |e| {
+                    if errors.first(Instant::now()) {
+                        eprintln!("audio output: interrupted, the computer may be too busy ({e})");
+                    }
+                },
                 None,
             )
             .map_err(|e| e.to_string())
@@ -214,6 +237,15 @@ mod tests {
         assert_eq!(q.frames.len(), 2, "nothing taken while waiting");
         q.frames.push_back(one);
         assert_eq!(q.next(), one);
+    }
+
+    #[test]
+    fn a_hold_up_is_reported_once() {
+        let (mut e, t) = (Errors::default(), Instant::now());
+        let at = |ms| t + Duration::from_millis(ms);
+        assert!(e.first(at(0)));
+        assert!(!e.first(at(1)) && !e.first(at(900)) && !e.first(at(1800)));
+        assert!(e.first(at(2800)), "a second of quiet: another one");
     }
 
     /// Plays a 440 Hz tone on the host's output for 3 s: run by hand with `--ignored`, listening.
