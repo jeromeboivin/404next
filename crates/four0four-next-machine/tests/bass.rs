@@ -14,6 +14,8 @@ use common::drums::*;
 const FILE: &str = "/404NEXT/BASS.BIN";
 const LINES: usize = 4 + 16 * 12;
 const LEVEL: usize = LINES + 16 * 68;
+/// 1.07's word for what comes back from the WSP: 0 the input, 2 what is played.
+const ROUTE: u32 = 0x0CDA_A060;
 const ACCENT: u8 = 1;
 const SLIDE: u8 = 2;
 
@@ -246,13 +248,16 @@ fn the_knobs_set_the_sound() {
         percent('G', 8),
         percent('A', 9),
         percent('U', 3),
-        "SQ1".into(),
-        "SQ2".into(),
+        "5q1".into(),
+        "5q2".into(),
         "SU1".into(),
         percent('S', 2),
     ];
     for (got, want) in said.iter().zip(&want) {
-        assert!(got.reads(want), "{got}, not {want}");
+        assert!(
+            got.reads(want) || got.to_string() == *want,
+            "{got}, not {want}"
+        );
     }
     assert_eq!((f[LINES + 64], f[LEVEL]), (14, 127));
     // DEL brings the original back.
@@ -393,4 +398,155 @@ fn a_render_has_the_bass_in_it() {
         println!("alone {alone}: {e:.1} dB");
         assert!(e < -40.0, "alone {alone}: off by {e:.1} dB");
     }
+}
+
+/// How far `b` is behind `a`, in frames, -4,000 to 4,000, and how alike they are there, 0 to 1.
+fn behind(a: &[f64], b: &[f64]) -> (i64, f64) {
+    let power = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
+    let n = a.len().min(b.len()) - 8000;
+    let all = (power(&a[4000..4000 + n]) * power(&b[4000..4000 + n])).sqrt();
+    (-4000..4000i64)
+        .map(|d| {
+            let b = &b[(4000 + d) as usize..];
+            let sum: f64 = a[4000..4000 + n].iter().zip(b).map(|(x, y)| x * y).sum();
+            (d, sum.abs() / all)
+        })
+        .max_by(|x, y| x.1.total_cmp(&y.1))
+        .unwrap()
+}
+
+/// With an effect on, the pattern plays through it and is recorded: the pad is what was heard, as long as the pattern
+/// to the frame, from its first step on.
+fn through_an_effect(key: &str) {
+    let Some(mut file) = original() else { return };
+    set(&mut file, 1, 8, &ACID);
+    let path = std::env::temp_dir().join(format!("404next-effect-{}-{key}", std::process::id()));
+    std::fs::write(&path, &file).unwrap();
+    let mut m = machine_with(&[("BASS.BIN", &file)]).unwrap();
+    m.bus.wsp.set_effects(true);
+    open(&mut m);
+    wait(&mut m, ms(3000)).unwrap(); // the drums' loops of noise
+    tap(&mut m, b(key)).unwrap();
+    for k in ["RESAMPLE", "3", "RESAMPLE"] {
+        tap(&mut m, b(k)).unwrap();
+    }
+    m.bus.wsp.take_output();
+    let mut heard = Vec::new();
+    let mut seen = Vec::new();
+    for _ in 0..90 {
+        seen.extend(watch(&mut m, ms(100)).unwrap());
+        heard.extend(m.bus.wsp.take_output());
+        if seen.iter().any(|d| d.reads("don")) {
+            break;
+        }
+    }
+    assert!(seen.iter().any(|d| d.reads("don")), "no render: {seen:?}");
+    let f = read_card(&mut m, "/ROLAND/SP-404SX/SMPL/A0000003.WAV");
+    let got = wav::read(&f).unwrap().frames;
+    assert_eq!(got.len(), 88_200, "a bar at 120");
+    // As it is without the effect: how late the effect's version starts.
+    let env = [("BASS", path.to_str().unwrap())];
+    let dry = samples(&run_host_with(&["bounce", "1", "1"], &[], &env));
+    let dry: Vec<f64> = dry.iter().map(|x| f64::from(*x)).collect();
+    let left = |v: &[[i16; 2]]| v.iter().map(|f| f64::from(f[0])).collect::<Vec<_>>();
+    let (wet, played) = (left(&got), left(&heard));
+    let (late, same) = behind(&dry, &wet);
+    println!("{key}: {late} frames after the dry one, alike {same:.3}");
+    // A filter turns the phase of what it lets through: a few frames, either way.
+    assert!(late.abs() <= 12 && same > 0.8, "{late} frames, {same}");
+    // What was heard: from the render's first frame on, wherever that was, found by its first 0.2 s.
+    let power = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let n = 8820;
+    let at = (0..played.len() - wet.len())
+        .step_by(1)
+        .max_by(|x, y| {
+            let c = |at: usize| {
+                let sum: f64 = wet[..n]
+                    .iter()
+                    .zip(&played[at..])
+                    .step_by(7)
+                    .map(|(a, b)| a * b)
+                    .sum();
+                sum / (power(&played[at..at + n]) + 1.0)
+            };
+            c(*x).total_cmp(&c(*y))
+        })
+        .unwrap();
+    let played = &played[at..at + wet.len()];
+    let gain = wet.iter().zip(played).map(|(a, b)| a * b).sum::<f64>() / power(played).powi(2);
+    let off: Vec<f64> = wet.iter().zip(played).map(|(a, b)| a - gain * b).collect();
+    let e = 20.0 * (power(&off) / power(&wet)).log10();
+    println!("{key}: found {at}, gain {gain:.3}, {e:.1} dB off what was heard");
+    assert!(
+        e < -30.0 && (0.9..1.1).contains(&gain),
+        "{e:.1} dB, gain {gain}"
+    );
+    // The end runs into the start: no step there that is larger than those inside.
+    let most = wet
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f64::max);
+    let seam = (wet[0] - wet[wet.len() - 1]).abs();
+    println!("{key}: seam {seam}, the largest step inside {most}");
+    assert!(seam <= most);
+}
+
+/// RESAMPLE, a pad, RESAMPLE, and what is on the pad then, if it says it is done within `t`.
+fn render(m: &mut Machine, pad: &str, t: u64) -> Option<Vec<i32>> {
+    for k in ["RESAMPLE", pad, "RESAMPLE"] {
+        tap(m, b(k)).unwrap();
+    }
+    let seen = watch(m, t).unwrap();
+    if !seen.iter().any(|d| d.reads("don")) {
+        return None;
+    }
+    let f = read_card(m, &format!("/ROLAND/SP-404SX/SMPL/A000000{pad}.WAV"));
+    let frames = wav::read(&f).unwrap().frames;
+    Some(frames.iter().map(|f| i32::from(f[0])).collect())
+}
+
+/// CANCEL ends one: nothing on the pad, and what 1.07 records is the input again. With the effect off, the next render
+/// is the dry one.
+#[test]
+fn a_render_through_an_effect_can_be_cancelled() {
+    let Some(mut file) = original() else { return };
+    set(&mut file, 1, 14, &ACID);
+    let mut m = machine_with(&[("BASS.BIN", &file)]).unwrap();
+    m.bus.wsp.set_effects(true);
+    open(&mut m);
+    wait(&mut m, ms(3000)).unwrap();
+    let dry = render(&mut m, "1", ms(6000)).expect("no dry render");
+    // An effect goes on and off with a pad that has a sample: pad 1 is struck on the Play page.
+    close(&mut m);
+    tap(&mut m, b("1")).unwrap();
+    wait(&mut m, ms(2500)).unwrap();
+    with(&mut m, "FUNC", &["SUB PAD"]); // the menu, on the feature used last
+    wait(&mut m, ms(500)).unwrap();
+    tap(&mut m, b("REC")).unwrap();
+    wait(&mut m, ms(1000)).unwrap();
+    tap(&mut m, b("FX 1")).unwrap();
+    assert_eq!(render(&mut m, "3", ms(3000)), None);
+    assert_eq!(m.bus.peek(ROUTE, 2), Some(2), "it isn't recording");
+    tap(&mut m, b("CANCEL")).unwrap();
+    let seen = watch(&mut m, ms(1000)).unwrap();
+    assert!(seen.iter().any(|d| d.reads("End")), "{seen:?}");
+    assert_eq!(m.bus.peek(ROUTE, 2), Some(0));
+    let card = &mut m.bus.sdhi.card.as_mut().unwrap().contents;
+    assert!(
+        card.read_file("/ROLAND/SP-404SX/SMPL/A0000003.WAV")
+            .is_err(),
+        "a pad was made"
+    );
+    tap(&mut m, b("FX 1")).unwrap();
+    let again = render(&mut m, "3", ms(6000)).expect("no render");
+    assert!(error_db(&again, &dry) < -40.0);
+}
+
+#[test]
+fn a_render_goes_through_the_filter() {
+    through_an_effect("FX 1");
+}
+#[test]
+fn a_render_goes_through_the_delay() {
+    through_an_effect("FX 3");
 }

@@ -1,7 +1,5 @@
 //! What the tests of the drums' page share: a machine with the build on its card, the engine compiled for this computer,
 //! and the page's buttons.
-#![allow(dead_code)]
-
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

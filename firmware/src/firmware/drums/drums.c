@@ -219,11 +219,14 @@ static __attribute__((noinline)) void modem_receive(void) {
     if (rx.state == MDR_DONE || rx.state == MDR_BAD) a.receiving = 0;
 }
 
+#include "capture.h"
+
 /* Adds n frames to the first bus of the block 1.07's mixer just wrote. Through dr_fp. */
 static void dr_mix(int block, int n) {
     short *out = (short *)block;
     float g = (float)(int)B.level * UNIT;
     int i, v, t;
+    if (cap.on) { cap_mix(out, n); return; }
     if (a.made) { a.made = 0; de_touch(&E, -1); }
     while (cmd.rd != cmd.wr) { dr_command(cmd.q[cmd.rd & 31]); cmd.rd++; }
     for (i = 0; i < n; i++) buf[i] = 0.0f;
@@ -244,7 +247,7 @@ static void dr_mix(int block, int n) {
 }
 
 static int dr_busy(void) {
-    return cmd.rd != cmd.wr || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
+    return cmd.rd != cmd.wr || cap.on || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
 }
 #ifdef DRUMS_MEASURE             /* a test build, with a stopwatch: ../drumtest */
 #define ME(x) x
@@ -491,6 +494,7 @@ static void xfer_stop(void) { a.sending = 0; a.receiving = 0; u.xfer = 0; }
 /* ---- a bounce's pad, as the browser asks for it */
 static int bounce_event(int id) {
     int pad = u.dbank * 12 + u.dpad;
+    if (u.bn == 3 && id == BTN_CANCEL) cap.quit = 1;
     if (u.bn >= 3) return 0;
     if (id == BTN_CANCEL) { u.bn--; return 0; }
     if (id >= BTN_BANK && id < BTN_BANK + 5) {
@@ -670,7 +674,7 @@ static int dr_refresh(void *page) {
         } else say(t_err);
     }
     if (u.bn == 4) {
-        if (u.err || H->import(wav_path, u.dbank * 12 + u.dpad, 0)) { u.bn = 0; say(t_ful); }
+        if (u.err || H->import(wav_path, u.dbank * 12 + u.dpad, 0)) { u.bn = 0; say(u.err == BE_LOST ? t_err : u.err == BE_QUIT ? t_end : t_ful); }
         else u.bn = 5;
     } else if (u.bn == 5 && (r = H->importing()) != 1) {
         u.bn = 0;
@@ -736,18 +740,8 @@ static void save(void) {
    round once, so what still sounds at the end is in at the start, and it loops without a seam. A sound alone: until it
    is silent. As loud from a pad at level 127 as it is here. Through dr_fp, 32 frames at a time. */
 #define SHORTEST 8192            /* frames, with silence after: 1.07's import refuses a sample of a few hundredths of a second */
-#define LOUD (UNIT * 1024.0f / 127.0f)
-#define KNEE 24000.0f            /* bend(), for a render with the bass in it */
 static struct { short *w; int n, left, pre, at; u8 bar; struct dr_take *one; } bo;     /* one: the sound alone, or 0; at: its
                                                                                           frames so far */
-/* Drums and bass together can go over a sample's top where neither does alone: rounded off above KNEE, not cut. */
-DM_INLINE float bend(float x) {
-    float a = dm_abs(x), r = 32767.0f - KNEE;
-    if (a <= KNEE) return x;
-    a = dm_min((a - KNEE) * (0.5f / r), 1.0f);
-    a = KNEE + r * a * (2.0f - a);
-    return x < 0.0f ? -a : a;
-}
 static void bounce_block(int x, int y) {
     float g = (float)(int)B.level * LOUD;
     int i, b, v;
@@ -781,8 +775,10 @@ static int b_heard(void) {
         for (k = 0; k < DR_STEPS; k++) if (BB.line[B.chain[i]].step[k].note) return 1;
     return 0;
 }
-static void bounce_start(int x, int y) {
-    (void)x; (void)y;
+/* pre: how many bars go by before the first that is kept. */
+static void bounce_start(int pre, int y) {
+    int n, last = B.nchain * u.bars;
+    (void)y;
     de_init(&E2, &B);
     E2.dx = dx_kit; E2.mem = mem;
     E2.pat = E.pat;
@@ -802,15 +798,17 @@ static void bounce_start(int x, int y) {
         if (u.bsound == 2) E2.mute = 15;
     }
     de_start(&E2);
-    E2.bass.round = E2.bass.last = (u32)(B.nchain * u.bars);           /* the round before the first draws as the last does */
-    if (B.nchain > 1) { E2.chainpos = (u8)(B.nchain - 1); E2.pat = B.chain[E2.chainpos]; }     /* the last one first */
-    bo.pre = 1; bo.left = B.nchain * u.bars;
+    for (n = last - pre; n < 0; ) n += last;     /* they are the end's: its patterns, and its chances */
+    E2.bass.round = (u32)(n + 1); E2.bass.last = (u32)last;
+    while (n >= B.nchain) n -= B.nchain;
+    if (B.nchain > 1) { E2.chainpos = (u8)n; E2.pat = B.chain[n]; }
+    bo.pre = 1; bo.left = last;
 }
 
-/* The 4-sample blocks of n bars after the first one, as de_render counts them. */
-static unsigned bars_blocks(int n) {
+/* The 4-sample blocks of n bars after the first `pre`, as de_render counts them. */
+static unsigned bars_blocks(int pre, int n) {
     unsigned frac = 1u << 20, inc = DE_INC(B.bpm), blocks = 0;
-    int ticks = -1, from = DR_BAR, to = DR_BAR * (n + 1);              /* tick 0 comes with the first block */
+    int ticks = -1, from = DR_BAR * pre, to = from + DR_BAR * n;             /* tick 0 comes with the first block */
     for (;;) {
         frac += inc;
         ticks += (int)(frac >> 20);
@@ -826,7 +824,7 @@ static void me_bounce(void) {
     unsigned t;
     unsigned short from;
     E.pat = 1; B.nchain = 1; B.chain[0] = 1; bo.one = 0; u.bars = 1;
-    dr_fp(bounce_start, 0, 0);
+    dr_fp(bounce_start, 1, 0);
     for (bo.w = w; bo.left; ) {
         bo.n = 0;
         from = ME_NOW();
@@ -838,10 +836,10 @@ static void me_bounce(void) {
 #endif
 
 static void put32le(u8 *p, unsigned v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
+static const u8 wav_head[44] = { 'R','I','F','F', 0,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
+                                   0x44,0xAC,0,0, 0x88,0x58,1,0, 2,0, 16,0, 'd','a','t','a', 0,0,0,0 };
 /* Of the pattern (one 0) or a sound; without writing it, only what one says of it. 0, or -1. */
 static int bounce(struct dr_take *one, int write) {
-    static const u8 head[44] = { 'R','I','F','F', 0,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
-                                 0x44,0xAC,0,0, 0x88,0x58,1,0, 2,0, 16,0, 'd','a','t','a', 0,0,0,0 };
     static short w[WAV_BUF / 2];
     static u8 hd[44];
     unsigned total = 0;
@@ -849,10 +847,10 @@ static int bounce(struct dr_take *one, int write) {
     bo.one = one;
     /* The length goes in the header, and 1.07's file calls have no way back to it: a pattern's is counted from the tempo,
        a sound alone is made twice, the first time only to see how long it is. */
-    total = one ? one->frames * 2 : bars_blocks(B.nchain * u.bars) * 8;
+    total = one ? one->frames * 2 : bars_blocks(1, B.nchain * u.bars) * 8;
     for (pass = total ? 1 : 0; pass < 1 + write; pass++) {
         if (pass) {
-            copy(hd, head, 44);
+            copy(hd, wav_head, 44);
             put32le(hd + 4, 36 + total); put32le(hd + 40, total);
             R_LOCK(14);
             fd = R_CREATE(wav_path);
@@ -862,7 +860,7 @@ static int bounce(struct dr_take *one, int write) {
             if (i != 44) { R_CLOSE(fd); return -1; }
         } else fd = -1;
         bo.w = w; bo.n = 0;
-        dr_fp(bounce_start, 0, 0);
+        dr_fp(bounce_start, 1, 0);
         while (bo.left) {
             dr_fp(bounce_block, 0, 0);
             if (bo.n > WAV_BUF / 2 - FRAMES || !bo.left) {
@@ -885,11 +883,98 @@ static int bounce(struct dr_take *one, int write) {
     R_UNLOCK(14);
     return 0;
 }
+
+/* The pattern through the effect that is on: capture.h. The bounce's error, 0 fine. */
+static int cap_quiet(void) {                     /* until all is quiet, 4 s at most; how loud it is still */
+    int i, m, was = 0x7FFFFFFF;
+    for (i = 0; i < 40; i++) {
+        cap.peak = 0;
+        R_DELAY(100);
+        m = cap.peak;
+        if (m < 32 || (i > 20 && m >= was)) break;                     /* an effect that hisses stays as it is */
+        was = m;
+    }
+    return m;
+}
+static int cap_delay(void) {                     /* in frames, -1 if it can't be told */
+    int noise = cap_quiet(), late;
+    for (cap.click = 64; cap.click <= 4096; cap.click <<= 2) {         /* 8 times that, played */
+        cap.on = CAP_CLICK;
+        R_DELAY(120);
+        late = cap.at - (int)cap.first;
+        if (cap.on == CAP_WAIT && cap.peak > 4 * noise + 128 && late >= 0 && late < CAP_SEEK) return late;
+    }
+    return -1;
+}
+static int capture(void) {
+    static u8 hd[44];
+    int fd, i, n, late, pre, err = BE_LOST;
+    short *w;
+    if (!(cap.ring = R_MALLOC(CAP_RING * 4))) return BE_FULL;
+    for (i = 0; i < 150 && (de_active(&E) || bv_active(&E.bass.v)); i++) R_DELAY(20);
+    for (i = 0; i < 120; i++) R_STOPPAD(i);
+    cap.quit = cap.lost = 0;
+    cap.clock = cap.got = cap.took = 0;
+    R_FXSET(4, 2);
+    cap.on = CAP_HEAR;
+    R_DELAY(100);
+    late = cap_delay();
+    if (late < 0) goto out;
+    for (pre = 0, i = B.bpm; i > 0; i -= 60) pre++;                    /* 4 s before it: the effect's own tail is in */
+    late += (int)bars_blocks(0, pre) * 4;
+    cap.total = bars_blocks(pre, B.nchain * u.bars) * 4;
+    copy(hd, wav_head, 44);
+    hd[22] = 2; hd[32] = 4;                      /* stereo */
+    put32le(hd + 28, 44100 * 4);
+    put32le(hd + 4, 36 + cap.total * 4); put32le(hd + 40, cap.total * 4);
+    err = BE_FULL;
+    R_LOCK(14);
+    fd = R_CREATE(wav_path);
+    n = fd < 0 ? 0 : R_WRITE(fd, hd, 44);
+    R_UNLOCK(14);
+    if (fd < 0) goto out;
+    if (n != 44) goto end;
+    bo.one = 0;
+    dr_fp(bounce_start, pre, 0);
+    cap.on = CAP_HEAR;
+    n = (int)cap.clock;
+    while ((int)cap.clock == n) ;                /* a block just went by: there is time to say when it starts */
+    cap.first = cap.clock + (unsigned)late;
+    cap.on = CAP_PLAY;
+    while (cap.took < cap.total) {
+        err = cap.lost ? BE_LOST : BE_QUIT;
+        if (cap.lost || cap.quit) goto end;
+        n = (int)(cap.got - cap.took);
+        if (n < 4096 && cap.got < cap.total) { R_DELAY(10); continue; }
+        i = (int)(cap.took & (CAP_RING - 1));
+        if (n > 4096) n = 4096;
+        if (n > CAP_RING - i) n = CAP_RING - i;
+        w = cap.ring + i * 2;
+        for (i = 0; i < n * 2; i++) w[i] = (short)((unsigned)(unsigned short)w[i] >> 8 | (unsigned)(unsigned short)w[i] << 8);
+        R_LOCK(14);
+        i = R_WRITE(fd, w, n * 4);
+        R_UNLOCK(14);
+        err = BE_FULL;
+        if (i != n * 4) goto end;
+        cap.took += (unsigned)n;
+    }
+    err = 0;
+end:
+    R_LOCK(14);
+    R_CLOSE(fd);
+    R_UNLOCK(14);
+out:
+    cap.on = CAP_OFF;
+    R_FXSET(4, 0);
+    R_FREE(cap.ring);
+    return err;
+}
+
 /* What the page asked for. */
 static void bounce_page(void) {
     struct dr_take t;
     t.key = a.sel; t.pitch = B.knob[a.sel][0]; t.morph = B.knob[a.sel][1]; t.vel = 64; t.frames = 0;
-    u.err = bounce(u.bsound == 1 ? &t : 0, 1);
+    u.err = u.bsound != 1 && R_FXGET(1) ? capture() : bounce(u.bsound == 1 ? &t : 0, 1);
 }
 
 /* The sections' loops of noise, once the page was opened: about 40 ms of each 100 ms tick until all are made, each call a
