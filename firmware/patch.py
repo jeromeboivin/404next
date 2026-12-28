@@ -61,7 +61,7 @@ def main():
     print(f'{data["name"]} v{data["release"]} written to {a.output}')
     print(f'SHA-256 {data["output"]["sha256"]}')
     print('Copy it to the root of an SD card formatted by the SP-404SX/A and power on (see docs/INSTALL.md).')
-    files = ', '.join(['BROWSER.BIN', *sorted(data.get('plugins', {}))])
+    files = ', '.join(['BROWSER.BIN', *sorted(data.get('plugins', {})), *sorted(data.get('models', {}))])
     print(f'Then put {files} of the same version, from the release page, in the card\'s /404NEXT folder.')
 
 
