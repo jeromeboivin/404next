@@ -94,7 +94,7 @@ The plugin with a drum synth and sequencer of its own, after the PO-32's. Its **
 _Avoid_: PO-32, Tonic (Teenage Engineering's product)
 
 **Generator**:
-Makes new sounds and sets of 12 patterns for the drums on the sampler itself, from two small trained models on the card. What it makes becomes the drums' own sounds and patterns once kept (REC). In the emulator only so far.
+Makes new sounds and sets of 12 patterns for the drums on the sampler itself, from two small trained models on the card. What it makes becomes the drums' own sounds and patterns once kept (REC).
 _Avoid_: AI, randomizer (its draws follow what the models learned)
 
 **Conversion**:

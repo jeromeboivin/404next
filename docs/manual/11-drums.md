@@ -150,6 +150,21 @@ Hold **[SELECT]** and press a key to choose a pattern. Press more keys, one afte
 - **MEMO:** To record the drums with your pads and effects, press [CANCEL] twice while they play, then use the
   sampler's own resampling.
 
+## Turning it into samples and a pattern
+
+> **New, not in 3.10.** The card also needs `CONVERT.PLG`.
+
+Makes a sample of each sound, and one of the sampler's own patterns that plays them.
+
+1. Choose the pattern, then hold **[SHIFT]** and press **[RESAMPLE]**. The display shows `PAd`, then the bank.
+2. Choose a bank with the bank buttons. The pads it will use blink. Press **[REC]**.
+3. The display shows `Ptn`. Press the pad for the pattern, then **[REC]**. It takes 10 to 15 seconds, then shows `don`.
+
+- If a pad or the pattern is already used, it asks `rEP`. [REC] replaces it, [CANCEL] goes back.
+- Sounds 1 to 8 always go to pads 1 to 8, so several patterns of the same kit can share a bank.
+- The 16 effects are not carried over. A plain hit is the accented sample played softer, so it can sound a little different.
+- The tempo becomes the one of all the sampler's patterns, 200 at most.
+
 ## Playing with the sampler's patterns
 
 Hold BANK [E/J] and press [TIME/BPM]. The display shows `SYN` and the drums start, stop and keep time with the

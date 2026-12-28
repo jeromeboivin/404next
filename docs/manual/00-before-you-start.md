@@ -24,6 +24,8 @@ Some functions live in files on the SD card, in a folder named `404NEXT` at the 
 | `SIDECHN.PLG` | [Sidechain](10-sidechain.md) | Version 3.10 |
 | `DRUMS.PLG` | [Drums](11-drums.md) | Version 3.10 |
 | `RENDER.PLG` | [Pattern render](12-pattern-render.md) | Version 3.10 |
+| `CONVERT.PLG` | [Drums turned into samples and a pattern](11-drums.md#turning-it-into-samples-and-a-pattern) | Not released yet |
+| `GENERATE.PLG`, `GENDRUMS.MDL`, `GENPATS.MDL` | [Generator](14-generator.md) | Not released yet |
 
 - Varispeed, chromatic mode, mute groups, chop mode, pan and live resample need no file.
 - A file you leave out only takes its own function away.

@@ -14,7 +14,7 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 ## 404Next v3.10 (the move to EXTRAfirmware v2.41)
 
 **Confirmed on hardware** (the owner's SP-404A, 2026-12-26, update file `0d782a37…`): all 24 checks of the robot's test
-([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French), where a robot on the test
+([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md)), where a robot on the test
 card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. It doesn't press the real buttons or hear the
 outputs: for those the owner played 3.10 with their own sounds afterwards, and found everything good. Not covered by these tests: an SP-404SX,
 MIDI, and the exchange with a real PO-32. What the sections of v2.41 and v2.40 below confirm was
