@@ -95,10 +95,10 @@ LED_RANGE, LED_RANGE_OLD, LED_RANGE_NEW = 0x0C0CBF0C, bytes.fromhex('e406 3346 8
 REFRESH_RANGE, REFRESH_OLD, REFRESH_NEW = 0x0C0CC0E6, bytes.fromhex('e402 73fb 3346 890e'), 0xE403
 # Version screen (hold MARK at power-on): Roland's text routine 0x0C0F112C turns the version number 107 into
 # digits by adding '0'. The number itself (0x0C0F1128, also read by the removed test pages) stays 107; only
-# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x31 = '1', first digit 1 + 0x32 = '3': 3.10.
+# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x32 = '2', first digit 1 + 0x32 = '3': 3.20.
 # (src/tools/make_patch_data.py reads the release back from these three instructions.)
 VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x7029),   # add #48,r0 -> add #41,r0 (ones digit: '7' -> '0')
-                (0x0C0F115A, 0x7030, 0x7031),   # add #48,r0 -> add #49,r0 (tens digit: '0' -> '1')
+                (0x0C0F115A, 0x7030, 0x7032),   # add #48,r0 -> add #50,r0 (tens digit: '0' -> '2')
                 (0x0C0F116C, 0x7030, 0x7032))   # add #48,r0 -> add #50,r0 (hundreds digit: '1' -> '3')
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
 # (section, start, end, vtable slot, the same page's `return 0` method). An area made of a page's consecutive
@@ -375,13 +375,13 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
 # Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
 # (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
-EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2B000, 0x4000
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2C000, 0x4000
 PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
            ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
            ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17800),
            ('render', 'RENDER.PLG', 0x0CE55454, 0x3000),
-           ('generator', 'GENERATE.PLG', 0x0CE58454, 0x5800),
-           ('convert', 'CONVERT.PLG', 0x0CE5DC54, 0x2000))
+           ('generator', 'GENERATE.PLG', 0x0CE58454, 0x6800),
+           ('convert', 'CONVERT.PLG', 0x0CE5EC54, 0x2000))
 # 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
 # pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
 # through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.

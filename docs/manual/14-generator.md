@@ -2,8 +2,8 @@
 
 [Contents](README.md)
 
-> **New, not in 3.10.** Its first functions passed a test on one SP-404A. Redoing one pattern and the three knobs have
-> only been tried in the emulator.
+> **New in 3.20.** Its first functions passed a test on one SP-404A. Redoing one pattern and the three knobs
+> have only been tried there briefly, by hand.
 
 Makes new sounds and patterns for the [drums](11-drums.md), on the sampler itself. You try them, and nothing changes
 until you press [REC]. What you keep becomes the drums' own sounds and patterns.

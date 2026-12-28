@@ -3630,7 +3630,8 @@ On the SP-404A, 2026-12-26: all 14 pass. The pads' lights and the real buttons a
 - **Daring** (CTRL 2) is the spread of the draws: 0.3, 1 in the middle, 1.6. Measured over 60 kits each: at 2, 2.7 % of the drums can't be
   heard; at 1.6, 0.4 %. **Density** (CTRL 3) is the probability a hit needs, from 250 to 17 of 255: 15 to 50 hits a pattern, 31 in the
   middle. **Type** (CTRL 1): 17 of the model's 18, `other` left out.
-- `GENERATE.PLG` takes 22,228 of its 22,528 bytes: the next thing added needs a larger slot, and so another update file.
+- `GENERATE.PLG` took 22,228 of its 22,528 bytes. 3.20 needs a new update file anyway (its version text), so its slot grew by 4 KB, to 26,624, and
+  what is added after the release can fit without another one. `EXT_VERSION` and `PLG_VERSION` went from 5 (test builds only) to 6.
 
 ## The generator's test, and what it found
 

@@ -3,7 +3,7 @@
 This directory is a hard fork of **SP-404SX/A EXTRAfirmware** (MIT, see `LICENSE` here):
 
 - Upstream: https://github.com/good-scoop-labs/sp-404sx-extrafirmware
-- Base: commit `7da413f00bdcb88ed97c1a53965b065ff4ffc741` (2026-12-21), release v2.41, for 404Next 3.10. Imported
+- Base: commit `7da413f00bdcb88ed97c1a53965b065ff4ffc741` (2026-12-21), release v2.41, for 404Next 3.10 and 3.20. Imported
   unchanged in one commit of this repository's history ("Import EXTRAfirmware v2.41, unchanged"), our changes after it
 - Before that: commit `b486e781c4c7403ef9c265552bf87dae47cc40f4` (2026-11-16), release v2.30, for 404Next 3.00
 - Released under our own name, **404Next**, from v3.00 (the sample browser); we use upstream's name only to credit it
@@ -20,7 +20,7 @@ patchers, the host tests, and the reverse-engineering notes behind them.
 **Ours:**
 
 - `src/firmware/ext.c`, `ext.h`: the loader for the files on the card
-- `src/firmware/browser/`, `sidechain/`, `steps/`, `drums/`, `render/`, `plugin.h`, `plugin.ld`: the menu, the sample browser and the
+- `src/firmware/browser/`, `sidechain/`, `steps/`, `drums/`, `render/`, `generator/`, `convert/`, `plugin.h`, `plugin.ld`: the menu, the sample browser and the
   plugins; `drumtest/`, `probe/` and `robot/`: test builds
 - Live resample: `LIVE_RESAMPLE` in `src/tools/build.py`, and in `src/firmware/feat/chroma.c` the pattern that plays on
   where upstream stops it; in `src/firmware/feat/resmp.c`, a pattern started with the recording without an armed wait,

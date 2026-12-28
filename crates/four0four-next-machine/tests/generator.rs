@@ -557,7 +557,7 @@ fn it_works_in_the_background() {
     tap(&mut m, b("SUB PAD")).unwrap();
     wait(&mut m, ms(300)).unwrap();
     let mut alone = m.clone();
-    let slot = 0x0CE5_8454..0x0CE5_DC54u32;
+    let slot = 0x0CE5_8454..0x0CE5_EC54u32;
     m.bus.wsp.take_output();
     alone.bus.wsp.take_output();
     let began = m.bus.now;

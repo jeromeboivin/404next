@@ -10,9 +10,9 @@ into equal slices across its bank's pads, per-pad **mute groups** (choke), per-p
 that plays WAV and AIFF files from a library on the card and loads them onto any pad, without a computer. Patterns
 record chromatic notes and slices, and Roland's backups keep these settings.
 
-> **Current release: v3.10** (the version screen shows `3.10`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `0d782a37092566ca6c4e1f7f8388b6233c2f6c8bed782571619de096e164b627`.
-> The files for the card, `BROWSER.BIN` and the four `.PLG`, are on the release page; [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card) has
+> **Current release: v3.20** (the version screen shows `3.20`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16`.
+> The files for the card, `BROWSER.BIN`, the six `.PLG` and the two `.MDL`, are on the release page; [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card) has
 > their SHA-256.
 
 ## What it adds
@@ -125,10 +125,14 @@ sample asks for one more REC before it is replaced; protected banks are refused 
 
 Each is a file next to `BROWSER.BIN`; CTRL 1 chooses it in the menu, REC enters it.
 
-- **Step entry** (`StP`, `STEPS.PLG`): write a pattern step by step on the pads, with slices, triplets, swing, ties and ratchets.
+- **Step entry** (`StP`, `STEPS.PLG`): write a pattern step by step on the pads, with slices, triplets, swing, ties, ratchets and
+  probabilities.
 - **Sidechain** (`SdC`, `SIDECHN.PLG`): one or more pads turn the others down while they sound.
 - **Drums** (`drU`, `DRUMS.PLG`; a prototype): a drum machine inspired by and compatible with the PO-32, with 16 sounds, 16 patterns and 16
-  effects, and new synthesis of its own: metal and partials sections.
+  effects, and new synthesis of its own: metal and partials sections. With `CONVERT.PLG`, a pattern of theirs becomes samples on the pads and
+  one of the SP-404's own patterns.
+- **Generator** (MARK on the drums' page; `GENERATE.PLG`, `GENDRUMS.MDL`, `GENPATS.MDL`): new drum sounds and patterns, made on the SP-404 by
+  two small trained models.
 - **Pattern render** (`rnd`, `RENDER.PLG`): a pattern onto an empty pad, ready to loop, in silence and faster than it plays. It is dry: no
   effects, sidechain or drums.
 
@@ -151,7 +155,7 @@ This repository contains **no Roland code**. You make the firmware file from Rol
      # -> out/sp404sx_up.bin
      ```
 3. Install it like a normal Roland update: see [docs/INSTALL.md](docs/INSTALL.md).
-4. For the features menu, put `BROWSER.BIN` and every `.PLG` of the same version, from the
+4. For the features menu, put `BROWSER.BIN`, every `.PLG` and the two `.MDL` of the same version, from the
    [release page](https://github.com/jeromeboivin/404next/releases), in `/404NEXT/` on the card. (3.00 has `BROWSER.BIN` only.)
 
 Both patchers refuse any file that is not the official 1.07 update and check the result against the

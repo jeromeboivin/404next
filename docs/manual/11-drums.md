@@ -152,7 +152,7 @@ Hold **[SELECT]** and press a key to choose a pattern. Press more keys, one afte
 
 ## Turning it into samples and a pattern
 
-> **New, not in 3.10.** The card also needs `CONVERT.PLG`.
+> **New in 3.20.** The card also needs `CONVERT.PLG`.
 
 Makes a sample of each sound, and one of the sampler's own patterns that plays them.
 
