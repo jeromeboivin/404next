@@ -24,6 +24,7 @@ This manual covers only what is new. Keep Roland's manuals at hand for sampling,
 | 11 | [Drums](11-drums.md): a drum synthesizer and sequencer | 3.10, prototype |
 | 12 | [Pattern render](12-pattern-render.md): put a pattern onto a pad, ready to loop | 3.10 |
 | 14 | [Generator](14-generator.md): new sounds and patterns for the drums | 3.20 |
+| 15 | [Bass](15-bass.md): a bass synthesizer that plays with the drums | not released yet |
 | | [Other changes and limits](13-other-changes.md) | |
 
 This manual is for version 3.20. **Since** tells the first 404Next version with the function.

@@ -22,7 +22,7 @@ Some functions live in files on the SD card, in a folder named `404NEXT` at the 
 | `BROWSER.BIN` | The [features menu](07-features-menu.md) and the [sample browser](08-sample-browser.md) | All five functions below |
 | `STEPS.PLG` | [Step entry](09-step-entry.md) | Version 3.10 |
 | `SIDECHN.PLG` | [Sidechain](10-sidechain.md) | Version 3.10 |
-| `DRUMS.PLG` | [Drums](11-drums.md) | Version 3.10 |
+| `DRUMS.PLG` | [Drums](11-drums.md) and their [bass](15-bass.md) | Version 3.10; the bass: not released yet |
 | `RENDER.PLG` | [Pattern render](12-pattern-render.md) | Version 3.10 |
 | `CONVERT.PLG` | [Drums turned into samples and a pattern](11-drums.md#turning-it-into-samples-and-a-pattern) | Version 3.20 |
 | `GENERATE.PLG`, `GENDRUMS.MDL`, `GENPATS.MDL` | [Generator](14-generator.md) | Version 3.20 |

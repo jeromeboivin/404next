@@ -42,3 +42,6 @@ path and one address, which was ADR 0007's reason against a second file.
   theirs by now. The update file sets the heap's start, so both interfaces went to version 4: an update file that keeps 128 KB and
   a host with five places must not meet. In the emulator 1.2 MB of the heap stay free at the worst: every pad full, and the 36 KB the
   render borrows while it runs.
+- The drums' bass took 12 KB more from the heap: the reserved RAM is 188 KB, 106 KB of them the drums', and both interfaces went to
+  version 7. The bass is part of the drums' file, not a plugin: it runs on their sequencer and shares their page and their time in the
+  audio interrupt.
