@@ -224,11 +224,15 @@ static int m_ptnev(void *page, struct event *e) {
     return hs.ptnev(page, e);
 }
 
-/* The fork's tick, then the plugins'. */
+/* The fork's tick, then the plugins'. After it, 1.07's timer task has the audio task see whether blocks of sound came since the
+   last time, and restart the streams if none did: a hole of up to a block. A tick that took longer than 100 ms, as the
+   generator's do, is followed by the next one at once, with no block between the two. So each leaves time for some. */
+#define BREATH 3                 /* ms: four blocks */
 static int h_tick(int ret, int ms) {
     int r = hs.tick(ret, ms), p;
     mix_keep();
     for (p = 1; p < PG_N; p++) if (h_has(p)) PLG(p)->tick(ms);
+    R_DELAY(BREATH);
     return r;
 }
 

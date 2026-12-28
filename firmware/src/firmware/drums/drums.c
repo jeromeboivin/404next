@@ -703,11 +703,10 @@ static void bounce_block(int x, int y) {
         if (bo.pre) continue;
         for (i = 0; i < 4; i++) {
             v = (int)buf[i];
-            bo.w[bo.n++] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-            if (!bo.one) continue;
-            if (v < 0) v = -v;
-            if (v > bo.one->peak) bo.one->peak = v;
-            bo.one->loud += (unsigned)v >> 4;
+            if (bo.one && (v < 0 ? -v : v) > bo.one->peak) bo.one->peak = v < 0 ? -v : v;
+            v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+            bo.w[bo.n++] = (short)v;
+            if (bo.one) bo.one->loud += (unsigned)(v < 0 ? -v : v) >> 4;             /* as loud as the file is */
         }
     }
 }

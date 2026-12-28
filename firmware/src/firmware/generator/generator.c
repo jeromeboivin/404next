@@ -28,7 +28,6 @@ extern void gn_pause(void);
 #define BTN_MARK   36
 #define LED_MARK   18
 #define R_PLAYEV   ((evfn)0x0C0C5384)           /* 1.07's own Play page event */
-#define R_DELAY    ((void (*)(int ms))0x0C0ED4AC)
 #define REST       10            /* ms between two steps, for the display and the panel: the tick comes before them */
 #define SET        DR_SOUNDS     /* want: a set of patterns; before it, a drum for each key */
 #define CHUNK      0x4000        /* of a file, between two turns of the others at the card */
@@ -187,6 +186,7 @@ static void fp_drum(int key, int side) {
         for (i = 0; i < GN_Z; i++) z[i] = KEEP * z[i] + z[GN_Z + i];
     }
     gn_drum(&md, gt_type[key], z, w, T.sound[key].side[side]);
+    gt_plain(T.sound[key].side[side]);
 }
 static void make_drum(int key) {
     T.extra[key < 8] &= (u8)~(1 << (key & 7));                               /* no longer the kit's metal or partials */

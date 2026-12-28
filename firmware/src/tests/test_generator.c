@@ -8,6 +8,7 @@ static int pauses;
 #define GN_PAUSE() ((void)pauses++)
 #include "generator/model.h"
 #include "generator/tracks.h"
+#include "drums/seq.h"
 
 static int bad;
 #define CHECK(c, ...) do { if (!(c)) { bad++; printf("FAILED line %d: ", __LINE__); printf(__VA_ARGS__); putchar('\n'); } } while (0)
@@ -264,6 +265,38 @@ static void test_tracks(void) {
     CHECK(gt_chain(&set, 11, chain) == 2 && chain[0] == 11 && chain[1] == 10, "the last");
 }
 
+/* A new sound is heard on its plain hits, however far the model puts them under the accents. */
+static void test_plain(void) {
+    static struct dr_bank b;
+    static struct de e;
+    static const unsigned short sound[DV_N] = { 32768, 14000, 0, 23000, 0, 52000, 50000, 0, 26000, 31000, 65535, 2000, 39000, 13000, 0,
+                                                37000, 32768, 52000, 65535, 65535, 65535 };
+    float loud[2][2], buf[32];
+    int limited, vel, i, k;
+    for (limited = 0; limited < 2; limited++)
+        for (vel = 0; vel < 2; vel++) {
+            float top = 0;
+            memset(&b, 0, sizeof b);
+            memcpy(b.sound[7].side[0], sound, sizeof sound);
+            if (limited) gt_plain(b.sound[7].side[0]);
+            memcpy(b.sound[7].side[1], b.sound[7].side[0], sizeof sound);
+            b.knob[7][0] = 128;
+            b.level = 114; b.bpm = 120;
+            de_init(&e, &b);
+            de_sound(&e, 7, vel ? 127 : 64, 0, 0);
+            de_hit(&e, &e.lane[3]);
+            for (i = 0; i < 22050; i += 32) {
+                memset(buf, 0, sizeof buf);
+                de_render(&e, buf, 8, 8000.0f, -1);
+                for (k = 0; k < 32; k++) if (fabsf(buf[k]) > top) top = fabsf(buf[k]);
+            }
+            loud[limited][vel] = top;
+        }
+    CHECK(loud[0][0] < 1 && loud[0][1] > 500, "as the model made it: %f, %f", loud[0][0], loud[0][1]);
+    CHECK(loud[1][1] == loud[0][1], "the accent changed: %f, %f", loud[0][1], loud[1][1]);
+    CHECK(loud[1][0] > 0.08f * loud[1][1], "a plain hit at %f, the accent at %f", loud[1][0], loud[1][1]);
+}
+
 int main(void) {
     drums_file();
     test_files(0);
@@ -277,6 +310,7 @@ int main(void) {
     test_sound();
     test_chance();
     test_tracks();
+    test_plain();
     CHECK(pauses > 1000, "pauses");
     if (bad) { printf("%d FAILED\n", bad); return 1; }
     printf("generator: files, drums, patterns, one slot redone, chance: ok\n");

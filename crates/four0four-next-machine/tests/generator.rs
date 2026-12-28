@@ -341,7 +341,7 @@ fn what_it_keeps_converts() {
     wait(&mut m, ms(300)).unwrap();
     tap(&mut m, b("5")).unwrap();
     tap(&mut m, b("REC")).unwrap();
-    until(&mut m, "Ptn", 60_000);
+    until(&mut m, "don", 60_000);
     until(&mut m, "P 1", 5000);
     for _ in 0..2 {
         tap(&mut m, b("CANCEL")).unwrap();
@@ -355,6 +355,30 @@ fn what_it_keeps_converts() {
     let o = m.bus.wsp.take_output();
     let at = o.iter().position(|f| *f != [0, 0]).expect("silence");
     assert!(near("converted", &o[at..at + 88_200], &want));
+}
+
+/// 1.07 restarts its streams of sound, a hole of up to a block, when it finds that no block came since it last looked. It
+/// looks after each of the ticks that the models work in, and after a long one twice in a row (`h_tick`, browser/host.c).
+#[test]
+fn the_streams_are_not_restarted() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    let restarts = |m: &Machine| m.bus.peek(0x0C13_7934, 4).unwrap();
+    open(&mut m);
+    tap(&mut m, b("SUB PAD")).unwrap();
+    let before = restarts(&m);
+    for _ in 0..5 {
+        m.bus.button(b("FUNC"), true);
+        wait(&mut m, ms(100)).unwrap();
+        m.bus.button(b("PATTERN SELECT"), true);
+        wait(&mut m, ms(60)).unwrap();
+        m.bus.button(b("PATTERN SELECT"), false);
+        m.bus.button(b("FUNC"), false);
+        until(&mut m, "GEn", 1000);
+        wait(&mut m, ms(1200)).unwrap();
+    }
+    assert_eq!(restarts(&m), before);
 }
 
 /// While patterns are made, the drums that play are the same to the sample: the interrupt that plays them and the

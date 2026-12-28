@@ -52,7 +52,6 @@
 #define PTN_BARS   ((volatile unsigned short *)0x0CDAE36C) /* pattern n's bars at [4n]; 0 none */
 
 /* The kernel. */
-#define R_DELAY    ((void (*)(int ms))0x0C0ED4AC)
 #define R_MASK     ((void (*)(void))0x0C0EE8B4)            /* interrupts out, and in; the second lets a task that is ready run */
 #define R_UNMASK   ((void (*)(void))0x0C0EE8C0)
 #define T_SAMPLE   1

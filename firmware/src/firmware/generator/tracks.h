@@ -13,6 +13,14 @@ static const unsigned char gt_part[GN_PARTS] = { 0, 4, 3, 1, 5, 6, 7, 2 };      
 static const unsigned char gt_type[DR_SOUNDS] = { GN_BD, GN_SD, GN_CLAP, GN_BD, GN_SD, GN_CH, GN_OH, GN_PERC,
                                                   15, 5, 6, 13, 0, 14, 2, 16 };
 
+/* How much softer a plain hit (velocity 64) than an accent (127): the model learnt from sounds where it can be all the way to
+   silence, and one new sound in eight was heard on its accents alone. Here 19 dB at most; the accents stay as they were. */
+#define GT_SOFTER 26214                          /* 0.4 */
+static void gt_plain(unsigned short *sound) {
+    int i;
+    for (i = 18; i <= 19; i++) if (sound[i] > GT_SOFTER) sound[i] = GT_SOFTER;       /* ../drums/voice.h: DV_OVEL, DV_NVEL */
+}
+
 /* One slot of a set as a pattern: a hit where its probability is at least `least` (128: one half). Accents and fills are
    drawn from theirs, the same way each time for the same dice, so that another `least` only adds or takes hits. */
 static void gt_pattern(const struct gn_set *set, int slot, int least, u32 dice, struct dr_pattern *to) {

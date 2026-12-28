@@ -80,6 +80,7 @@ struct plg_hdr {
 #define R_LOCK    ((void (*)(int n))0x0C0EE838)                        /* card lock 14                     */
 #define R_UNLOCK  ((void (*)(int n))0x0C0EE844)
 #define R_CARDOK  ((int (*)(void))0x0C0EF484)                         /* a card is in and ready           */
+#define R_DELAY   ((void (*)(int ms))0x0C0ED4AC)                      /* the calling task sleeps         */
 #define R_OPEN    ((int (*)(const char *path, int mode))0x0C0D2940)    /* files and folders; 1 = read      */
 #define R_CREATE  ((int (*)(const char *path))0x0C0D2A04)
 #define R_READ    ((int (*)(int fd, void *buf, int n))0x0C0D2A80)      /* a folder: one entry per call     */
