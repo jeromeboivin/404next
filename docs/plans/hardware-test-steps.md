@@ -1,65 +1,65 @@
-# Test des steps sur la machine
+# The steps' test on the machine
 
-Un robot fait le test : un fichier sur la carte qui appuie sur les boutons et tourne les CTRL à ta place, écoute ce que la
-machine joue, et note tout. Un programme sur l'ordinateur lit ensuite le résultat. C'est le robot du
-[test de la 3.10](hardware-test-3.10.md), avec un autre scénario.
+A robot does the test: a file on the card that presses the buttons and turns the CTRLs for you, listens to what the machine
+plays, and notes everything. A program on the computer then reads the result. It is the robot of
+[3.10's test](hardware-test-3.10.md), with another script.
 
-**Résultat :** le 26 décembre 2026, sur la SP-404A en 3.10 : les 14 vérifications du robot sont bonnes. Partie 3, 6 coups
-entendus au lieu de 8 dans l'émulateur : les appuis du robot avancent un peu moins vite sur la machine, et deux steps sont
-allumés juste après leur tour. 0,5 s de retard dans l'émulateur donne les mêmes 6 coups. La partie 2 (à regarder) reste à faire.
+**Result:** on 26 December 2026, on the SP-404A in 3.10: the robot's 14 checks are good. In part 3, 6 hits heard instead of 8 in
+the emulator: the robot's presses go on a little slower on the machine, and two steps are switched on just after their turn.
+0.5 s of delay in the emulator gives the same 6 hits. Part 2 (to look at) is still to be done.
 
-La machine garde sa 3.10 : seul `STEPS.PLG` change, il n'y a pas de mise à jour à faire. Tout est dans
-`out/steps-test/`, sur l'ordinateur seulement (fabriqué par `scripts/steps-test-kit.sh`). Une seule commande, carte dans
-l'ordinateur. Elle voit où tu en es et dit quoi faire :
-
-```bash
-python3 carte.py
-```
-
-## 1. Le robot (environ 4 min, sans toi)
-
-- [ ] Carte dans l'ordinateur : `python3 carte.py`. Il copie d'abord tes sons sur l'ordinateur et vérifie la copie, puis met la
-  carte de test en place. Il ne touche pas à `LIBRARY`.
-- [ ] Baisse le volume. Mets la carte dans la machine, sur son alimentation. Allume, attends quelques secondes.
-- [ ] **SHIFT + SUB PAD**, puis n'y touche plus. Les boutons ne répondent plus, sauf CANCEL, qui arrête le robot.
-- [ ] À la fin, l'afficheur montre `End`. `E` et un chiffre : des parties ont échoué, le programme dira lesquelles.
-- [ ] Éteins. Carte dans l'ordinateur : `python3 carte.py`.
-
-Si l'afficheur montre `bLc`, ou si rien ne bouge pendant deux minutes, éteins et relance `python3 carte.py`.
-
-## 2. À regarder toi-même (5 min)
-
-Le robot ne voit pas les pads, et n'essaie pas les vrais boutons. Après `python3 carte.py fin nouveau`, qui remet tes sons avec
-le nouveau `STEPS.PLG` :
-
-- [ ] SHIFT + SUB PAD, `StP`, REC, un pad vide. Les pads 9 à 12 restent éteints.
-- [ ] Appuie sur START/END/LEVEL : le bouton s'allume, et chaque colonne montre son niveau. Les trois niveaux s'entendent bien.
-- [ ] Tiens un step et tourne CTRL 2 : les ronds et les tirets se lisent bien.
-- [ ] Tiens un step et baisse CTRL 1 : à l'arrêt, son pad clignote.
-- [ ] REC, puis change des steps vite, à deux mains : rien ne se bloque.
-
-## 3. Finir
+The machine keeps its 3.10: only `STEPS.PLG` changes, there is no update to make. Everything is in `out/steps-test/`, on the
+computer only (made by `scripts/steps-test-kit.sh`). There is one command, with the card in the computer. It sees how far the
+test is and says what to do next:
 
 ```bash
-python3 carte.py fin
+python3 card.py
 ```
 
-remet la carte exactement comme avant. `fin nouveau` fait la même chose en gardant le nouveau `STEPS.PLG`. La copie de tes
-sons reste dans `sauvegardes/`, ce que le robot a enregistré dans `resultats/`. Pour relancer le robot : `python3 carte.py encore`.
+## 1. The robot (about 4 min, without you)
 
-## Ce que fait le robot
+- [ ] Card in the computer: `python3 card.py`. It first copies your sounds to the computer and checks the copy, then puts the
+  test's content on the card. It doesn't touch `LIBRARY`.
+- [ ] Turn the volume down. Put the card in the machine, on its power supply. Switch on, wait a few seconds.
+- [ ] **SHIFT + SUB PAD**, then leave it alone. The buttons no longer answer, but for CANCEL, which stops the robot.
+- [ ] At the end the display shows `End`. `E` and a digit: some parts failed, and the program will say which.
+- [ ] Switch off. Card in the computer: `python3 card.py`.
 
-Son scénario est dans `scripts/steps-test-robot.txt`. Il écoute ce que le processeur mélange, avant la puce des effets et les
-sorties. Le programme compare avec le même robot joué dans l'émulateur.
+If the display shows `bLc`, or nothing moves for two minutes, switch off and run `python3 card.py`.
 
-| Partie | Ce qu'il fait | Ce que le programme vérifie |
+## 2. To look at yourself (5 min)
+
+The robot doesn't see the pads, and doesn't try the real buttons. After `python3 card.py restore keep`, which puts your sounds back
+with the new `STEPS.PLG`:
+
+- [ ] SHIFT + SUB PAD, `StP`, REC, an empty pad. Pads 9 to 12 stay dark.
+- [ ] Press START/END/LEVEL: the button lights, and each column shows its level. The three levels are easy to hear.
+- [ ] Hold a step and turn CTRL 2: the circles and the dashes are easy to read.
+- [ ] Hold a step and turn CTRL 1 down: when stopped, its pad blinks.
+- [ ] REC, then change steps fast, with both hands: nothing freezes.
+
+## 3. Finish
+
+```bash
+python3 card.py restore
+```
+
+puts the card back exactly as it was. `restore keep` does the same and keeps the new `STEPS.PLG`. The copy of your sounds stays in
+`backups/`, what the robot recorded in `results/`. To run the robot again: `python3 card.py again`.
+
+## What the robot does
+
+Its script is `scripts/steps-test-robot.txt`. It listens to what the processor mixes, before the effects chip and the outputs.
+The program compares with the same robot played in the emulator.
+
+| Part | What it does | What the program checks |
 |---|---|---|
-| 1 | Des steps à 100, 66 et 33 %, un retiré | Les niveaux entendus, le motif enregistré |
-| 2 | Les volumes changés pendant la lecture, le réglage fin | Le changement au tour suivant, sans redémarrage |
-| 3 | Un motif plein, 24 steps changés en 5 secondes | Aucun temps décalé de plus de 6 ms |
-| 4 | Les 22 ratchets, trois écoutés | Les dessins, le rythme, le motif enregistré |
-| 5 | Huit steps à 50 %, dans l'éditeur et en mode pattern | Ni toujours, ni jamais, et la moitié en gros |
-| 6 | Un ratchet et un step à 0 %, puis un enregistrement par-dessus | Le coup simple seul, les probabilités gardées |
-| 7 | CTRL 1, SHIFT + CTRL 1, LENGTH, le pad 12 | La position affichée |
+| 1 | Steps at 100, 66 and 33 %, one taken out | The levels heard, the saved pattern |
+| 2 | The levels changed while it plays, the fine setting | The change on the next round, without a restart |
+| 3 | A full pattern, 24 steps changed in 5 seconds | No beat out of place by more than 6 ms |
+| 4 | The 22 ratchets, three of them listened to | The drawings, the rhythm, the saved pattern |
+| 5 | Eight steps at 50 %, in the editor and in pattern mode | Neither always nor never, and about half |
+| 6 | A ratchet and a step at 0 %, then a recording over them | The plain hit alone, the probabilities kept |
+| 7 | CTRL 1, SHIFT + CTRL 1, LENGTH, pad 12 | The position shown |
 
-Pas testé : la synchro MIDI clock.
+Not tested: MIDI clock sync.

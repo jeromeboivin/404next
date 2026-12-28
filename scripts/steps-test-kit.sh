@@ -18,9 +18,9 @@ cp "$FIRMWARE_BUILD/robot/BROWSER.BIN" "$out/test/404NEXT/"
 cp "$FIRMWARE_BUILD/STEPS.PLG" "$out/"
 python3 "$root/scripts/robot-script.py" "$root/scripts/steps-test-robot.txt" "$out/test/404NEXT/ROBOT.IN"
 mkdir -p "$out/test/BKUP"
-"$kit" robot "$out/test" "$out/attendu" 0 > "$out/emulateur.log" 2>&1 || { cat "$out/emulateur.log" >&2; exit 1; }
-cp "$root/scripts/steps-test-card.py" "$out/carte.py"
-cp "$root/scripts/hardware-test-3.10.py" "$out/commun.py"
+"$kit" robot "$out/test" "$out/expected" 0 > "$out/emulator.log" 2>&1 || { cat "$out/emulator.log" >&2; exit 1; }
+cp "$root/scripts/steps-test-card.py" "$out/card.py"
+cp "$root/scripts/hardware-test-3.10.py" "$out/common.py"
 cp "$root/docs/plans/hardware-test-steps.md" "$out/CHECKLIST.md"
-python3 "$out/carte.py" verifie --carte "$out/attendu"
+python3 "$out/card.py" check --card "$out/expected"
 echo "made: $out"

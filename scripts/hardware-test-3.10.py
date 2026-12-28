@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""La carte du test de la 3.10 sur la machine (docs/plans/hardware-test-3.10.md). En français : c'est pour qui fait le test.
+"""The card of 3.10's test on the machine (docs/plans/hardware-test-3.10.md). The programs of the later tests share its first half.
 
-  python3 carte.py             prépare la carte, puis, relancé après le robot, lit les résultats
-  python3 carte.py encore      remet la carte de test comme au départ, pour relancer le robot
-  python3 carte.py fin         remet les sons d'avant, en gardant la 3.10
-  python3 carte.py fin 3.00    remet les sons d'avant et la 3.00
-  --carte DOSSIER              la carte, si elle n'est pas trouvée toute seule
+  python3 card.py                prepares the card, then, run again after the robot, reads the results
+  python3 card.py again          puts the test card back as it was at first, to run the robot again
+  python3 card.py restore        puts the sounds from before back, and keeps 3.10
+  python3 card.py restore 3.00   puts the sounds from before and 3.00 back
+  --card FOLDER                  the card, if it isn't found alone
 
-Le dossier du script contient 3.10/, 3.00/, robot/ (ce qui appuie sur les boutons : un BROWSER.BIN de test et son scénario),
-test/ (le contenu de la carte de test) et attendu/ (ce que donne le même robot dans l'émulateur) ; il y écrit sauvegardes/ et resultats/. Il ne touche ni /LIBRARY ni rien d'autre sur la carte que ROLAND, 404NEXT, BKUP et
-le fichier de mise à jour, et n'efface rien dont il n'a pas d'abord vérifié la copie.
+The script's folder holds 3.10/, 3.00/, robot/ (what presses the buttons: a BROWSER.BIN for tests, and its script), test/ (the
+test card's content) and expected/ (what the same robot gives in the emulator); it writes backups/ and results/ there. It
+touches neither /LIBRARY nor anything else on the card than ROLAND, 404NEXT, BKUP and the update file, and erases nothing
+whose copy it hasn't checked first.
 """
 import argparse
 import filecmp
@@ -22,712 +23,717 @@ import subprocess
 import sys
 from pathlib import Path
 
-ICI = Path(__file__).resolve().parent
+try:
+    import numpy as np
+except ImportError:
+    sys.exit("STOP: numpy is missing (sudo apt install python3-numpy).")
+
+HERE = Path(__file__).resolve().parent
 UPDATE = "sp404sx_up.bin"
-MARQUE = "404NEXT/TEST310.TXT"
-DOSSIERS = ["ROLAND", "404NEXT", "BKUP"]
+MARK = "404NEXT/TEST310.TXT"
+FOLDERS = ["ROLAND", "404NEXT", "BKUP"]
 SMPL = "ROLAND/SP-404SX/SMPL"
 PTN = "ROLAND/SP-404SX/PTN"
 MS = 44.1
 
 
-class Arret(Exception):
+class Stop(Exception):
     pass
 
 
-# --- fichiers ---------------------------------------------------------------------------------------------------------
+# --- files ------------------------------------------------------------------------------------------------------------
 
-def fichiers(d):
+def files(d):
     return sorted(p.relative_to(d) for p in d.rglob("*") if p.is_file()) if d.exists() else []
 
 
-def pareil(a, b):
-    return fichiers(a) == fichiers(b) and all(filecmp.cmp(a / f, b / f, shallow=False) for f in fichiers(a))
+def same(a, b):
+    return files(a) == files(b) and all(filecmp.cmp(a / f, b / f, shallow=False) for f in files(a))
 
 
-def copie(a, b):
-    """Le contenu du dossier a dans b, vérifié."""
+def copy(a, b):
+    """The content of folder a into b."""
     b.mkdir(parents=True, exist_ok=True)
     for d in sorted(p for p in a.rglob("*") if p.is_dir()):
         (b / d.relative_to(a)).mkdir(parents=True, exist_ok=True)
-    for f in fichiers(a):
+    for f in files(a):
         shutil.copyfile(a / f, b / f)
 
 
-def remplace(source, carte, garde=()):
-    """Les trois dossiers de la carte deviennent ceux de source."""
-    for d in DOSSIERS:
-        (carte / d).mkdir(exist_ok=True)
-        for f in fichiers(carte / d):
-            if f"{d}/{f}" not in garde:
-                (carte / d / f).unlink()
-        # Un dossier vide de trop, dans /BKUP, serait une sauvegarde de trop.
-        for v in sorted((p for p in (carte / d).rglob("*") if p.is_dir()), reverse=True):
-            if not any(v.iterdir()) and not (source / d / v.relative_to(carte / d)).is_dir():
+def replace(source, card, keep=()):
+    """The card's three folders become source's."""
+    for d in FOLDERS:
+        (card / d).mkdir(exist_ok=True)
+        for f in files(card / d):
+            if f"{d}/{f}" not in keep:
+                (card / d / f).unlink()
+        # An empty folder too many in /BKUP would be a backup too many.
+        for v in sorted((p for p in (card / d).rglob("*") if p.is_dir()), reverse=True):
+            if not any(v.iterdir()) and not (source / d / v.relative_to(card / d)).is_dir():
                 v.rmdir()
-        copie(source / d, carte / d)
+        copy(source / d, card / d)
     os.sync()
-    for d in DOSSIERS:
-        for f in fichiers(source / d):
-            if not filecmp.cmp(source / d / f, carte / d / f, shallow=False):
-                raise Arret(f"{d}/{f} est mal écrit sur la carte. Relance la même commande.")
+    for d in FOLDERS:
+        for f in files(source / d):
+            if not filecmp.cmp(source / d / f, card / d / f, shallow=False):
+                raise Stop(f"{d}/{f} is badly written on the card. Run the same command again.")
 
 
-def pose(a, b):
+def put(a, b):
     shutil.copyfile(a, b)
     os.sync()
     if not filecmp.cmp(a, b, shallow=False):
-        raise Arret(f"{b.name} est mal écrit sur la carte. Relance la même commande.")
+        raise Stop(f"{b.name} is badly written on the card. Run the same command again.")
 
 
-def trouve(dossier):
-    if dossier:
-        cartes = [Path(dossier)]
+def find(folder):
+    if folder:
+        cards = [Path(folder)]
     else:
-        racines = [Path("/run/media") / os.environ.get("USER", "-"), Path("/media") / os.environ.get("USER", "-"), Path("/Volumes")]
-        cartes = [c for r in racines if r.is_dir() for c in sorted(r.iterdir())]
-    cartes = [c for c in cartes if (c / SMPL / "PAD_INFO.BIN").is_file()]
-    if not cartes:
-        raise Arret("pas de carte formatée par la SP-404. Mets-la dans l'ordinateur, ouvre-la une fois, puis relance.")
-    if len(cartes) > 1:
-        raise Arret("plusieurs cartes : " + ", ".join(map(str, cartes)) + ". Ajoute --carte DOSSIER.")
-    return cartes[0]
+        user = os.environ.get("USER", "-")
+        roots = [Path("/run/media") / user, Path("/media") / user, Path("/Volumes")]
+        cards = [c for r in roots if r.is_dir() for c in sorted(r.iterdir())]
+    cards = [c for c in cards if (c / SMPL / "PAD_INFO.BIN").is_file()]
+    if not cards:
+        raise Stop("no card formatted by the SP-404. Put it in the computer, open it once, then run this again.")
+    if len(cards) > 1:
+        raise Stop("several cards: " + ", ".join(map(str, cards)) + ". Add --card FOLDER.")
+    return cards[0]
 
 
-def ejecte(carte, dossier_donne):
+def eject(card, given):
     os.sync()
-    if not dossier_donne:
-        dev = subprocess.run(["findmnt", "-n", "-o", "SOURCE", "--mountpoint", str(carte)], capture_output=True, text=True)
+    if not given:
+        dev = subprocess.run(["findmnt", "-n", "-o", "SOURCE", "--mountpoint", str(card)], capture_output=True, text=True)
         if dev.returncode == 0:
             r = subprocess.run(["udisksctl", "unmount", "-b", dev.stdout.strip()], capture_output=True)
             if r.returncode == 0:
-                print("La carte est éjectée : tu peux la retirer.")
+                print("The card is ejected: you can take it out.")
                 return
-    print("Éjecte la carte avant de la retirer.")
+    print("Eject the card before you take it out.")
 
 
-# --- les sons ---------------------------------------------------------------------------------------------------------
+# --- the sounds -------------------------------------------------------------------------------------------------------
 
-def fiche(info, pad):
+def record(info, pad):
     return info[pad * 32:pad * 32 + 32]
 
 
-def son(chemin):
-    """Les trames d'un pad (deux colonnes, même en mono)."""
-    octets = chemin.read_bytes()
-    canaux = struct.unpack("<H", octets[22:24])[0]
-    v = np.frombuffer(octets[512:512 + (len(octets) - 512) // 2 * 2], "<i2").astype(float)
-    v = v[:len(v) // canaux * canaux].reshape(-1, canaux)
-    return np.repeat(v, 2, axis=1) if canaux == 1 else v
+def sound(path):
+    """A pad's frames (two columns, even in mono)."""
+    data = path.read_bytes()
+    channels = struct.unpack("<H", data[22:24])[0]
+    v = np.frombuffer(data[512:512 + (len(data) - 512) // 2 * 2], "<i2").astype(float)
+    v = v[:len(v) // channels * channels].reshape(-1, channels)
+    return np.repeat(v, 2, axis=1) if channels == 1 else v
 
 
-def prise(chemin):
-    """Ce que le robot a enregistré : un WAV stéréo ordinaire."""
-    return np.frombuffer(chemin.read_bytes()[44:], "<i2").astype(float).reshape(-1, 2)
+def take(path):
+    """What the robot recorded: an ordinary stereo WAV."""
+    return np.frombuffer(path.read_bytes()[44:], "<i2").astype(float).reshape(-1, 2)
 
 
-def cretes(s, n=2205):
-    """Le maximum de chaque tranche de 50 ms."""
+def peaks(s, n=2205):
+    """The highest point of each 50 ms."""
     return np.abs(s).max(axis=1)[:len(s) // n * n].reshape(-1, n).max(axis=1)
 
 
-def saut(s):
-    """Le plus grand écart d'une trame à la suivante : ce que fait un clic."""
+def jump(s):
+    """The largest difference between a frame and the next: what a click makes."""
     return np.abs(np.diff(s, axis=0)).max()
 
 
-def debut(s):
-    """La première trame du premier son : au-dessus de 2 % du maximum."""
+def start(s):
+    """The first frame of the first sound: above 2 % of the highest."""
     m = np.abs(s).max(axis=1)
     return int(np.argmax(m > m.max() * 0.02)) if m.max() > 0 else None
 
 
-def ecarts(s, r):
-    """s comparé à r, tranche de 100 ms par tranche : le décalage de chacune (en trames) et la différence de niveau (dB)."""
-    n, marge = 4410, 1323
-    lags, niveaux, fond = [], [], np.abs(r).max() * 0.01
+def offsets(s, r):
+    """s against r, 100 ms by 100 ms: how late each is (in frames), and the difference in level (dB)."""
+    n, margin = 4410, 1323
+    lags, levels, floor = [], [], np.abs(r).max() * 0.01
     s, r = s.sum(axis=1), r.sum(axis=1)
     for i in range(0, min(len(s), len(r)) - n + 1, n):
         a = r[i:i + n]
-        g, d = max(0, i - marge), min(len(s), i + n + marge)
-        b = s[g:d]
+        lo, hi = max(0, i - margin), min(len(s), i + n + margin)
+        b = s[lo:hi]
         ra, rb = np.sqrt((a ** 2).mean()), np.sqrt((s[i:i + n] ** 2).mean())
-        if ra < fond and rb < fond:
+        if ra < floor and rb < floor:
             continue
-        niveaux.append(20 * np.log10(max(rb, 1) / max(ra, 1)))
-        if ra >= fond:
-            taille = 1 << int(np.ceil(np.log2(len(b) + n)))
-            c = np.fft.irfft(np.fft.rfft(b, taille) * np.conj(np.fft.rfft(a, taille)), taille)[:len(b) - n + 1]
-            somme = np.concatenate([[0], np.cumsum(b ** 2)])
-            c = c / np.sqrt(np.maximum(somme[n:] - somme[:-n], 1) * (a ** 2).sum())
+        levels.append(20 * np.log10(max(rb, 1) / max(ra, 1)))
+        if ra >= floor:
+            size = 1 << int(np.ceil(np.log2(len(b) + n)))
+            c = np.fft.irfft(np.fft.rfft(b, size) * np.conj(np.fft.rfft(a, size)), size)[:len(b) - n + 1]
+            total = np.concatenate([[0], np.cumsum(b ** 2)])
+            c = c / np.sqrt(np.maximum(total[n:] - total[:-n], 1) * (a ** 2).sum())
             k = int(np.argmax(c))
-            lags.append((g + k - i, c[k]))
-    return np.array(lags).reshape(-1, 2), np.array(niveaux)
+            lags.append((lo + k - i, c[k]))
+    return np.array(lags).reshape(-1, 2), np.array(levels)
 
 
 def compare(s, r, ms=4.0):
-    """Ce qui distingue s de l'attendu r, déjà mis au même départ. Vide si rien ne s'entendrait."""
-    lags, niveaux = ecarts(s, r)
-    dit = []
+    """What tells s from the expected r, both set to begin together. Empty if nothing would be heard."""
+    lags, levels = offsets(s, r)
+    said = []
     if not len(lags):
-        return ["muet"]
-    sur = lags[lags[:, 1] > 0.6]
-    tard = np.abs(sur[:, 0]) > ms * MS
-    if len(sur) < 0.9 * len(lags):
-        dit.append(f"{len(lags) - len(sur)} dixièmes de seconde sur {len(lags)} ne ressemblent pas à l'attendu")
-    if tard.sum() > 0.03 * max(len(sur), 1):
-        dit.append(f"{tard.sum()} dixièmes de seconde décalés, jusqu'à {np.abs(sur[:, 0]).max() / MS:.0f} ms")
-    median = float(np.median(niveaux))
+        return ["silent"]
+    sure = lags[lags[:, 1] > 0.6]
+    late = np.abs(sure[:, 0]) > ms * MS
+    if len(sure) < 0.9 * len(lags):
+        said.append(f"{len(lags) - len(sure)} tenths of a second out of {len(lags)} aren't like what was expected")
+    if late.sum() > 0.03 * max(len(sure), 1):
+        said.append(f"{late.sum()} tenths of a second out of place, by up to {np.abs(sure[:, 0]).max() / MS:.0f} ms")
+    median = float(np.median(levels))
     if abs(median) > 1.5:
-        dit.append(f"niveau {median:+.1f} dB")
-    loin = np.abs(niveaux - median) > 3
-    if loin.sum() > 0.05 * len(niveaux):
-        dit.append(f"{loin.sum()} dixièmes de seconde sur {len(niveaux)} trop forts ou trop faibles")
-    return dit
+        said.append(f"level {median:+.1f} dB")
+    far = np.abs(levels - median) > 3
+    if far.sum() > 0.05 * len(levels):
+        said.append(f"{far.sum()} tenths of a second out of {len(levels)} too loud or too soft")
+    return said
 
 
-def trous(s):
-    """Les silences de plus de 1,5 ms au milieu d'un son qui ne s'arrête pas."""
+def holes(s):
+    """The silences longer than 1.5 ms in the middle of a sound that doesn't stop."""
     n = 64
     m = np.abs(s).max(axis=1)[:len(s) // n * n].reshape(-1, n).max(axis=1)
-    seuil, bas = m.max() * 0.05, max(m.max() * 0.0005, 2)
-    vides = [i for i in range(8, len(m) - 8) if m[i] <= bas and m[i - 8:i].max() > seuil and m[i + 1:i + 9].max() > seuil]
-    return [i * n / 44100 for i in vides]
+    high, low = m.max() * 0.05, max(m.max() * 0.0005, 2)
+    empty = [i for i in range(8, len(m) - 8) if m[i] <= low and m[i - 8:i].max() > high and m[i + 1:i + 9].max() > high]
+    return [i * n / 44100 for i in empty]
 
 
-def coupures(s):
-    """Les silences complets de plus de 1,5 ms qui coupent net un son : un son qui s'éteint seul baisse d'abord."""
+def cuts(s):
+    """The complete silences longer than 1.5 ms that cut a sound short: one that dies away by itself gets softer first."""
     m = np.abs(s).max(axis=1)
-    bords = np.flatnonzero(np.diff(np.concatenate([[1], m > 0, [1]]).astype(int)))
-    return [a / 44100 for a, b in zip(bords[::2], bords[1::2]) if b - a > 66 and a > 16 and m[a - 16:a].max() > m.max() * 0.02]
+    edges = np.flatnonzero(np.diff(np.concatenate([[1], m > 0, [1]]).astype(int)))
+    return [a / 44100 for a, b in zip(edges[::2], edges[1::2]) if b - a > 66 and a > 16 and m[a - 16:a].max() > m.max() * 0.02]
 
 
-# --- les tests --------------------------------------------------------------------------------------------------------
+# --- the tests --------------------------------------------------------------------------------------------------------
 
-OK, FAUX, RIEN, CONNU = "OK", "DIFFÉRENT", "pas fait", "CONNU"
+OK, WRONG, NONE, KNOWN = "OK", "DIFFERENT", "not done", "KNOWN"
 
-# Ce que montre l'afficheur, dans le journal du robot (les segments : scripts/robot-script.py).
+# What the display shows, in the robot's notes (the segments: scripts/robot-script.py).
 SEGMENTS = {0: " ", 0x3F: "0", 0x06: "1", 0x5B: "2", 0x4F: "3", 0x66: "4", 0x6D: "5", 0x7D: "6", 0x07: "7", 0x7F: "8", 0x6F: "9",
             0x77: "A", 0x7C: "b", 0x39: "C", 0x58: "c", 0x5E: "d", 0x79: "E", 0x71: "F", 0x04: "i", 0x38: "L", 0x54: "n",
-            0x5C: "o", 0x73: "P", 0x50: "r", 0x78: "t", 0x3E: "U", 0x40: "-"}
+            0x5C: "o", 0x73: "P", 0x50: "r", 0x78: "t", 0x3E: "U", 0x40: "-", 0x3D: "G"}
 
 
-class Journal:
-    """ROBOT.OUT : les parties commencées, les échecs, les niveaux mesurés, et si le robot est allé au bout."""
+class Notes:
+    """ROBOT.OUT: the parts begun, the failures, the levels measured, the clocks, the memory left, and whether the robot reached its end."""
 
-    def __init__(self, chemin):
-        octets = chemin.read_bytes() if chemin.is_file() else b""
-        self.la = octets[:4] == b"RBO1" and len(octets) > 8
-        self.parties, self.echecs, self.niveaux, self.fini, self.arrete = [], {}, {}, False, False
-        for i in range(8, len(octets) - 7, 8):
-            op, a, n, v = struct.unpack(">BBHI", octets[i:i + 8])
+    def __init__(self, path):
+        data = path.read_bytes() if path.is_file() else b""
+        self.there = data[:4] == b"RBO1" and len(data) > 8
+        self.parts, self.failed, self.levels, self.clocks, self.heap, self.ended, self.stopped = [], {}, {}, {}, {}, False, False
+        for i in range(8, len(data) - 7, 8):
+            op, a, n, v = struct.unpack(">BBHI", data[i:i + 8])
             if op == 10:
-                self.parties.append(a)
+                self.parts.append(a)
             elif op == 7:
-                self.niveaux.setdefault(a, []).append(v)
+                self.levels.setdefault(a, []).append(v)
+            elif op == 14:
+                self.clocks.setdefault(a, []).append(v)
+            elif op == 15:
+                self.heap[a] = v
             elif op == 13 and a:
-                self.arrete = True
+                self.stopped = True
             elif op == 13:
-                self.fini = True
-            elif self.parties:
-                vu = "".join(SEGMENTS.get(v >> k & 0x7F, "?") for k in (16, 8, 0))
-                quoi = {4: f"l'afficheur montrait « {vu} »", 6: "pas de mémoire" if v == 1 else "carte mal écrite",
-                        8: f"impossible de sortir du menu (« {vu} »)"}.get(op, f"code {op}")
-                self.echecs[self.parties[-1]] = f"le robot s'est arrêté à l'étape {n} : {quoi}"
+                self.ended = True
+            elif self.parts:
+                seen = "".join(SEGMENTS.get(v >> k & 0x7F, "?") for k in (16, 8, 0))
+                what = {4: f'the display showed "{seen}"', 6: "no memory" if v == 1 else "card badly written",
+                        8: f'could not leave the menu ("{seen}")'}.get(op, f"code {op}")
+                self.failed[self.parts[-1]] = f"the robot stopped at step {n}: {what}"
 
 
-class Lecture:
-    def __init__(self, carte):
-        self.carte, self.attendu = carte, ICI / "attendu"
-        self.info = (carte / SMPL / "PAD_INFO.BIN").read_bytes()
-        self.info0 = (self.attendu / SMPL / "PAD_INFO.BIN").read_bytes()
-        self.journal = Journal(carte / "404NEXT" / "ROBOT.OUT")
+class Reading:
+    def __init__(self, card):
+        self.card, self.expected = card, HERE / "expected"
+        self.info = (card / SMPL / "PAD_INFO.BIN").read_bytes()
+        self.notes = Notes(card / "404NEXT" / "ROBOT.OUT")
 
-    def prise(self, n):
-        """Ce que le robot a enregistré, et ce qui était attendu."""
-        f = self.carte / "404NEXT" / f"ROBOT{n}.WAV"
-        return (prise(f), prise(self.attendu / "404NEXT" / f"ROBOT{n}.WAV")) if f.is_file() else None
+    def take(self, n):
+        """What the robot recorded, and what was expected."""
+        f = self.card / "404NEXT" / f"ROBOT{n}.WAV"
+        return (take(f), take(self.expected / "404NEXT" / f"ROBOT{n}.WAV")) if f.is_file() else None
 
     def pad(self, n):
-        """Le pad de E, ou de J si la touche de banque a été appuyée une fois de trop."""
-        for lettre, premier in (("E", 48), ("J", 108)):
-            f = self.carte / SMPL / f"{lettre}{n:07d}.WAV"
+        """The pad of E, or of J if the bank button was pressed once too often."""
+        for letter, first in (("E", 48), ("J", 108)):
+            f = self.card / SMPL / f"{letter}{n:07d}.WAV"
             if f.is_file():
-                return f, fiche(self.info, premier + n - 1), f"{lettre}{n}"
+                return f, record(self.info, first + n - 1), f"{letter}{n}"
         return None
 
     def ref(self, n):
-        return son(self.attendu / "pads" / f"E{n}.WAV"), (self.attendu / "pads" / f"E{n}.TXT").read_text()
+        return sound(self.expected / "pads" / f"E{n}.WAV"), (self.expected / "pads" / f"E{n}.TXT").read_text()
 
 
-def t_load(l):
-    """Tout ce que contient la sauvegarde 1 est revenu : les sons, les motifs, les réglages."""
-    avant = ICI / "test"
-    noms = [f"{SMPL}/{f}" for f in fichiers(l.attendu / SMPL) if f.suffix == ".WAV"]
-    noms += [f"{PTN}/PTN0000{n}.BIN" for n in (1, 2, 3)] + [f"{SMPL}/SIDECHN.BIN", f"{SMPL}/CHROMA.BIN", f"{SMPL}/CHOP.BIN"]
-    faux = [n for n in noms if not (l.carte / n).is_file() or not filecmp.cmp(l.carte / n, l.attendu / n, shallow=False)]
-    # Les fichiers de tous les pads : seulement les banques A à D, les autres servent ensuite. Pas les
-    # réglages de la batterie, que le robot change plus tard : son motif revenu, c'est ce que joue E11.
-    for nom, a, b in ((f"{SMPL}/PAD_INFO.BIN", 0, 48 * 32), (f"{SMPL}/VARISPD.BIN", 4, 4 + 96), (f"{SMPL}/PAN.BIN", 4, 4 + 96),
-                      (f"{SMPL}/MUTEGRP.BIN", 4, 4 + 96)):
-        lu = (l.carte / nom).read_bytes()[a:b] if (l.carte / nom).is_file() else b""
-        if lu != (l.attendu / nom).read_bytes()[a:b]:
-            faux.append(nom)
-    if not faux:
-        return OK, "sons, motifs, sidechain et vitesses sont revenus"
-    if filecmp.cmp(l.carte / SMPL / "A0000001.WAV", avant / SMPL / "A0000001.WAV", shallow=False):
-        return RIEN, ""
-    return FAUX, ", ".join(n.split("/")[-1] for n in faux)
+def t_load(r):
+    """All that backup 1 holds came back: the sounds, the patterns, the settings."""
+    before = HERE / "test"
+    names = [f"{SMPL}/{f}" for f in files(r.expected / SMPL) if f.suffix == ".WAV"]
+    names += [f"{PTN}/PTN0000{n}.BIN" for n in (1, 2, 3)] + [f"{SMPL}/SIDECHN.BIN", f"{SMPL}/CHROMA.BIN", f"{SMPL}/CHOP.BIN"]
+    wrong = [n for n in names if not (r.card / n).is_file() or not filecmp.cmp(r.card / n, r.expected / n, shallow=False)]
+    # The files of all the pads: only banks A to D, the others are used later. Not the drums' settings, which the robot changes
+    # later on: that their pattern came back is what E11 plays.
+    for name, a, b in ((f"{SMPL}/PAD_INFO.BIN", 0, 48 * 32), (f"{SMPL}/VARISPD.BIN", 4, 4 + 96), (f"{SMPL}/PAN.BIN", 4, 4 + 96),
+                       (f"{SMPL}/MUTEGRP.BIN", 4, 4 + 96)):
+        read = (r.card / name).read_bytes()[a:b] if (r.card / name).is_file() else b""
+        if read != (r.expected / name).read_bytes()[a:b]:
+            wrong.append(name)
+    if not wrong:
+        return OK, "sounds, patterns, sidechain and speeds came back"
+    if filecmp.cmp(r.card / SMPL / "A0000001.WAV", before / SMPL / "A0000001.WAV", shallow=False):
+        return NONE, ""
+    return WRONG, ", ".join(n.split("/")[-1] for n in wrong)
 
 
-def t_save(l):
-    """La sauvegarde 2 contient ce que la carte avait à ce moment-là."""
-    f = [p for p in (l.carte / "BKUP" / "BKUP2").glob("*") if p.is_file()] if (l.carte / "BKUP" / "BKUP2").is_dir() else []
+def t_save(r):
+    """Backup 2 holds what the card had at that moment."""
+    f = [p for p in (r.card / "BKUP" / "BKUP2").glob("*") if p.is_file()] if (r.card / "BKUP" / "BKUP2").is_dir() else []
     if not f:
-        return RIEN, ""
-    echange = bytes(((x & 0x55) << 1) | ((x & 0xAA) >> 1) for x in range(256))
-    lu = b"".join(p.read_bytes() for p in sorted(f)).translate(echange)
-    avant = ICI / "test"
-    noms = [f"{SMPL}/{n}" for n in fichiers(avant / SMPL) if str(n) != "STPINFO.BIN"]
-    noms += [f"{PTN}/{n}" for n in fichiers(avant / PTN)] + ["404NEXT/DRUMS.BIN"]
-    faux = [n for n in noms if (avant / n).read_bytes() not in lu]
-    return (FAUX, "absents : " + ", ".join(n.split("/")[-1] for n in faux)) if faux else (OK, f"{len(noms)} fichiers dedans")
+        return NONE, ""
+    swap = bytes(((x & 0x55) << 1) | ((x & 0xAA) >> 1) for x in range(256))
+    read = b"".join(p.read_bytes() for p in sorted(f)).translate(swap)
+    before = HERE / "test"
+    names = [f"{SMPL}/{n}" for n in files(before / SMPL) if str(n) != "STPINFO.BIN"]
+    names += [f"{PTN}/{n}" for n in files(before / PTN)] + ["404NEXT/DRUMS.BIN"]
+    wrong = [n for n in names if (before / n).read_bytes() not in read]
+    return (WRONG, "missing: " + ", ".join(n.split("/")[-1] for n in wrong)) if wrong else (OK, f"{len(names)} files in it")
 
 
-def rendu(n):
-    def t(l):
-        p = l.pad(n)
+def render(n):
+    def t(r):
+        p = r.pad(n)
         if not p:
-            return RIEN, ""
-        f, fi, nom = p
-        s, (r, reglages) = son(f), l.ref(n)
-        dit = []
-        bpm = struct.unpack(">I", fi[28:32])[0] / 10
-        if fi[8:].hex() != reglages[16:].strip() or fi[:8].hex() != reglages[:16]:
-            dit.append(f"réglages ou longueur du pad différents ({bpm:.0f} BPM)")
-        if len(s) != len(r):
-            return FAUX, "; ".join(dit + [f"longueur {len(s)} trames au lieu de {len(r)}"])
-        d = debut(s)
+            return NONE, ""
+        f, rec, name = p
+        s, (e, settings) = sound(f), r.ref(n)
+        said = []
+        bpm = struct.unpack(">I", rec[28:32])[0] / 10
+        if rec[8:].hex() != settings[16:].strip() or rec[:8].hex() != settings[:16]:
+            said.append(f"the pad's settings or length differ ({bpm:.0f} BPM)")
+        if len(s) != len(e):
+            return WRONG, "; ".join(said + [f"{len(s)} frames long instead of {len(e)}"])
+        d = start(s)
         if d is None:
-            return FAUX, "muet"
-        if abs(d - debut(r)) > 2 * MS:
-            dit.append(f"le premier son arrive à {d / MS:.1f} ms au lieu de {debut(r) / MS:.1f}")
-        # Le raccord de la boucle : le saut de la dernière trame à la première.
-        fin_, fin0 = np.abs(s[0] - s[-1]).max(), np.abs(r[0] - r[-1]).max()
-        if fin_ > fin0 + 0.05 * np.abs(r).max():
-            dit.append(f"un clic au raccord de la boucle ({fin_:.0f})")
-        dit += compare(s, r)
-        return (FAUX, "; ".join(dit)) if dit else (OK, f"{nom}, {len(s) / 44100:.2f} s, premier son à {d / MS:.1f} ms")
+            return WRONG, "silent"
+        if abs(d - start(e)) > 2 * MS:
+            said.append(f"the first sound comes at {d / MS:.1f} ms instead of {start(e) / MS:.1f}")
+        # The loop's seam: the jump from the last frame to the first.
+        seam, seam0 = np.abs(s[0] - s[-1]).max(), np.abs(e[0] - e[-1]).max()
+        if seam > seam0 + 0.05 * np.abs(e).max():
+            said.append(f"a click at the loop's seam ({seam:.0f})")
+        said += compare(s, e)
+        return (WRONG, "; ".join(said)) if said else (OK, f"{name}, {len(s) / 44100:.2f} s, first sound at {d / MS:.1f} ms")
     return t
 
 
-def t_cancel(l):
-    if l.pad(5) or (l.carte / SMPL / "RENDER.TMP").exists():
-        return FAUX, "le rendu annulé a laissé quelque chose"
-    return (OK, "E5 est resté vide") if l.pad(1) else (RIEN, "")
+def t_cancel(r):
+    if r.pad(5) or (r.card / SMPL / "RENDER.TMP").exists():
+        return WRONG, "the cancelled render left something"
+    return (OK, "E5 stayed empty") if r.pad(1) else (NONE, "")
 
 
-def enregistre(n, effet=False):
-    def t(l):
-        p = l.pad(n)
+def resample(n, effect=False):
+    def t(r):
+        p = r.pad(n)
         if not p:
-            return RIEN, ""
-        s, r = son(p[0]), l.ref(n)[0]
-        d, d0 = debut(s), debut(r)
+            return NONE, ""
+        s, e = sound(p[0]), r.ref(n)[0]
+        d, d0 = start(s), start(e)
         if d is None:
-            return FAUX, "muet"
-        dit = []
+            return WRONG, "silent"
+        said = []
         if d > 12 * MS or d < 1:
-            dit.append(f"le premier son arrive à {d / MS:.1f} ms (attendu : {d0 / MS:.1f})")
-        s, r = s[d:], r[d0:]
+            said.append(f"the first sound comes at {d / MS:.1f} ms (expected: {d0 / MS:.1f})")
+        s, e = s[d:], e[d0:]
         if len(s) < 3 * 44100:
-            dit.append(f"trop court ({len(s) / 44100:.1f} s)")
-        m = min(len(s), len(r)) - 4410
-        if effet:
-            sec = l.ref(6)[0]
-            sec = sec[debut(sec):]
-            m = min(m, len(sec))
-            _, niveaux = ecarts(s[:m], sec[:m])
-            if len(niveaux) and np.median(np.abs(niveaux)) < 0.5:
-                dit.append("l'effet ne s'entend pas dans le pad")
+            said.append(f"too short ({len(s) / 44100:.1f} s)")
+        m = min(len(s), len(e)) - 4410
+        if effect:
+            dry = r.ref(6)[0]
+            dry = dry[start(dry):]
+            m = min(m, len(dry))
+            _, levels = offsets(s[:m], dry[:m])
+            if len(levels) and np.median(np.abs(levels)) < 0.5:
+                said.append("the effect isn't heard in the pad")
         else:
-            dit += compare(s[:m], r[:m], 6.0)
-        return (FAUX, "; ".join(dit)) if dit else (OK, f"{p[2]}, {len(s) / 44100:.1f} s, premier son à {d / MS:.1f} ms")
+            said += compare(s[:m], e[:m], 6.0)
+        return (WRONG, "; ".join(said)) if said else (OK, f"{p[2]}, {len(s) / 44100:.1f} s, first sound at {d / MS:.1f} ms")
     return t
 
 
-def t_lourd(l):
-    p = l.pad(8)
+def t_heavy(r):
+    p = r.pad(8)
     if not p:
-        return RIEN, ""
-    s = son(p[0])
-    if debut(s) is None:
-        return FAUX, "muet"
-    t = trous(s)
+        return NONE, ""
+    s = sound(p[0])
+    if start(s) is None:
+        return WRONG, "silent"
+    h = holes(s)
     if len(s) < 5 * 44100:
-        return FAUX, f"trop court ({len(s) / 44100:.1f} s)"
-    if t:
-        return FAUX, f"{len(t)} trous dans le son, le premier à {t[0]:.2f} s"
-    return OK, f"{p[2]}, {len(s) / 44100:.1f} s, aucun trou"
+        return WRONG, f"too short ({len(s) / 44100:.1f} s)"
+    if h:
+        return WRONG, f"{len(h)} holes in the sound, the first at {h[0]:.2f} s"
+    return OK, f"{p[2]}, {len(s) / 44100:.1f} s, no hole"
 
 
-def t_pas(l):
-    f = l.carte / PTN / "PTN00004.BIN"
+def t_steps(r):
+    f = r.card / PTN / "PTN00004.BIN"
     if not f.is_file():
-        return RIEN, ""
-    return (OK, "le motif A4 est celui attendu") if f.read_bytes() == (l.attendu / PTN / "PTN00004.BIN").read_bytes() else (
-        FAUX, "le motif A4 n'est pas celui attendu : refais-le une fois avant de conclure")
+        return NONE, ""
+    return (OK, "pattern A4 is the expected one") if f.read_bytes() == (r.expected / PTN / "PTN00004.BIN").read_bytes() else (
+        WRONG, "pattern A4 isn't the expected one: do it once more before you conclude")
 
 
-def t_batterie(l):
-    p = l.pad(11)
+def t_drums(r):
+    p = r.pad(11)
     if not p:
-        return RIEN, ""
-    s, r = son(p[0]), l.ref(11)[0]
-    if len(s) != len(r):
-        return FAUX, f"longueur {len(s)} trames au lieu de {len(r)}"
-    dit = compare(s, r)
-    return (FAUX, "; ".join(dit)) if dit else (OK, f"{p[2]}, {len(s) / 44100:.2f} s")
+        return NONE, ""
+    s, e = sound(p[0]), r.ref(11)[0]
+    if len(s) != len(e):
+        return WRONG, f"{len(s)} frames long instead of {len(e)}"
+    said = compare(s, e)
+    return (WRONG, "; ".join(said)) if said else (OK, f"{p[2]}, {len(s) / 44100:.2f} s")
 
 
 def t_sidechain(n):
-    def t(l):
-        p = l.prise(n)
+    def t(r):
+        p = r.take(n)
         if not p:
-            return RIEN, ""
-        dit = []
-        c, c0 = cretes(p[0]), cretes(p[1])
-        def mesure(c):
-            avant, coup = float(np.median(c[:7])), int(np.argmax(c))
-            return avant, c[coup:coup + 20].min() / max(avant, 1), float(np.median(c[-10:])) / max(avant, 1), coup
-        (avant, bas, fin, coup), (avant0, bas0, _, _) = mesure(c), mesure(c0)
-        if avant < avant0 / 2:
-            return FAUX, "le son tenu ne s'entend pas"
-        if not bas0 / 2 < bas < bas0 * 2:
-            dit.append(f"le son tenu descend à {bas:.0%} de son niveau au lieu de {bas0:.0%}")
-        if fin < 0.8:
-            dit.append(f"il ne remonte qu'à {fin:.0%}")
-        apres = p[0][(coup + 7) * 2205:]
-        if len(apres) > 4410 and saut(apres) > 1.5 * saut(p[0][:7 * 2205]):
-            dit.append("un clic pendant qu'il remonte")
-        return (FAUX, "; ".join(dit)) if dit else (OK, f"descend à {bas:.0%}, remonte à {fin:.0%}, sans clic")
+            return NONE, ""
+        said = []
+
+        def measure(c):
+            before, hit = float(np.median(c[:7])), int(np.argmax(c))
+            return before, c[hit:hit + 20].min() / max(before, 1), float(np.median(c[-10:])) / max(before, 1), hit
+        (before, low, back, hit), (before0, low0, _, _) = measure(peaks(p[0])), measure(peaks(p[1]))
+        if before < before0 / 2:
+            return WRONG, "the held sound isn't heard"
+        if not low0 / 2 < low < low0 * 2:
+            said.append(f"the held sound goes down to {low:.0%} of its level instead of {low0:.0%}")
+        if back < 0.8:
+            said.append(f"it only comes back to {back:.0%}")
+        after = p[0][(hit + 7) * 2205:]
+        if len(after) > 4410 and jump(after) > 1.5 * jump(p[0][:7 * 2205]):
+            said.append("a click while it comes back")
+        return (WRONG, "; ".join(said)) if said else (OK, f"goes down to {low:.0%}, comes back to {back:.0%}, no click")
     return t
 
 
-def t_tourne(n):
-    def t(l):
-        p = l.prise(n)
+def t_runs(n):
+    def t(r):
+        p = r.take(n)
         if not p:
-            return RIEN, ""
-        s, r = p
-        c, dit = cretes(s, 8820), []
-        if c.min() < 0.1 * cretes(r, 8820).min():
-            return FAUX, "la batterie s'arrête"
-        ecart = 10 * np.log10((s ** 2).mean() / (r ** 2).mean())
-        if abs(ecart) > 3:
-            dit.append(f"niveau {ecart:+.1f} dB")
-        if saut(s) > 1.5 * saut(r):
-            dit.append("un clic")
-        if len(coupures(s)) > len(coupures(r)):
-            dit.append(f"le son est coupé à {coupures(s)[0]:.2f} s")
-        return (FAUX, "; ".join(dit)) if dit else (OK, "elle joue tout du long, sans clic")
+            return NONE, ""
+        s, e = p
+        c, said = peaks(s, 8820), []
+        if c.min() < 0.1 * peaks(e, 8820).min():
+            return WRONG, "the drums stop"
+        off = 10 * np.log10((s ** 2).mean() / (e ** 2).mean())
+        if abs(off) > 3:
+            said.append(f"level {off:+.1f} dB")
+        if jump(s) > 1.5 * jump(e):
+            said.append("a click")
+        if len(cuts(s)) > len(cuts(e)):
+            said.append(f"the sound is cut at {cuts(s)[0]:.2f} s")
+        return (WRONG, "; ".join(said)) if said else (OK, "they play all along, no click")
     return t
 
 
-def t_notes(noms, tenue=None):
-    """Plus rien ne doit sonner aux moments nommés ; quelque chose doit sonner pendant `tenue`."""
-    def t(l):
-        vus = [v for n in noms for v in l.journal.niveaux.get(n, [])]
-        if not vus:
-            return RIEN, ""
-        if tenue and not max(l.journal.niveaux.get(tenue, [0])) > 50:
-            return FAUX, "la touche tenue ne s'entend pas : rien n'est prouvé"
-        reste = [v for v in vus if v > 4]
-        return (FAUX, f"du son reste {len(reste)} fois sur {len(vus)} (niveau {max(reste)})") if reste else (
-            OK, f"silence {len(vus)} fois sur {len(vus)}")
+def t_silent(names, held=None):
+    """Nothing may sound any more at the moments named; something must sound during `held`."""
+    def t(r):
+        seen = [v for n in names for v in r.notes.levels.get(n, [])]
+        if not seen:
+            return NONE, ""
+        if held and not max(r.notes.levels.get(held, [0])) > 50:
+            return WRONG, "the held key isn't heard: nothing is proved"
+        left = [v for v in seen if v > 4]
+        return (WRONG, f"some sound is left {len(left)} times out of {len(seen)} (level {max(left)})") if left else (
+            OK, f"silence {len(seen)} times out of {len(seen)}")
     return t
 
 
-def t_ecoute(l):
-    p = l.prise(5)
+def t_audition(r):
+    p = r.take(5)
     if not p:
-        return RIEN, ""
-    s, r = p
-    if debut(s) is None:
-        return FAUX, "muet"
-    s, r = s[debut(s):], r[debut(r):]
-    m = min(len(s), len(r)) - 4410
-    dit = compare(s[:m], r[:m], 6.0)
-    return (FAUX, "; ".join(dit)) if dit else (OK, "le fichier s'entend en entier")
+        return NONE, ""
+    s, e = p
+    if start(s) is None:
+        return WRONG, "silent"
+    s, e = s[start(s):], e[start(e):]
+    m = min(len(s), len(e)) - 4410
+    said = compare(s[:m], e[:m], 6.0)
+    return (WRONG, "; ".join(said)) if said else (OK, "the whole file is heard")
 
 
-def t_charge(l):
-    p = l.pad(12)
+def t_loaded(r):
+    p = r.pad(12)
     if not p:
-        return RIEN, ""
-    s, r = son(p[0]), l.ref(12)[0]
-    return (OK, f"{p[2]}, identique au fichier") if s.shape == r.shape and (s == r).all() else (FAUX, "le pad n'a pas le son du fichier")
+        return NONE, ""
+    s, e = sound(p[0]), r.ref(12)[0]
+    return (OK, f"{p[2]}, identical to the file") if s.shape == e.shape and (s == e).all() else (WRONG, "the pad doesn't have the file's sound")
 
 
-def t_jeu(l):
-    """Le jeu rapide mais humain ; s'il laisse des notes sur une carte que la partie 11 surcharge, c'est le même défaut."""
-    r, detail = t_notes([5], 2)(l)
-    return (CONNU, detail + ", comme en partie 11 : la carte est lente") if r == FAUX and t_surcharge(l)[0] == CONNU else (r, detail)
+def t_fast(r):
+    """Fast but human playing; if it leaves notes on a card that part 11 overloads, it is the same fault."""
+    v, detail = t_silent([5], 2)(r)
+    return (KNOWN, detail + ", as in part 11: the card is slow") if v == WRONG and t_overload(r)[0] == KNOWN else (v, detail)
 
 
-def t_surcharge(l):
-    j = l.journal
-    if 11 not in j.parties:
-        return RIEN, ""
-    if j.arrete:
-        return RIEN, "le robot a été arrêté par CANCEL"
-    if not j.fini:
-        return CONNU, "la machine n'a plus répondu : c'est le défaut connu, avec cette carte"
-    if max(j.niveaux.get(9, [0])) > 4:
-        return CONNU, "des notes sonnaient encore 13 secondes après : c'est le défaut connu, avec cette carte"
-    if max(j.niveaux.get(7, [0]) + j.niveaux.get(8, [0])) > 4:
-        return CONNU, "des notes ont traîné quelques secondes, puis le silence : c'est le défaut connu, avec cette carte"
-    return OK, "pas de blocage, puis silence"
+def t_overload(r):
+    n = r.notes
+    if 11 not in n.parts:
+        return NONE, ""
+    if n.stopped:
+        return NONE, "the robot was stopped by CANCEL"
+    if not n.ended:
+        return KNOWN, "the machine no longer answered: the known fault, with this card"
+    if max(n.levels.get(9, [0])) > 4:
+        return KNOWN, "notes still sounded 13 seconds later: the known fault, with this card"
+    if max(n.levels.get(7, [0]) + n.levels.get(8, [0])) > 4:
+        return KNOWN, "notes hung on for a few seconds, then silence: the known fault, with this card"
+    return OK, "no freeze, then silence"
 
 
-# La partie du robot, le nom, la vérification.
+# The robot's part, the name, the check.
 TESTS = [
-    (1, "Sauvegarde (Save)", t_save),
-    (1, "Chargement (Load)", t_load),
-    (2, "Rendu E1", rendu(1)),
-    (2, "Rendu E2, le même", rendu(2)),
-    (2, "Rendu E3, longs stéréo à 200 BPM", rendu(3)),
-    (2, "Rendu E4, accords et tranches", rendu(4)),
-    (2, "Rendu annulé (E5)", t_cancel),
-    (3, "Resample E6, avec le motif", enregistre(6)),
-    (3, "Resample E7, par-dessus un motif", enregistre(7)),
-    (4, "Resample E8, tout à la fois", t_lourd),
-    (5, "Resample E9, avec un effet", enregistre(9, True)),
-    (6, "Motif A4, pas à pas", t_pas),
-    (6, "Batterie sur E11", t_batterie),
+    (1, "Backup, Save", t_save),
+    (1, "Backup, Load", t_load),
+    (2, "Render E1", render(1)),
+    (2, "Render E2, the same", render(2)),
+    (2, "Render E3, long stereo at 200 BPM", render(3)),
+    (2, "Render E4, chords and slices", render(4)),
+    (2, "Cancelled render (E5)", t_cancel),
+    (3, "Resample E6, with the pattern", resample(6)),
+    (3, "Resample E7, over a pattern", resample(7)),
+    (4, "Resample E8, all at once", t_heavy),
+    (5, "Resample E9, with an effect", resample(9, True)),
+    (6, "Pattern A4, step by step", t_steps),
+    (6, "Drums on E11", t_drums),
     (7, "Sidechain", t_sidechain(1)),
-    (7, "Sidechain, DELAY allumé", t_sidechain(2)),
-    (7, "Sidechain éteint, A3 lâché", t_notes([1])),
-    (8, "Clavier : changer de page, MARK", t_notes([3, 4], 2)),
-    (8, "Clavier : jeu rapide", t_jeu),
-    (9, "Batterie, en tournant les CTRL", t_tourne(3)),
-    (9, "Batterie, hors de sa page", t_tourne(4)),
-    (9, "Batterie arrêtée", t_notes([6])),
-    (10, "Bibliothèque : écoute", t_ecoute),
-    (10, "Bibliothèque : chargement sur E12", t_charge),
-    (11, "Surcharge, jeu très rapide", t_surcharge),
+    (7, "Sidechain, DELAY on", t_sidechain(2)),
+    (7, "Sidechain off, A3 let go", t_silent([1])),
+    (8, "Keyboard: another page, MARK", t_silent([3, 4], 2)),
+    (8, "Keyboard: fast playing", t_fast),
+    (9, "Drums, while the CTRLs turn", t_runs(3)),
+    (9, "Drums, away from their page", t_runs(4)),
+    (9, "Drums stopped", t_silent([6])),
+    (10, "Library: audition", t_audition),
+    (10, "Library: load onto E12", t_loaded),
+    (11, "Overload, very fast playing", t_overload),
 ]
 
 
-# --- les étapes -------------------------------------------------------------------------------------------------------
+# --- the steps --------------------------------------------------------------------------------------------------------
 
-def etat(save, **change):
-    f = save / "etat.json"
-    e = json.loads(f.read_text()) if f.is_file() else {}
+def state(save, **change):
+    """How far the test is, kept with the copy of the sounds."""
+    f = save / "state.json"
+    s = json.loads(f.read_text()) if f.is_file() else {}
     if change:
-        e.update(change)
-        f.write_text(json.dumps(e, ensure_ascii=False, indent=1))
-    return e
+        s.update(change)
+        f.write_text(json.dumps(s, ensure_ascii=False, indent=1))
+    return s
 
 
-def fin_vu():
-    if input("La machine a-t-elle bien montré Fin ? [o/n] ").strip().lower()[:1] != "o":
-        raise Arret("alors remets la carte dans la machine et allume-la : UPd, puis Fin. Rien n'est changé.")
+def saw_fin():
+    if input("Did the machine show Fin? [y/n] ").strip().lower()[:1] != "y":
+        raise Stop("then put the card back in the machine and switch it on: UPd, then Fin. Nothing is changed.")
 
 
-LANCE = ("Sur la machine, avec son alimentation secteur :\n"
-         "  1. Baisse le volume, mets la carte, allume. Attends quelques secondes.\n"
-         "  2. SHIFT + SUB PAD, et n'y touche plus : le robot joue tout seul, 6 à 10 minutes.\n"
-         "     CANCEL l'arrête.\n"
-         "  3. À la fin, l'afficheur montre End (ou E et un chiffre), ou bLc si la machine s'est bloquée. Éteins,\n"
-         "     remets la carte dans l'ordinateur et relance : python3 carte.py")
+RUN = ("On the machine, with its power supply:\n"
+       "  1. Turn the volume down, put the card in, switch on. Wait a few seconds.\n"
+       "  2. SHIFT + SUB PAD, and leave it alone: the robot plays by itself, 6 to 10 minutes.\n"
+       "     CANCEL stops it.\n"
+       "  3. At the end the display shows End (or E and a digit), or bLc if the machine froze. Switch off,\n"
+       "     put the card back in the computer and run again: python3 card.py")
 
 
-def carte_robot(carte):
-    """La carte de test, la 3.10, et le robot à la place du BROWSER.BIN de la 3.10 (il le contient)."""
-    remplace(ICI / "test", carte, garde={MARQUE})
+def robot_card(card):
+    """The test card, 3.10, and the robot in place of 3.10's BROWSER.BIN (which it contains)."""
+    replace(HERE / "test", card, keep={MARK})
     for d in ("3.10", "robot"):
-        for f in fichiers(ICI / d / "404NEXT"):
-            pose(ICI / d / "404NEXT" / f, carte / "404NEXT" / f)
+        for f in files(HERE / d / "404NEXT"):
+            put(HERE / d / "404NEXT" / f, card / "404NEXT" / f)
 
 
-def installe(carte, save):
-    carte_robot(carte)
-    pose(ICI / "3.10" / UPDATE, carte / UPDATE)
-    etat(save, etape="installation")
-    print("\nPRÊT. Sur la machine, avec son alimentation secteur :\n"
-          "  1. Mets la carte, allume. L'afficheur montre UPd, puis Fin. N'éteins jamais pendant UPd.\n"
-          "  2. Éteins, remets la carte dans l'ordinateur et relance : python3 carte.py")
+def install(card, save):
+    robot_card(card)
+    put(HERE / "3.10" / UPDATE, card / UPDATE)
+    state(save, step="install")
+    print("\nREADY. On the machine, with its power supply:\n"
+          "  1. Put the card in, switch on. The display shows UPd, then Fin. Never switch off during UPd.\n"
+          "  2. Switch off, put the card back in the computer and run again: python3 card.py")
 
 
-def prepare(carte):
-    if not (carte / "404NEXT").is_dir():
-        print("(404Next n'est pas encore sur cette carte.)")
-    if (carte / UPDATE).exists():
-        raise Arret(f"il y a déjà un {UPDATE} sur la carte. Retire-le d'abord ; rien n'est changé.")
-    taille = sum((carte / d / f).stat().st_size for d in DOSSIERS for f in fichiers(carte / d))
-    besoin = sum(f.stat().st_size for f in (ICI / "test").rglob("*") if f.is_file()) * 3
-    if shutil.disk_usage(ICI).free < taille + 500_000_000:
-        raise Arret(f"pas assez de place sur l'ordinateur pour copier la carte ({taille >> 20} Mo). Rien n'est changé.")
-    if shutil.disk_usage(carte).free + taille < besoin:
-        raise Arret(f"il faut {besoin >> 20} Mo libres sur la carte. Rien n'est changé.")
-    nom = secrets.token_hex(4)
-    save = ICI / "sauvegardes" / nom
-    tmp = save.with_suffix(".incomplet")
-    print(f"Copie de tes sons sur l'ordinateur ({taille >> 20} Mo)...")
-    for d in DOSSIERS:
-        (carte / d).mkdir(exist_ok=True)
-        copie(carte / d, tmp / d)
-        if not pareil(carte / d, tmp / d):
-            raise Arret(f"la copie de {d} diffère de la carte. La carte n'est pas changée.")
+def prepare(card):
+    if not (card / "404NEXT").is_dir():
+        print("(404Next isn't on this card yet.)")
+    if (card / UPDATE).exists():
+        raise Stop(f"there is already a {UPDATE} on the card. Take it off first; nothing is changed.")
+    size = sum((card / d / f).stat().st_size for d in FOLDERS for f in files(card / d))
+    need = sum(f.stat().st_size for f in (HERE / "test").rglob("*") if f.is_file()) * 3
+    if shutil.disk_usage(HERE).free < size + 500_000_000:
+        raise Stop(f"not enough room on the computer to copy the card ({size >> 20} MB). Nothing is changed.")
+    if shutil.disk_usage(card).free + size < need:
+        raise Stop(f"the card needs {need >> 20} MB free. Nothing is changed.")
+    name = secrets.token_hex(4)
+    save = HERE / "backups" / name
+    tmp = save.with_suffix(".incomplete")
+    print(f"Copying your sounds to the computer ({size >> 20} MB)...")
+    for d in FOLDERS:
+        (card / d).mkdir(exist_ok=True)
+        copy(card / d, tmp / d)
+        if not same(card / d, tmp / d):
+            raise Stop(f"the copy of {d} differs from the card. The card isn't changed.")
     os.sync()
     tmp.rename(save)
-    etat(save, etape="copie", tests={})
-    (carte / MARQUE).write_text(nom + "\n")
+    state(save, step="copy", tests={})
+    (card / MARK).write_text(name + "\n")
     os.sync()
-    print("Copie vérifiée. Mise en place de la carte de test...")
-    installe(carte, save)
+    print("Copy checked. Putting the test on the card...")
+    install(card, save)
 
 
-def lis(carte, save):
-    res = ICI / "resultats" / save.name
+def read(card, save):
+    res = HERE / "results" / save.name
     res.mkdir(parents=True, exist_ok=True)
-    l = Lecture(carte)
-    j = l.journal
-    if not j.la:
-        print("\nLe robot n'a pas encore joué.\n" + LANCE)
+    r = Reading(card)
+    n = r.notes
+    if not n.there:
+        print("\nThe robot hasn't played yet.\n" + RUN)
         return
-    faits, partie = {}, None
+    done, part = {}, None
     print()
-    for p, nom, test in TESTS:
-        if p != partie:
-            print(f"Partie {p}" + (f" : {j.echecs[p]}" if p in j.echecs else ""))
-            partie = p
+    for p, name, test in TESTS:
+        if p != part:
+            print(f"Part {p}" + (f": {n.failed[p]}" if p in n.failed else ""))
+            part = p
         try:
-            r, detail = test(l)
+            v, detail = test(r)
         except (OSError, ValueError, IndexError, struct.error) as x:
-            r, detail = FAUX, f"illisible : {x}"
-        if r == RIEN and p in j.parties and not j.arrete:       # commencée, et rien au bout
-            r = FAUX
-            detail = detail or "rien n'a été enregistré"
-        faits[nom] = [r, detail]
-        print(f"  {r:<10} {nom}{' : ' + detail if detail else ''}")
-    etat(save, tests=faits)
+            v, detail = WRONG, f"can't be read: {x}"
+        if v == NONE and p in n.parts and not n.stopped:        # begun, and nothing came of it
+            v = WRONG
+            detail = detail or "nothing was recorded"
+        done[name] = [v, detail]
+        print(f"  {v:<10} {name}{': ' + detail if detail else ''}")
+    state(save, tests=done)
     for d in (SMPL, PTN):
-        copie(carte / d, res / d)
-    for f in fichiers(carte / "404NEXT"):
+        copy(card / d, res / d)
+    for f in files(card / "404NEXT"):
         if f.name == "DRUMS.BIN" or f.name.startswith("ROBOT") and f.suffix in (".OUT", ".WAV"):
-            shutil.copyfile(carte / "404NEXT" / f, res / f.name)
-    # Le robot a fini : le vrai BROWSER.BIN prend sa place, pour l'écoute.
-    pose(ICI / "3.10/404NEXT/BROWSER.BIN", carte / "404NEXT/BROWSER.BIN")
-    (carte / "404NEXT/ROBOT.IN").unlink(missing_ok=True)
-    manque = [n for n, v in faits.items() if v[0] == RIEN]
-    faux = [n for n, v in faits.items() if v[0] in (FAUX, CONNU)]
+            shutil.copyfile(card / "404NEXT" / f, res / f.name)
+    # The robot is done: the real BROWSER.BIN takes its place, for the listening.
+    put(HERE / "3.10/404NEXT/BROWSER.BIN", card / "404NEXT/BROWSER.BIN")
+    (card / "404NEXT/ROBOT.IN").unlink(missing_ok=True)
+    missing = [k for k, v in done.items() if v[0] == NONE]
+    wrong = [k for k, v in done.items() if v[0] in (WRONG, KNOWN)]
     print()
-    if j.arrete:
-        print("Le robot a été arrêté par CANCEL.")
-    elif not j.fini:
-        print(f"Le robot n'est pas allé au bout : la machine s'est bloquée, ou a été éteinte, pendant la partie {j.parties[-1]}.")
-    if faux:
-        print(f"{len(faux)} à regarder. Tout est gardé dans {res} : dis-le à Claude avant de conclure.")
-    if manque:
-        print(f"Pas fait : {', '.join(manque)}.")
-    if faux or manque:
-        print("Pour relancer le robot : python3 carte.py encore")
+    if n.stopped:
+        print("The robot was stopped by CANCEL.")
+    elif not n.ended:
+        print(f"The robot didn't reach its end: the machine froze, or was switched off, during part {n.parts[-1]}.")
+    if wrong:
+        print(f"{len(wrong)} to look into. Everything is kept in {res}.")
+    if missing:
+        print(f"Not done: {', '.join(missing)}.")
+    if wrong or missing:
+        print("To run the robot again: python3 card.py again")
     else:
-        print("Tout ce que le robot vérifie est bon. Il te reste la courte écoute de CHECKLIST.md, puis : python3 carte.py fin")
+        print("All that the robot checks is good. What is left is the short listening in CHECKLIST.md, then: python3 card.py restore")
 
 
-def encore(carte, save):
-    if etat(save).get("etape") != "tests":
-        raise Arret("l'installation n'est pas finie : lance d'abord python3 carte.py. Rien n'est changé.")
-    print("Remise en place de la carte de test...")
-    carte_robot(carte)
-    print("PRÊT. " + LANCE)
+def again(card, save):
+    if state(save).get("step") != "tests":
+        raise Stop("the installation isn't finished: run python3 card.py first. Nothing is changed.")
+    print("Putting the test back on the card...")
+    robot_card(card)
+    print("READY. " + RUN)
 
 
-def continue_(carte, save):
-    e = etat(save).get("etape")
-    if e == "copie":
-        print("La mise en place avait été interrompue : je la reprends.")
-        installe(carte, save)
-    elif e == "installation":
-        fin_vu()
-        if (carte / UPDATE).exists():
-            (carte / UPDATE).unlink()
-        etat(save, etape="tests")
-        print("Le fichier de mise à jour est retiré, la carte est prête.\n" + LANCE)
-    elif e == "tests":
-        lis(carte, save)
-    elif e == "retour":
-        fin_vu()
-        if (carte / UPDATE).exists():
-            (carte / UPDATE).unlink()
-        (carte / MARQUE).unlink()
-        etat(save, etape="fini")
-        print("C'est fini : la machine est en 3.00 et la carte a tes sons.")
+def go_on(card, save):
+    s = state(save).get("step")
+    if s == "copy":
+        print("Putting the test on the card was interrupted: going on with it.")
+        install(card, save)
+    elif s == "install":
+        saw_fin()
+        if (card / UPDATE).exists():
+            (card / UPDATE).unlink()
+        state(save, step="tests")
+        print("The update file is off the card, which is ready.\n" + RUN)
+    elif s == "tests":
+        read(card, save)
+    elif s == "back":
+        saw_fin()
+        if (card / UPDATE).exists():
+            (card / UPDATE).unlink()
+        (card / MARK).unlink()
+        state(save, step="done")
+        print("Done: the machine is in 3.00 and the card has your sounds.")
     else:
-        fin(carte, save, etat(save)["version"])
+        restore(card, save, state(save)["version"])
 
 
-def fin(carte, save, version):
-    e = etat(save)
-    if e.get("etape") == "tests":
-        lis(carte, save)
-    etat(save, etape="fin", version=version)
-    print("Remise de tes sons...")
-    remplace(save, carte, garde={MARQUE})
-    for f in fichiers(carte / "404NEXT"):
+def restore(card, save, version):
+    if state(save).get("step") == "tests":
+        read(card, save)
+    state(save, step="restore", version=version)
+    print("Putting your sounds back...")
+    replace(save, card, keep={MARK})
+    for f in files(card / "404NEXT"):
         if f.suffix == ".PLG":
-            (carte / "404NEXT" / f).unlink()
-    for f in fichiers(ICI / version / "404NEXT"):
-        pose(ICI / version / "404NEXT" / f, carte / "404NEXT" / f)
+            (card / "404NEXT" / f).unlink()
+    for f in files(HERE / version / "404NEXT"):
+        put(HERE / version / "404NEXT" / f, card / "404NEXT" / f)
     if version == "3.00":
-        pose(ICI / "3.00" / UPDATE, carte / UPDATE)
-        etat(save, etape="retour")
-        print("Tes sons sont remis. Allume la machine avec la carte : UPd, puis Fin. Éteins, puis relance une dernière fois :\n"
-              "  python3 carte.py")
+        put(HERE / "3.00" / UPDATE, card / UPDATE)
+        state(save, step="back")
+        print("Your sounds are back. Switch the machine on with the card: UPd, then Fin. Switch off, then run a last time:\n"
+              "  python3 card.py")
     else:
-        if (carte / UPDATE).exists():
-            (carte / UPDATE).unlink()
-        (carte / MARQUE).unlink()
-        etat(save, etape="fini")
-        print("C'est fini : la carte a tes sons, et la 3.10 reste installée.")
-    print(f"La copie de tes sons reste dans {save}.")
+        if (card / UPDATE).exists():
+            (card / UPDATE).unlink()
+        (card / MARK).unlink()
+        state(save, step="done")
+        print("Done: the card has your sounds, and 3.10 stays installed.")
+    print(f"The copy of your sounds stays in {save}.")
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("quoi", nargs="?", choices=["fin", "encore"])
+    a.add_argument("what", nargs="?", choices=["restore", "again"])
     a.add_argument("version", nargs="?", choices=["3.10", "3.00"], default="3.10")
-    a.add_argument("--carte")
+    a.add_argument("--card")
     o = a.parse_args()
-    carte = trouve(o.carte)
-    print(f"Carte : {carte}")
-    marque = carte / MARQUE
-    if not marque.is_file():
-        if o.quoi:
-            raise Arret("ce n'est pas la carte de test : rien à remettre, rien n'est changé.")
-        prepare(carte)
+    card = find(o.card)
+    print(f"Card: {card}")
+    mark = card / MARK
+    if not mark.is_file():
+        if o.what:
+            raise Stop("this isn't the test card: nothing to put back, nothing is changed.")
+        prepare(card)
     else:
-        save = ICI / "sauvegardes" / marque.read_text().strip()
-        if not (save / "etat.json").is_file():
-            raise Arret(f"la copie de cette carte n'est pas dans {save}. Rien n'est changé.")
-        if o.quoi == "encore":
-            encore(carte, save)
-        elif o.quoi:
-            fin(carte, save, o.version)
+        save = HERE / "backups" / mark.read_text().strip()
+        if not (save / "state.json").is_file():
+            raise Stop(f"the copy of this card isn't in {save}. Nothing is changed.")
+        if o.what == "again":
+            again(card, save)
+        elif o.what:
+            restore(card, save, o.version)
         else:
-            continue_(carte, save)
-    ejecte(carte, o.carte)
+            go_on(card, save)
+    eject(card, o.card)
 
 
 if __name__ == "__main__":
     try:
-        import numpy as np
-    except ImportError:
-        sys.exit("ARRÊT : il manque numpy (sudo apt install python3-numpy).")
-    try:
         main()
-    except (Arret, OSError) as x:
-        sys.exit(f"ARRÊT : {x}")
+    except (Stop, OSError) as x:
+        sys.exit(f"STOP: {x}")
