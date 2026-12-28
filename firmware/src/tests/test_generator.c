@@ -265,6 +265,16 @@ static void test_tracks(void) {
     CHECK(gt_chain(&set, 11, chain) == 2 && chain[0] == 11 && chain[1] == 10, "the last");
 }
 
+/* The knobs: each type once, those the keys begin with among them; the density, from few hits to many. */
+static void test_knobs(void) {
+    unsigned seen = 0;
+    int i, k;
+    for (i = 0; i < GT_TYPES; i++) { CHECK(gt_order[i] < GN_TYPES - 1 && !(seen >> gt_order[i] & 1), "type %d", i); seen |= 1u << gt_order[i]; }
+    for (k = 0; k < DR_SOUNDS; k++) CHECK(seen >> gt_type[k] & 1, "key %d's type", k + 1);
+    CHECK(gt_least(0) == 250 && gt_least(50) == 128 && gt_least(100) == 17, "density: %d %d %d", gt_least(0), gt_least(50), gt_least(100));
+    for (i = 1; i <= 100; i++) CHECK(gt_least(i) <= gt_least(i - 1), "density %d", i);
+}
+
 /* A new sound is heard on its plain hits, however far the model puts them under the accents. */
 static void test_plain(void) {
     static struct dr_bank b;
@@ -311,6 +321,7 @@ int main(void) {
     test_chance();
     test_tracks();
     test_plain();
+    test_knobs();
     CHECK(pauses > 1000, "pauses");
     if (bad) { printf("%d FAILED\n", bad); return 1; }
     printf("generator: files, drums, patterns, one slot redone, chance: ok\n");

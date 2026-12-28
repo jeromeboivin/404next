@@ -2,8 +2,11 @@
    (../plugin.h) that [MARK] opens from the drums' page.
 
    A key makes a new drum there. PATTERN SELECT makes 12 patterns for the drums there are; with SHIFT, 8 drums and their
-   patterns. PATTERN SELECT held with a pad chooses the pattern heard. SUB PAD plays. REC keeps what was made; CANCEL goes
-   back to the drums, as they were at the last REC. DEL undoes that REC.
+   patterns. PATTERN SELECT held with a pad chooses the pattern heard; MARK redoes that one, in the style of the others. SUB PAD
+   plays. REC keeps what was made; CANCEL goes back to the drums, as they were at the last REC. DEL undoes that REC.
+
+   The knobs. CTRL 1: what the last key pressed makes the next time. CTRL 2: how far from the usual the next draws go. CTRL 3:
+   how many hits, of the set there is too. All three stay as they are until the power goes off, as the knobs themselves do.
 
    Trying. What is made goes into T, a copy of the drums' bank that they play from while the page is on. Their own is not
    touched until REC, so nothing of it can be saved by accident.
@@ -30,12 +33,15 @@ extern void gn_pause(void);
 #define R_PLAYEV   ((evfn)0x0C0C5384)           /* 1.07's own Play page event */
 #define REST       10            /* ms between two steps, for the display and the panel: the tick comes before them */
 #define SET        DR_SOUNDS     /* want: a set of patterns; before it, a drum for each key */
+#define REDO       (SET + 1)     /* and one pattern of the set again */
 #define CHUNK      0x4000        /* of a file, between two turns of the others at the card */
 
 static const char p_undo[] = "/404NEXT/GENUNDO.BIN";
 static const char p_drums[] = "/404NEXT/GENDRUMS.MDL", p_patterns[] = "/404NEXT/GENPATS.MDL";
 static const char t_lod[] = "LOD", t_gen[] = "GEN", t_err[] = "ERR", t_ful[] = "FUL", t_ejc[] = "EJC", t_don[] = "DON",
-                  t_und[] = "UND";
+                  t_und[] = "UND", t_set[] = "SET";
+static const char t_type[GT_TYPES][4] = { "BD ", "SD ", "CLP", "CH ", "OH ", "CY ", "TOM", "PER", "BEL", "SHA", "BAS", "SYN", "BLP",
+                                          "ZAP", "EFF", "FUZ", "REU" };
 
 static const struct host *H;
 static const struct drums_api *D;
@@ -49,13 +55,15 @@ static float e[GN_LATENT], cond[GN_COND];        /* the set's latents, and what 
 static struct {
     void *drums, *patterns;      /* the files, in the heap */
     float *work;
-    struct gn_set *set;
+    struct gn_set *set, *again;  /* again: all of it with one pattern redone, of which only that one is taken */
     volatile int ready;          /* the models are there */
     const char *volatile error;
-    volatile u8 want[SET + 1];
+    volatile u8 want[REDO + 1];
     volatile int making;         /* 1 + what is being made */
     int more;                    /* gn_step's answer */
-    unsigned seed, dice;
+    unsigned seed, dice[GN_SLOTS];
+    volatile u8 slot;            /* the pattern to redo */
+    volatile u8 thin;            /* the density changed */
     u8 has;                      /* a set was made */
     volatile u8 fresh;           /* not kept yet: 1 the pattern chosen, 2 sounds or patterns */
     volatile u8 undo;            /* there is a REC to undo */
@@ -63,16 +71,21 @@ static struct {
     const char *volatile note;   /* for the display */
 } g;
 
+/* The knobs. */
+static struct { volatile u8 type[DR_SOUNDS], daring, density; } kn;          /* 0..100: 50 as the models learnt */
+
 static struct {
     volatile int on;
     reqfn req;
     int nticks;
     int sel, used, shift;        /* PATTERN SELECT is held; a pad was pressed meanwhile; SHIFT was held */
     u8 heard;
+    u8 key;                      /* the last pressed, whose type the knob sets */
+    u8 typed;                    /* its type is on the display */
     u8 led[68];                  /* each LED as last set, + 1 */
     u8 made[2];                  /* a bit for each key with a new drum */
     const char *note;
-    char txt[4];
+    char txt[4], say[4];
 } u;
 
 /* ------------------------------------------------------------------ the FPU, in a task */
@@ -157,7 +170,7 @@ static void drop(void) {
     g.drums = g.patterns = 0;
     g.has = 0;
 }
-#define ROOM (40 * 1024)         /* of work, past the patterns' file: the set, then the floats */
+#define ROOM (44 * 1024)         /* of work, past the patterns' file: the two sets, then the floats */
 static void load(void) {
     unsigned size, st[5];
     R_DELAY(2 * REST);
@@ -169,9 +182,16 @@ static void load(void) {
     if (!(g.patterns = get(p_patterns, ROOM, &size))) return;
     if (gn_open_patterns(&mp, g.patterns, size)) { g.error = t_err; return; }
     g.set = (struct gn_set *)((char *)g.patterns + size);
-    g.work = (float *)(g.set + 1);
-    if ((unsigned)(gn_work(&mp) + GN_DRUM_WORK(&md)) * 4 + sizeof *g.set > ROOM) { g.error = t_err; return; }
+    g.again = g.set + 1;
+    g.work = (float *)(g.set + 2);
+    if ((unsigned)(gn_work(&mp) + GN_DRUM_WORK(&md)) * 4 + 2 * sizeof *g.set > ROOM) { g.error = t_err; return; }
     g.ready = 1;
+}
+
+/* The spread of the draws: 0.3 at 0, 1 at 50, 1.6 at 100. Past that one drum in forty can't be heard. With the FPU. */
+static float daring(void) {
+    int n = kn.daring;
+    return n <= 50 ? 0.3f + 0.014f * (float)n : 1.0f + 0.012f * (float)(n - 50);
 }
 
 /* Side B is a close variation: the same latents, moved by `VARY` of a new draw. */
@@ -180,12 +200,12 @@ static void load(void) {
 static void fp_drum(int key, int side) {
     float *z = g.work, *w = z + 2 * GN_Z;
     int i;
-    if (!side) gn_normals(z, GN_Z, 1.0f, &g.seed);
+    if (!side) gn_normals(z, GN_Z, daring(), &g.seed);
     else {
-        gn_normals(z + GN_Z, GN_Z, VARY, &g.seed);
+        gn_normals(z + GN_Z, GN_Z, VARY * daring(), &g.seed);
         for (i = 0; i < GN_Z; i++) z[i] = KEEP * z[i] + z[GN_Z + i];
     }
-    gn_drum(&md, gt_type[key], z, w, T.sound[key].side[side]);
+    gn_drum(&md, kn.type[key], z, w, T.sound[key].side[side]);
     gt_plain(T.sound[key].side[side]);
 }
 static void make_drum(int key) {
@@ -207,26 +227,45 @@ static void hear(int slot) {
     else { T.nchain = 1; T.chain[0] = (u8)slot; }
     D->rechain(slot);
 }
-static void fp_draw(int x, int y) {
+static void fp_draw(int slot, int y) {           /* a set; or that slot of it again */
     static const unsigned short *sound[GN_PARTS];
     int i;
-    (void)x; (void)y;
+    (void)y;
     for (i = 0; i < GN_PARTS; i++) sound[gt_part[i]] = T.sound[i].side[0];
-    gn_kit(sound, (float)(int)T.bpm, (float)(int)T.swing * (1.0f / 9.6f), cond);     /* swing: a twelfth of a step here, */
-    gn_draw(&mp, 1.0f, &g.seed, e, g.work);                                          /* 0.4 of two steps at 1 there */
-    gn_begin(&job, &mp, cond, e, g.work, g.set);
+    /* The swing: a twelfth of a step here, 0.4 of two steps at 1 there. */
+    gn_kit(sound, (float)(int)T.bpm, (float)(int)T.swing * (1.0f / 9.6f), cond);
+    if (slot < 0) gn_draw(&mp, daring(), &g.seed, e, g.work);
+    else gn_redraw(&mp, slot, daring(), &g.seed, e, g.work);
+    gn_begin(&job, &mp, cond, e, g.work, slot < 0 ? g.set : g.again);
 }
 static void fp_step(int x, int y) { (void)x; (void)y; g.more = gn_step(&job); }
+static int draw(int slot) {                      /* 0: the page was left meanwhile */
+    gn_fp(fp_draw, slot, 0);
+    do { R_DELAY(REST); gn_fp(fp_step, 0, 0); } while (g.more && u.on);
+    return !g.more;
+}
+static void track(int slot) { gt_pattern(g.set, slot, gt_least(kn.density), g.dice[slot], &T.pat[slot]); }
 static void make_set(void) {
     int i;
-    gn_fp(fp_draw, 0, 0);
-    do { R_DELAY(REST); gn_fp(fp_step, 0, 0); } while (g.more && u.on);
-    if (g.more) return;
-    g.dice = gn_random(&g.seed);
-    for (i = 0; i < GN_SLOTS; i++) gt_pattern(g.set, i, 128, g.dice, &T.pat[i]);
+    if (!draw(-1)) return;
+    for (i = 0; i < GN_SLOTS; i++) { g.dice[i] = gn_random(&g.seed); track(i); }
     g.has = 1;
     g.fresh = 2;
     hear(u.heard);
+}
+static void redo(int slot) {
+    if (!g.has || slot >= GN_SLOTS || !draw(slot)) return;
+    memcpy(g.set->p[slot], g.again->p[slot], sizeof g.set->p[slot]);
+    g.set->length[slot] = g.again->length[slot];
+    g.dice[slot] = gn_random(&g.seed);
+    track(slot);
+    g.fresh = 2;
+}
+static void thin(void) {
+    int i;
+    if (!g.has) return;
+    for (i = 0; i < GN_SLOTS; i++) track(i);
+    g.fresh = 2;
 }
 
 /* The bank as it is now into p_undo, then T into the drums. */
@@ -282,17 +321,19 @@ static void g_tick(int ms) {
     if (!g.ready && !g.error) load();
     if (g.error || !u.on) return;
     do                                           /* the drums first: the patterns are made for them */
-        for (any = i = 0; i <= SET && u.on; i++) {
+        for (any = i = 0; i <= REDO && u.on; i++) {
             if (!g.want[i]) continue;
             g.want[i] = 0;
             g.making = i + 1;
             if (!any) R_DELAY(REST);
             if (i == SET) make_set();
+            else if (i == REDO) redo(g.slot);
             else { make_drum(i); if (!D->playing() && !g.want[SET]) D->hit(i); }
             g.making = 0;
             any = 1;
         }
     while (any && u.on);
+    if (g.thin) { g.thin = 0; thin(); }
     i = g.keep;
     g.keep = 0;
     if (i && u.on) { if (i == 1) keep(); else undo(); }
@@ -325,9 +366,34 @@ static void leave(void) {
     *REQ_PTR = u.req;
 }
 
+static void say(const char *s, int typed) { u.note = s; u.nticks = 8; u.typed = (u8)typed; }
+static void say_n(int c, int n) {                /* 0..100 */
+    int t = 0;
+    u.say[0] = (char)(n > 99 ? '1' : c);
+    if (n > 99) n -= 100;
+    for (; n > 9; n -= 10) t++;
+    u.say[1] = (char)(t || u.say[0] == '1' ? '0' + t : ' ');
+    u.say[2] = (char)('0' + n);
+    say(u.say, 0);
+}
+static void knob(int id, int v) {
+    int n = v < 0 ? 0 : v * 101 >> 7;
+    if (id == KNOB_CTRL1) {
+        n = v < 0 ? 0 : v * GT_TYPES >> 7;
+        kn.type[u.key] = gt_order[n];
+        say(t_type[n], 1);
+    } else if (id == KNOB_CTRL2) {
+        kn.daring = (u8)n;
+        say_n('D', n);
+    } else if (id == KNOB_CTRL3) {
+        if (n != kn.density) { kn.density = (u8)n; g.thin = 1; }
+        say_n('H', n);
+    }
+}
+
 static int g_event(void *page, struct event *ev) {
     int id = ev->id, v = ev->val, k, i;
-    if (ev->type == 1) return 0;                 /* the knobs: not yet */
+    if (ev->type == 1) { knob(id, v); return 0; }
     if (id >= BTN_FX1 && id < BTN_FX1 + 6) return R_PLAYEV(page, ev);
     k = id >= 1 && id <= 12 ? id - 1 : id >= BTN_BANK && id < BTN_BANK + 4 ? id - BTN_BANK + 12 : -1;
     if (!v) {
@@ -338,7 +404,7 @@ static int g_event(void *page, struct event *ev) {
         return 0;
     }
     if (k >= 0) {
-        if (!u.sel) want(k);
+        if (!u.sel) { u.key = (u8)k; want(k); }
         else { u.used = 1; if (k < GN_SLOTS) { hear(k); if (g.has && !g.fresh) g.fresh = 1; } }
         return 0;
     }
@@ -347,6 +413,11 @@ static int g_event(void *page, struct event *ev) {
     case BTN_SUBPAD:
         if (R_HELD(BTN_FUNC)) { leave(); H->menu(); }
         else D->play(!D->playing());
+        break;
+    case BTN_MARK:
+        if (!g.has && !g.want[SET] && g.making != SET + 1) { say(t_set, 0); break; }               /* a set first */
+        g.slot = (u8)D->pattern();
+        want(REDO);
         break;
     case BTN_REC: g.keep = 1; break;
     case BTN_DEL: g.keep = 2; break;
@@ -366,15 +437,18 @@ static int g_refresh(void *page) {
         } else if (g.want[i] || g.making == i + 1) v = 2;
         else if (D->playing()) v = D->sounds(i);
         else v = u.made[i >> 3] >> (i & 7) & 1;
+        if (u.nticks && u.typed && !u.sel && i == u.key) v = 2;
         led(key_led(i), v);
     }
+    n = g.want[REDO] || g.making == REDO + 1;
+    led(LED_MARK, n ? 2 : 1);
     v = g.want[SET] || g.making == SET + 1;
     led(LED_PTN, v ? 2 : g.has);
+    v |= n;
     led(LED_SUBPAD, D->playing());
-    led(LED_MARK, 1);
     led(LED_REC, g.fresh ? 2 : 0);
     led(LED_DEL, g.undo);
-    if (g.note) { u.note = g.note; g.note = 0; u.nticks = 8; }
+    if (g.note) { say(g.note, 0); g.note = 0; }
     if (g.error) s = g.error;
     else if (!g.ready) s = t_lod;
     else if (v) s = t_gen;
@@ -393,19 +467,26 @@ static void g_open(void) {
     D = H->plugin(PG_DRUMS)->api;
     for (i = 0; i < (int)(sizeof T / 4); i++) ((volatile u32 *)&T)[i] = ((const volatile u32 *)D->bank)[i];
     D->use(&T);
-    for (i = 0; i <= SET; i++) g.want[i] = 0;
+    for (i = 0; i <= REDO; i++) g.want[i] = 0;
     for (i = 0; i < (int)sizeof u.led; i++) u.led[i] = 0;
     u.made[0] = u.made[1] = 0;
     u.sel = 0;
     u.heard = (u8)(D->pattern() < GN_SLOTS ? D->pattern() : 0);
     g.error = 0;
-    g.has = g.fresh = g.undo = g.keep = 0;
+    g.has = g.fresh = g.undo = g.keep = g.thin = 0;
+    u.key = 0;
     g.note = 0;
     u.nticks = 0;
     u.req = *REQ_PTR;
     *REQ_PTR = g_request;
     u.on = 1;
 }
-static int g_init(const struct host *h) { H = h; return 0; }
+static int g_init(const struct host *h) {
+    int i;
+    H = h;
+    for (i = 0; i < DR_SOUNDS; i++) kn.type[i] = gt_type[i];
+    kn.daring = kn.density = 50;
+    return 0;
+}
 
 PLUGIN(g_init, g_open, g_event, g_refresh, g_tick);

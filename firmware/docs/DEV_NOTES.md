@@ -3623,6 +3623,15 @@ its step; the draws in the editor, in pattern mode and while recording. To try o
 [`docs/plans/hardware-test-steps.md`](../../docs/plans/hardware-test-steps.md) (`scripts/steps-test-kit.sh`); with 3.10's `STEPS.PLG` all its checks fail, as they should.
 On the SP-404A, 2026-12-26: all 14 pass. The pads' lights and the real buttons are still to be looked at. Not tried: a pattern driven by MIDI clock.
 
+## The generator's knobs and MARK (2026-12-28, in the emulator only)
+
+- **MARK** draws new latents for one slot (`gn_redraw`) and makes the whole set again beside the first, as the slots read each other; only
+  that slot's hits and length are taken, so the other 11 and the chain stay to the byte. The room for work grows from 40 to 44 KB of 1.07's heap.
+- **Daring** (CTRL 2) is the spread of the draws: 0.3, 1 in the middle, 1.6. Measured over 60 kits each: at 2, 2.7 % of the drums can't be
+  heard; at 1.6, 0.4 %. **Density** (CTRL 3) is the probability a hit needs, from 250 to 17 of 255: 15 to 50 hits a pattern, 31 in the
+  middle. **Type** (CTRL 1): 17 of the model's 18, `other` left out.
+- `GENERATE.PLG` takes 22,228 of its 22,528 bytes: the next thing added needs a larger slot, and so another update file.
+
 ## The generator's test, and what it found
 
 [`docs/plans/hardware-test-generator.md`](../../docs/plans/hardware-test-generator.md), made by `scripts/generator-test-kit.sh`. What the

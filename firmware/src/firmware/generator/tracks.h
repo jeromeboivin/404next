@@ -13,6 +13,14 @@ static const unsigned char gt_part[GN_PARTS] = { 0, 4, 3, 1, 5, 6, 7, 2 };      
 static const unsigned char gt_type[DR_SOUNDS] = { GN_BD, GN_SD, GN_CLAP, GN_BD, GN_SD, GN_CH, GN_OH, GN_PERC,
                                                   15, 5, 6, 13, 0, 14, 2, 16 };
 
+/* What the knob gives a key, from left to right: kick, snare, clap, closed and open hat, cymbal, tom, percussion, cowbell,
+   shaker, bass, synth, blip, zap, effect, fuzz, reverse. The model's 18th, `other`, is left out. */
+#define GT_TYPES 17
+static const unsigned char gt_order[GT_TYPES] = { 1, 12, 4, 3, 9, 6, 15, 10, 5, 13, 0, 14, 2, 16, 8, 7, 11 };
+
+/* The density, 0..100, as the probability a hit needs: at 50 one half, 31 hits a pattern or so; from 14 to 50. */
+static int gt_least(int density) { return density <= 50 ? 250 - (density * 625 >> 8) : 128 - ((density - 50) * 573 >> 8); }
+
 /* How much softer a plain hit (velocity 64) than an accent (127): the model learnt from sounds where it can be all the way to
    silence, and one new sound in eight was heard on its accents alone. Here 19 dB at most; the accents stay as they were. */
 #define GT_SOFTER 26214                          /* 0.4 */

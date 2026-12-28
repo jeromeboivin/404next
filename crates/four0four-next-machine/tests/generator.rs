@@ -160,7 +160,11 @@ fn make(m: &mut Machine) {
     wait(m, ms(60)).unwrap();
     m.bus.button(b("PATTERN SELECT"), false);
     let from = m.bus.now;
-    until(m, "GEn", 1000);
+    // For a moment only, when it is quick.
+    while !display(m).reads("GEn") {
+        assert!(m.bus.now < from + ms(1000), "nothing is made");
+        wait(m, ms(10)).unwrap();
+    }
     until(m, "P 1", 4000);
     println!("made in {} ms", (m.bus.now - from) / ms(1) - 200);
 }
@@ -315,6 +319,166 @@ fn rec_keeps_and_del_undoes() {
         drums_file(&mut m).unwrap() == old,
         "not the drums as they were"
     );
+}
+
+fn sound(bank: &[u8], k: usize) -> &[u8] {
+    &bank[4 + 84 * k..88 + 84 * k]
+}
+
+fn pattern(bank: &[u8], n: usize) -> &[u8] {
+    &bank[1348 + 226 * n..1574 + 226 * n]
+}
+
+/// How many steps of the 12 patterns, on any track, have a hit.
+fn hits(bank: &[u8]) -> usize {
+    let lanes = |n| pattern(bank, n)[..192].chunks(48);
+    let hit = |t: &&u8| **t & 15 != 0;
+    (0..12)
+        .flat_map(lanes)
+        .map(|l| l[..16].iter().filter(hit).count())
+        .sum()
+}
+
+/// REC: the drums' file with what was made.
+fn kept(m: &mut Machine) -> Vec<u8> {
+    tap(m, b("REC")).unwrap();
+    until(m, "don", 2000);
+    wait(m, ms(2000)).unwrap();
+    drums_file(m).unwrap()
+}
+
+/// MARK makes the pattern heard again, and that one alone.
+#[test]
+fn mark_redoes_the_pattern_heard() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    open(&mut m);
+    // Of no set there is nothing to redo.
+    tap(&mut m, b("MARK")).unwrap();
+    until(&mut m, "Set", 500);
+    until(&mut m, "P 1", 2000);
+    assert!(!lit(&mut m, b("REC")));
+    make(&mut m);
+    with(&mut m, "PATTERN SELECT", &["7"]);
+    until(&mut m, "P 7", 1000);
+    let mut before = kept(&mut m);
+    for _ in 0..2 {
+        tap(&mut m, b("MARK")).unwrap();
+        until(&mut m, "P 7", 4000);
+        let after = kept(&mut m);
+        for n in 0..16 {
+            assert_eq!(
+                pattern(&after, n) != pattern(&before, n),
+                n == 6,
+                "pattern {n}"
+            );
+        }
+        assert!(
+            (0..16).all(|k| sound(&after, k) == sound(&before, k)),
+            "the sounds"
+        );
+        assert_eq!(after[5000..], before[5000..], "the chain");
+        before = after;
+    }
+}
+
+/// CTRL 1: the type of the last key pressed; what the others make stays.
+#[test]
+fn a_knob_sets_the_type() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    open(&mut m);
+    tap(&mut m, b("3")).unwrap();
+    wait(&mut m, ms(1000)).unwrap();
+    // The same keys at the same times draw the same: only the type tells the two apart. A clap is the third of the 17
+    // types, a cowbell the ninth.
+    let mut made = [("CLP", 20), ("bEL", 64), ("CLP", 23)].map(|(name, at)| {
+        let mut m = m.clone();
+        m.bus.knob(0, 1000);
+        wait(&mut m, ms(300)).unwrap();
+        m.bus.knob(0, at * 8);
+        until(&mut m, name, 500);
+        wait(&mut m, ms(1500)).unwrap();
+        tap(&mut m, b("3")).unwrap();
+        wait(&mut m, ms(1000)).unwrap();
+        tap(&mut m, b("4")).unwrap();
+        wait(&mut m, ms(1000)).unwrap();
+        kept(&mut m)
+    });
+    let last = made[2].clone();
+    assert!(sound(&made[0], 2) == sound(&last, 2), "not the same clap");
+    assert!(sound(&made[1], 2) != sound(&last, 2), "a cowbell is a clap");
+    assert!(
+        made.iter_mut().all(|b| sound(b, 3) == sound(&last, 3)),
+        "key 4 too"
+    );
+}
+
+/// CTRL 3 takes hits from the set there is or adds some, at once; back in the middle, it is as it was made.
+#[test]
+fn a_knob_sets_the_density() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    open(&mut m);
+    make(&mut m);
+    let middle = kept(&mut m);
+    let mut turned = [(0, "H 0"), (1023, "100"), (512, "H50")].map(|(at, shows)| {
+        m.bus.knob(2, at);
+        until(&mut m, shows, 1000);
+        until(&mut m, "P 1", 2000);
+        kept(&mut m)
+    });
+    println!(
+        "hits: {}, {} in the middle, {}",
+        hits(&turned[0]),
+        hits(&middle),
+        hits(&turned[1])
+    );
+    assert!(hits(&turned[0]) * 4 < hits(&middle) * 3);
+    assert!(hits(&turned[1]) * 4 > hits(&middle) * 5);
+    assert!(turned[2] == middle, "not as it was made");
+    // The next set is made as the knob says.
+    m.bus.knob(2, 0);
+    until(&mut m, "H 0", 1000);
+    until(&mut m, "P 1", 2000);
+    make(&mut m);
+    turned[0] = kept(&mut m);
+    assert!(hits(&turned[0]) * 4 < hits(&middle) * 3);
+}
+
+/// CTRL 2: kits drawn close to the usual are more alike than wild ones.
+#[test]
+fn a_knob_sets_the_daring() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    open(&mut m);
+    let mut spread = |at, shows: &str| {
+        m.bus.knob(1, at);
+        until(&mut m, shows, 1000);
+        let kits: Vec<_> = (0..4)
+            .map(|_| {
+                for k in ["1", "2", "3", "4", "5", "6", "7", "8"] {
+                    tap(&mut m, b(k)).unwrap();
+                    wait(&mut m, ms(150)).unwrap();
+                }
+                wait(&mut m, ms(500)).unwrap();
+                kept(&mut m)
+            })
+            .collect();
+        // How far apart the numbers of a key's sounds are, from one kit to the next.
+        let number =
+            |b: &[u8], i: usize| f64::from(u16::from_be_bytes([b[4 + 2 * i], b[5 + 2 * i]]));
+        kits.windows(2)
+            .flat_map(|w| (0..8 * 42).map(move |i| (number(&w[0], i) - number(&w[1], i)).abs()))
+            .sum::<f64>()
+    };
+    let (safe, wild) = (spread(0, "d 0"), spread(1023, "100"));
+    println!("wild kits are {:.1} times as far apart", wild / safe);
+    assert!(wild > 1.5 * safe);
 }
 
 /// From the generator to 1.07's own patterns: REC, CANCEL, and the conversion.
