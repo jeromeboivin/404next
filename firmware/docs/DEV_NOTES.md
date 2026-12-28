@@ -3622,3 +3622,32 @@ Checked in the emulator (`crates/four0four-next-machine/tests/steps.rs`): the ti
 its step; the draws in the editor, in pattern mode and while recording. To try on hardware: the test robot does it alone,
 [`docs/plans/hardware-test-steps.md`](../../docs/plans/hardware-test-steps.md) (`scripts/steps-test-kit.sh`); with 3.10's `STEPS.PLG` all its checks fail, as they should.
 On the SP-404A, 2026-12-26: all 14 pass. The pads' lights and the real buttons are still to be looked at. Not tried: a pattern driven by MIDI clock.
+
+## The generator's test, and what it found
+
+[`docs/plans/hardware-test-generator.md`](../../docs/plans/hardware-test-generator.md), made by `scripts/generator-test-kit.sh`. What the
+generator makes is never the same twice, so its checks compare the machine's recordings with each other.
+
+- **1.07 restarted its streams of sound after nearly each generation**, a hole of up to a block. Its timer task runs the fork's and the
+  plugins' ticks every 100 ms, and after them has the audio task see whether a block came since the last look. A tick of half a second
+  is followed by the next at once: two looks with nothing between them, and 1.07 takes the streams for stopped. `h_tick`
+  (`browser/host.c`) now sleeps 3 ms, four blocks, after the plugins' ticks. The restarts are counted at `0x0C137934`;
+  `the_streams_are_not_restarted` (`tests/generator.rs`) watches it. The conversion still has some, while nothing plays.
+- **A converted sound that is cut at full scale** was counted as loud as before the cut, so its plain hits came out too soft
+  (`bounce_block`, `drums/drums.c`). What goes past full scale is still lost: loud generated drums convert up to about 4 dB softer.
+- **New sounds heard on their accents alone.** The model puts a plain hit (velocity 64) as far under an accent as down to nothing: one new
+  sound in eight was silent on its plain hits, and on its own key, so more than half the sets had one. The conversion then left its pad
+  empty, which is how the SP-404A's second run showed it. `gt_plain` (`generator/tracks.h`) limits both velocity numbers to 0.4: 19 dB
+  at most, and the accents as they were. About one sound in 600 is still too soft to hear, whatever the velocity.
+- **Memory.** With the drums and both models loaded, 187 KB of 1.07's heap are left in the emulator (928 KB with the drums alone). The
+  largest piece is 107 KB on the SP-404A, 161 KB in the emulator. Eight openings in a row leave it the same.
+- **On the SP-404A**, three runs (2026-12-28), all 20 checks good in the last: the models load in 0.2 to 0.3 s, 12 patterns take 0.6 s, 8 sounds and 12 patterns 0.9 s, a
+  conversion 10 to 15 s; no block lost, no restart outside the conversion, the latest block 0.06 ms late. The robot's own faults: its
+  recordings were too long for the memory left; and it expected pattern 7 where the drums, stopped on the pattern chained to it, show 8.
+- **A converted pattern against the drums**: 4 to 20 % apart on the SP-404A, by the levels of 20 ms slices. At 20 %, the same conversion worked
+  out on the computer gives 18 %, and 13 % with each hit as the drums make it: their noise is never the same twice. The rest is the plain
+  hits, an accent's sample played softer: a few dB off where a sound's pitch or balance follows the velocity. Volumes set by energy instead
+  of by mean level are no better (18 and 16 % against 18 and 14).
+- **The robot** has a clock (`clock`, `clock n`): the time, the longest wait between two blocks, the blocks that never came and the
+  restarts. `rec n mono` records the left side at 22,050 Hz, for less time if the memory is short. `heap n` writes down the largest
+  piece of memory left, `quiet` stops the drums.
