@@ -13,10 +13,10 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 ## 404Next v3.20 (the generator)
 
-**The release build itself (update file `6ce3e74a…`) has not been installed on an SP-404A before the release; it was tested in the emulator.** The
-owner's SP-404A ran a test build whose update file differs by four bytes: a digit of the version text, the number of the interface with the
+**The release build itself (update file `6ce3e74a…`) is installed on the owner's SP-404A**, 2026-12-28, after the release: the update went
+fine. The tests below were not run again on it. They were made on a test build whose update file differs by four bytes: a digit of the version text, the number of the interface with the
 card's files, and where Roland's heap starts (4 KB further). The card's files were built again from the same source for it: the same number, and
-the conversion's place in memory. Confirmed on that SP-404A, on the test builds:
+the conversion's place in memory. Confirmed on the same SP-404A, on the test builds:
 
 - the generator and the conversion: all 20 checks of the robot's test
   ([`docs/plans/hardware-test-generator.md`](../../docs/plans/hardware-test-generator.md)), 2026-12-28;

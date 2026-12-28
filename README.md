@@ -108,8 +108,8 @@ mode off first). Never power off while the display shows `UPd`.
 ## Tested on real hardware, and on a virtual one
 
 The features are tested on an SP-404A. For the generator and the drums onto pads, a robot on the test card worked the panel through 20
-checks, all good, and the sampler's owner then tried them with their own sounds. That was a test build: 3.20 itself has only run in the
-emulator, and its update file differs from it by four bytes ([details](firmware/docs/STATUS.md)). Every build runs first in
+checks, all good, and the sampler's owner then tried them with their own sounds. That was a test build. The update file of 3.20
+itself, which differs from it by four bytes, went onto the same SP-404A without trouble ([details](firmware/docs/STATUS.md)). Every build runs first in
 **an emulator of the whole machine** that we wrote for this project. It plays the firmware with sound, replays a set of
 recorded sessions (press this pad, turn that knob, expect this sound) and only then does a build go
 near a real sampler. It comes with a debugger, too.
