@@ -5,7 +5,7 @@
      drums_render hit <2 x sound + side, from 0> <hits>             that sound alone, a second for each hit, at 8000
      drums_render receive                           standard input: 16-bit mono at 44.1 kHz, a transfer; output: the bank
                                                     it holds (struct dr_bank, big-endian as on the card), exit 1 if bad
-   BASS=<file>: play and bounce with the bass of that BASS.BIN; ALONE=1: without the drums. */
+   BASS=<file>: play and bounce with the bass of that BASS.BIN; ALONE=1: without the drums. BPM=<n>: at that tempo. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,6 +83,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc < 4) return 2;
+    if (getenv("BPM")) B.bpm = (u8)atoi(getenv("BPM"));
     de_init(&E, &B);
     if (!getenv("CLASSIC")) make_loops();
     if (!strcmp(argv[1], "hit")) {                                     /* <2 x sound + side> <hits, a second each> */
