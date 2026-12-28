@@ -3,7 +3,8 @@
 //!
 //! `cargo run --release -p four0four-next-machine --example hardware_kit -- card <folder>` makes the card's content;
 //! `… -- robot <card's folder> <folder> <microseconds>` runs the robot on it, on a card that takes this long to answer, and
-//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead. `FIRMWARE_BUILD` is the folder of the build.
+//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead, and `… -- generator <folder>` the
+//! generator's, but for its models. `FIRMWARE_BUILD` is the folder of the build.
 
 use std::path::Path;
 
@@ -302,6 +303,41 @@ fn steps(build: &Build, out: &Path) {
     println!("the test card's content is in {}", out.display());
 }
 
+/// The card of the generator's test (`docs/plans/hardware-test-generator.md`): four long looped tones, A1's without a seam, to
+/// keep the card busy and to hear any hole in them; the drums' file, with a hit in patterns 13 to 16, which REC must leave.
+fn generator(build: &Build, out: &Path) {
+    let looped = |pad, audio| Sound {
+        looped: true,
+        ..Sound::new(pad, audio)
+    };
+    let tone: Vec<i16> = (0..12 * 44_100)
+        .flat_map(|i| {
+            let w = f64::from(i) * 220.0 * std::f64::consts::TAU / 44_100.0;
+            [(w.sin() * 6000.0) as i16; 2]
+        })
+        .collect();
+    let sounds = [
+        looped("A1", Audio::from_samples(44_100, 2, &tone)),
+        looped("A2", sound(12, 277.0, 12.0, 2, 2500.0)),
+        looped("A3", sound(13, 330.0, 12.0, 2, 2500.0)),
+        looped("A4", sound(14, 440.0, 12.0, 2, 2500.0)),
+    ];
+    let mut m = on(build, card(build, &sounds, &[]));
+    feature(&mut m, 716, "drU");
+    until(&mut m, "P 1", 3000);
+    turn(&mut m, 2, 900); // their level: the drums are saved
+    pause(&mut m, 2500);
+    leave(&mut m);
+    save(&mut m, out);
+    let drums = out.join("404NEXT/DRUMS.BIN");
+    let mut bank = std::fs::read(&drums).unwrap();
+    for n in 12..16 {
+        bank[4 + 16 * 84 + n * 226 + n - 12] = 1;
+    }
+    std::fs::write(drums, bank).unwrap();
+    println!("the test card's content is in {}", out.display());
+}
+
 /// Time passes, and 1.07's Auto Off is watched: the UI task keeps its address in MACL, across calls that reach our code.
 /// With another number there, 1.07 takes what it reads for its count, and may switch the machine off.
 fn watched(m: &mut Machine, millis: u64) {
@@ -353,6 +389,7 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["card", out] => make(build, Path::new(out)),
         ["steps", out] => steps(build, Path::new(out)),
+        ["generator", out] => generator(build, Path::new(out)),
         ["robot", from, out, latency] => robot(
             build,
             Path::new(from),
@@ -361,7 +398,7 @@ fn main() {
         ),
         _ => {
             eprintln!(
-                "hardware_kit card <folder> | steps <folder> | robot <card's folder> <folder> <microseconds>"
+                "hardware_kit card <folder> | steps <folder> | generator <folder> | robot <card's folder> <folder> <microseconds>"
             )
         }
     }

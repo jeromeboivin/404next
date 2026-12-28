@@ -10,7 +10,7 @@ use sh2a::{Cpu, Decoder, Insn, Step, decode32};
 
 use crate::bus::{Access, Fault, SDRAM_BASE, SystemBus, UnknownAccess};
 use crate::clock::{CYCLES_PER_INSTRUCTION, NEVER};
-use crate::code::Entry;
+use crate::code::{Entry, Kind};
 use crate::flash::{self, Flash};
 use crate::intc;
 use crate::registers::Registers;
@@ -282,6 +282,13 @@ impl Machine {
         self.trace = out;
     }
 
+    /// Whether the machine keeps its hash and its last steps ([`Machine::trace_hash`],
+    /// [`Machine::history`]), as it does unless told otherwise. Off, both stay as they are and the
+    /// machine runs faster; what it does is the same.
+    pub fn set_recording(&mut self, on: bool) {
+        self.bus.record.on = on;
+    }
+
     /// A hash of every executed instruction's address and every data access, in order.
     pub fn trace_hash(&self) -> u64 {
         self.bus.record.hash
@@ -340,13 +347,13 @@ impl Machine {
         }
 
         let pc = self.cpu.pc;
-        // SDRAM code comes decoded from the bus's cache; anything else goes the CPU's own way.
+        // SDRAM and on-chip RAM code comes decoded from the bus's cache; anything else goes the CPU's own way.
         let entry = if pc & 1 == 0 {
             self.bus.code_entry(pc)
         } else {
             None
         };
-        let may_loop = entry.is_none_or(|e| e.may_loop);
+        let may_loop = entry.is_none_or(|e| e.kind == Kind::MayLoop);
         if may_loop && self.skip_busy_loop() {
             return None;
         }
@@ -391,65 +398,90 @@ impl Machine {
     ///
     /// Returns whether it took any step, and why the machine can't go on, if it can't. The bus
     /// must not keep accesses, nor the machine write a trace.
+    ///
+    /// `RECORD` says whether the recorder is on: off, the steps are only counted at the end.
     #[inline(always)]
-    fn burst(&mut self, end: u64, steps: u64) -> (bool, Option<Stop>) {
+    fn burst<const RECORD: bool>(&mut self, end: u64, steps: u64) -> (bool, Option<Stop>) {
         if self.cpu.sleeping {
             return (false, None);
         }
-        let imask = self.cpu.imask();
         if let Some(req) = self.bus.interrupt()
             && self.cpu.accepts(req.level)
         {
             return (false, None);
         }
+        self.bus.attention = false;
+        self.bus.intc.bank_number = self.cpu.bn as u8;
         const { assert!(CYCLES_PER_INSTRUCTION == 1) };
         let to_event = self.bus.next_event.saturating_sub(self.bus.now);
-        let end = end.min(self.cpu.instructions.saturating_add(to_event));
-        let mut last = None;
+        // A step is at least one instruction, so this also keeps to `steps`.
+        let left = to_event.min(steps - self.bus.record.seq);
+        let end = end.min(self.cpu.instructions.saturating_add(left));
+        // Kept here, not in the CPU and the bus, while nothing else needs them. Time goes with the
+        // instructions.
+        let (mut n, mut pc) = (self.cpu.instructions, self.cpu.pc);
+        let (n0, now0) = (n, self.bus.now);
+        let mut taken = 0;
+        let mut last = (pc, Step::Executed);
         loop {
-            let (n, pc) = (self.cpu.instructions, self.cpu.pc);
-            let Some(&Entry {
-                insn,
-                len,
-                may_loop,
-            }) = self.bus.code.get(pc)
-            else {
+            let Some(&Entry { insn, len, kind }) = self.bus.code.get(pc) else {
                 break;
             };
-            if may_loop {
+            if kind == Kind::Plain {
+                if RECORD {
+                    self.bus.record.instruction(n, pc);
+                    self.bus.record.seq += 1;
+                } else {
+                    taken += 1;
+                }
+                pc = match self.cpu.exec_plain(insn, pc) {
+                    Some(target) => target,
+                    None => pc.wrapping_add(2),
+                };
+                n += 1;
+                if n >= end {
+                    break;
+                }
+                continue;
+            }
+            self.bus.now = now0 + (n - n0);
+            if kind == Kind::MayLoop {
                 if pc & 1 != 0 {
                     break;
                 }
+                (self.cpu.instructions, self.cpu.pc) = (n, pc);
                 if self.skip_busy_loop() {
                     // It stops short of the next event.
-                    last = Some((pc, Step::Executed));
-                    if self.cpu.instructions >= end || self.bus.record.seq >= steps {
+                    (n, pc) = (self.cpu.instructions, self.cpu.pc);
+                    if n >= end {
                         break;
                     }
                     continue;
                 }
             }
-            self.bus.intc.bank_number = self.cpu.bn as u8;
             self.bus.pc = pc;
-            self.bus.record.instruction(n, pc);
-            let result = self.cpu.step_decoded(&mut self.bus, insn, len as u32);
-            self.bus.now += self.cpu.instructions - n;
-            self.bus.record.seq += 1;
-            last = Some((pc, result));
-            if self.cpu.instructions >= end
-                || self.bus.irq_dirty
-                || result != Step::Executed
-                || self.cpu.imask() != imask
-                || self.cpu.sleeping
-                || self.bus.record.seq >= steps
-            {
+            if RECORD {
+                self.bus.record.instruction(n, pc);
+            }
+            let at = pc;
+            let result = (self.cpu).step_at(&mut self.bus, insn, len as u32, &mut pc, &mut n);
+            if RECORD {
+                self.bus.record.seq += 1;
+            } else {
+                taken += 1;
+            }
+            if n >= end || self.bus.attention || result != Step::Executed {
+                last = (at, result);
                 break;
             }
         }
-        match last {
-            Some((pc, result)) => (true, self.settle(pc, result)),
-            None => (false, None),
+        (self.cpu.instructions, self.cpu.pc) = (n, pc);
+        self.bus.now = now0 + (n - n0);
+        self.bus.record.seq += taken;
+        if n == n0 {
+            return (false, None);
         }
+        (true, self.settle(last.0, last.1))
     }
 
     /// The first watched address the last step wrote to.
@@ -511,7 +543,12 @@ impl Machine {
         let bursts = !any_break && !self.bus.keep_accesses;
         while self.cpu.instructions < end && self.bus.record.seq < steps {
             if bursts {
-                match self.burst(end, steps) {
+                let burst = if self.bus.record.on {
+                    self.burst::<true>(end, steps)
+                } else {
+                    self.burst::<false>(end, steps)
+                };
+                match burst {
                     (_, Some(stop)) => return stop,
                     (true, None) => continue,
                     (false, None) => {}

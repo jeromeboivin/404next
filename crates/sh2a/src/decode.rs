@@ -655,6 +655,78 @@ pub enum BitOp {
 }
 
 impl Insn {
+    /// Whether it only works on registers and can't fail: no memory, no exception, no delay slot,
+    /// nothing that changes which interrupts the CPU takes. Such an instruction can run without the
+    /// checks the others need after them ([`crate::Cpu::exec_plain`]).
+    pub fn plain(self) -> bool {
+        use Insn::*;
+        matches!(
+            self,
+            Mov { .. }
+                | MovImm { .. }
+                | Movt { .. }
+                | Movrt { .. }
+                | Nott
+                | SwapB { .. }
+                | SwapW { .. }
+                | Xtrct { .. }
+                | Mova { .. }
+                | Add { .. }
+                | AddImm { .. }
+                | Addc { .. }
+                | CmpEqImm { .. }
+                | Cmp { .. }
+                | CmpPl { .. }
+                | CmpPz { .. }
+                | Dt { .. }
+                | Exts { .. }
+                | Extu { .. }
+                | MulL { .. }
+                | MulsW { .. }
+                | MuluW { .. }
+                | DmulsL { .. }
+                | DmuluL { .. }
+                | Neg { .. }
+                | Negc { .. }
+                | Sub { .. }
+                | Subc { .. }
+                | And { .. }
+                | AndImm { .. }
+                | Not { .. }
+                | Or { .. }
+                | OrImm { .. }
+                | Tst { .. }
+                | TstImm { .. }
+                | Xor { .. }
+                | XorImm { .. }
+                | Rotl { .. }
+                | Rotr { .. }
+                | Rotcl { .. }
+                | Rotcr { .. }
+                | Shad { .. }
+                | Shld { .. }
+                | Shal { .. }
+                | Shll { .. }
+                | Shar { .. }
+                | Shlr { .. }
+                | ShllN { .. }
+                | ShlrN { .. }
+                | Bf { .. }
+                | Bt { .. }
+                | Clrt
+                | Sett
+                | Sts { .. }
+                | Nop
+                | Fmov { .. }
+                | Fldi0 { .. }
+                | Fldi1 { .. }
+                | Flds { .. }
+                | Fsts { .. }
+                | Fneg { .. }
+                | Fabs { .. }
+        )
+    }
+
     /// The absolute address a PC-relative operand refers to, for this instruction at `pc`: a
     /// branch target, or the literal that a PC-relative load or `mova` addresses.
     pub fn pc_target(&self, pc: u32) -> Option<u32> {

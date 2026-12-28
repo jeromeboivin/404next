@@ -33,14 +33,14 @@ pids=
 for parts in 2 3 4 5,6 7,8 9,10; do robot "$work/1" $parts & pids="$pids $!"; done
 for pid in $pids; do wait "$pid"; done
 
-mkdir -p "$out/attendu/pads" "$out/attendu/404NEXT" "$out/3.10/404NEXT" "$out/robot/404NEXT" "$out/3.00"
-cp -R "$work/1/ROLAND" "$out/attendu/"
-cp "$work/1/404NEXT/DRUMS.BIN" "$work"/7,8/404NEXT/ROBOT[12].WAV "$work"/9,10/404NEXT/ROBOT[345].WAV "$out/attendu/404NEXT/"
-cp "$work/5,6/ROLAND/SP-404SX/PTN/PTN00004.BIN" "$out/attendu/ROLAND/SP-404SX/PTN/"
+mkdir -p "$out/expected/pads" "$out/expected/404NEXT" "$out/3.10/404NEXT" "$out/robot/404NEXT" "$out/3.00"
+cp -R "$work/1/ROLAND" "$out/expected/"
+cp "$work/1/404NEXT/DRUMS.BIN" "$work"/7,8/404NEXT/ROBOT[12].WAV "$work"/9,10/404NEXT/ROBOT[345].WAV "$out/expected/404NEXT/"
+cp "$work/5,6/ROLAND/SP-404SX/PTN/PTN00004.BIN" "$out/expected/ROLAND/SP-404SX/PTN/"
 pad() { # the parts, the pad of bank E: its sample, and its record in hexadecimal
     n=$(printf %07d "$2"); smpl=$work/$1/ROLAND/SP-404SX/SMPL
-    cp "$smpl/E$n.WAV" "$out/attendu/pads/E$2.WAV"
-    od -An -v -tx1 -j $(((47 + $2) * 32)) -N 32 "$smpl/PAD_INFO.BIN" | tr -d ' \n' > "$out/attendu/pads/E$2.TXT"
+    cp "$smpl/E$n.WAV" "$out/expected/pads/E$2.WAV"
+    od -An -v -tx1 -j $(((47 + $2) * 32)) -N 32 "$smpl/PAD_INFO.BIN" | tr -d ' \n' > "$out/expected/pads/E$2.TXT"
 }
 for n in 1 2 3 4; do pad 2 $n; done
 pad 3 6; pad 3 7; pad 4 8; pad 5,6 9; pad 5,6 11; pad 9,10 12
@@ -49,7 +49,7 @@ for f in BROWSER.BIN STEPS.PLG SIDECHN.PLG DRUMS.PLG RENDER.PLG; do cp "$FIRMWAR
 cp "$FIRMWARE_BUILD/robot/BROWSER.BIN" "$out/robot/404NEXT/"
 script "$out/robot/404NEXT/ROBOT.IN"
 cp -R "$old/." "$out/3.00/"
-cp "$root/scripts/hardware-test-3.10.py" "$out/carte.py"
+cp "$root/scripts/hardware-test-3.10.py" "$out/card.py"
 cp "$root/docs/plans/hardware-test-3.10.md" "$out/CHECKLIST.md"
 (cd "$out" && find 3.10 3.00 robot -type f -exec sha256sum {} + > SHA256SUMS)
 echo "made: $out"

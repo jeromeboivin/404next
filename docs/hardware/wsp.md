@@ -2879,12 +2879,37 @@ With effects on, the WSP's two programs run on a second thread, and the CPU wait
 The two emulator crates are built as one codegen unit each in release builds (`Cargo.toml`). Fat LTO over
 the whole binary was no faster and took 4 minutes to link.
 
-**Decoded instructions** (`code.rs`). The bus keeps the decoded form of each instruction fetched from SDRAM in
-a direct-mapped table of 64K slots, keyed by address.
-- Every write to SDRAM empties the slots it may touch, including a 32-bit instruction starting in the halfword
+**Decoded instructions** (`code.rs`). The bus keeps the decoded form of each instruction fetched from SDRAM or
+on-chip RAM in a direct-mapped table of 64K slots, keyed by address.
+- Every write to either empties the slots it may touch, including a 32-bit instruction starting in the halfword
   before, so rewritten code runs as rewritten (`tests/boot.rs` checks this).
-- Code elsewhere (on-chip RAM, flash) is decoded at each fetch, as before.
+- Code in the flash is decoded at each fetch.
 - A copy of the machine starts with an empty table.
+
+**The drums** (2026-12-27) take far more than 1.07 does: they make their sound with floating point, from code they
+put in the on-chip RAM. A pattern of theirs ran at 35 to 40% of real time, one from the generator at 26 to 30%. The
+heaviest generated pattern tried runs 102 million interpreted steps per second of machine time, and making a new set
+of drums and patterns 180 million, for half a second. What changed, with the share of real time of one generated
+pattern, effects off:
+
+| Change | Share of real time |
+|---|---|
+| Before | 28% |
+| Code in the on-chip RAM is kept decoded, as SDRAM's is | 71% |
+| The host's own arithmetic for FADD, FSUB, FMUL, FMAC and FDIV on ordinary singles, flags included (`fpu.rs`, `quick_…`) | 82% |
+| No hash and no history in the play window (`Machine::set_recording`) | 97% |
+| PC and instruction count held by the burst; one flag for all that ends it; delay slots kept decoded | 105% |
+| A short path for instructions that only work on registers (`Insn::plain`, `Cpu::exec_plain`) | 115% |
+| The same for more of them, quick FCMP, shorter memory accesses | 125% |
+
+- With effects on it is about 113%. Paced as the play window is, six generated sets then played with 2 to 4 short
+  gaps in 20 s, where there were 46. Making a set still holds the sound up for about 0.4 s.
+- What runs and the sound are the same after each change: the fingerprints didn't move.
+- `crates/sh2a` checks the quick operations against the general ones on a million operand pairs in both rounding
+  modes, and the short path against the long one for every plain instruction.
+- Tried without gain: the compiler's options for newer CPUs, the instruction code as a function of its own (slower),
+  a function for each memory and FPU instruction. What is left is mostly the host's mispredicted jump to each
+  instruction's code. Only translating blocks to host code would avoid it.
 
 **Busy loops.** `Machine::step` recognises three of 1.07's busy loops by their code and runs as many passes at
 once as the next device event allows. The result is the same, and only the trace hash differs, since fewer

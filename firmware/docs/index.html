@@ -95,18 +95,18 @@
   <section>
     <h2><span class="n">3</span>Install it</h2>
     <ol>
-      <li>Back up your SD card. Use a card formatted by the SP-404SX/A with at least 2&nbsp;MB free.</li>
+      <li>Back up your SD card. Use a card formatted by the SP-404SX/A with at least 3&nbsp;MB free.</li>
       <li>Copy the downloaded <code>sp404sx_up.bin</code> to the root of the card (keep that exact name).</li>
       <li>Power off the SP-404SX/A, insert the card, connect the <strong>AC adaptor</strong> (not batteries) and power on.</li>
       <li>The display shows <code>UPd</code> and then <code>Fin</code> after about ten seconds. Never power off while it says <code>UPd</code>.</li>
       <li>Power off, take out the card and delete <code>sp404sx_up.bin</code> from it on your computer (otherwise it updates again at every power-on), then put the card back in the SP-404SX/A.</li>
     </ol>
-    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>3.10</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>3.20</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
   </section>
 
   <section>
     <h2><span class="n">4</span>Add the files on the card</h2>
-    <p>The sample browser, step entry, the sidechain, the drums and the pattern render are files on the card. Download <code>BROWSER.BIN</code> and every <code>.PLG</code> file, <strong>of the same version as the update file</strong>, from the <a href="https://github.com/jeromeboivin/404next/releases" rel="noopener">release page</a> and copy them into a folder named <code>404NEXT</code> at the root of the card: <code>/404NEXT/BROWSER.BIN</code> and so on. Do this on every card you use. Files of another version are ignored. Put your WAV and AIFF files in folders inside a <code>LIBRARY</code> folder at the root of the card.</p>
+    <p>The sample browser, step entry, the sidechain, the drums, the generator and the pattern render are files on the card. Download <code>BROWSER.BIN</code>, every <code>.PLG</code> file and the two <code>.MDL</code> files, <strong>of the same version as the update file</strong>, from the <a href="https://github.com/jeromeboivin/404next/releases" rel="noopener">release page</a> and copy them into a folder named <code>404NEXT</code> at the root of the card: <code>/404NEXT/BROWSER.BIN</code> and so on. Do this on every card you use. Files of another version are ignored. Put your WAV and AIFF files in folders inside a <code>LIBRARY</code> folder at the root of the card.</p>
   </section>
 
   <section>
@@ -152,7 +152,8 @@
     <ul>
       <li><strong>Step entry</strong> (<code>StP</code>): write a pattern step by step on the pads.</li>
       <li><strong>Sidechain</strong> (<code>SdC</code>): one or more pads turn the others down while they sound.</li>
-      <li><strong>Drums</strong> (<code>drU</code>, a prototype): a drum machine inspired by and compatible with the PO-32, with 16 sounds, 16 patterns and 16 effects. It adds new synthesis of its own: a metal section (six square oscillators) for hats and cowbells, and a partials section (up to 96 decaying sines over bands of noise) for cymbals, tambourines and claves. The exchange with a real PO-32 has not been tried yet.</li>
+      <li><strong>Drums</strong> (<code>drU</code>, a prototype): a drum machine inspired by and compatible with the PO-32, with 16 sounds, 16 patterns and 16 effects. It adds new synthesis of its own: a metal section (six square oscillators) for hats and cowbells, and a partials section (up to 96 decaying sines over bands of noise) for cymbals, tambourines and claves. Its patterns can become samples on the pads and one of the SP-404&rsquo;s own patterns. The exchange with a real PO-32 has not been tried yet.</li>
+      <li><strong>Generator</strong> (MARK on the drums&rsquo; page): new drum sounds and patterns, made on the SP-404 itself by two small trained models.</li>
       <li><strong>Pattern render</strong> (<code>rnd</code>): a pattern onto an empty pad, ready to loop, in silence. Dry: without effects, sidechain or drums.</li>
     </ul>
 

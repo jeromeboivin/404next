@@ -15,6 +15,15 @@ mkdir -p "$out"
 (cd firmware && python3 -I src/tools/build.py "$stock" -o "$out/sp404sx_up.bin" | grep wrote)
 cargo build --release -p four0four-next-emu
 [ $# -gt 0 ] || set -- docs/manual/screens/*.toml
+# The generator's models are not in the repository: without them its session is left out.
+models=${GENERATOR_MODELS:-$PWD/out/small-models/card}
+if [ -f "$models/GENDRUMS.MDL" ]; then
+    cp "$models/GENDRUMS.MDL" "$models/GENPATS.MDL" "$out/"
+else
+    echo "no models in $models: the generator's pictures are not taken again" >&2
+    for s; do shift; case $s in *generator*) ;; *) set -- "$@" "$s" ;; esac; done
+    [ $# -gt 0 ] || exit 0
+fi
 touch "$out/shots.start"
 ./target/release/four0four-next-emu script "$out/sp404sx_up.bin" --shots docs/manual/images "$@"
 # A palette makes the files about eight times smaller, with no visible difference.

@@ -2,8 +2,7 @@
 
 [Contents](README.md)
 
-> **New in 3.10.** The volume view, the ratchet patterns and the probabilities come after 3.10: they need a newer
-> `STEPS.PLG`.
+> **New in 3.10.** The volume view, the ratchet patterns and the probabilities are new in 3.20.
 
 Write a pattern one step at a time: choose a sample, then light the steps where it plays. The result is a normal
 pattern that you can play, keep and record over in real time.

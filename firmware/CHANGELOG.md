@@ -1,10 +1,18 @@
 # Changelog
 
-## Unreleased
+## v3.20
 
-`STEPS.PLG` alone changes: the update file and the other files are 3.10's. Tested on an SP-404A by the
-test robot ([its 14 checks](../docs/plans/hardware-test-steps.md)); the pads' lights are still to be looked at.
+The version screen shows `3.20`. Output `sp404sx_up.bin` SHA-256 `6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16`; the card's files
+are release assets, their SHA-256 in [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card).
 
+- **Generator:** MARK on the drums' page. New drum sounds, sets of 12 patterns for them, or both, made on the SP-404 by two small trained
+  models in under a second, while the drums play on. MARK redoes one pattern; CTRL 1 to 3 set the type of a sound, the daring of the draws
+  and the number of hits. Nothing changes until REC, and DEL takes the last REC back. Files: `GENERATE.PLG`, `GENDRUMS.MDL`, `GENPATS.MDL`.
+- **Drums turned into samples and a pattern:** SHIFT + RESAMPLE on the drums' page. A sample for each sound on a bank's pads, and one of the
+  SP-404's own patterns that plays them. File: `CONVERT.PLG`.
+- **Drums:** a sound alone put on a pad is at least 186 ms long, because Roland's import refuses very short ones (a closed hat was refused).
+- The files on the card use 176 KB of Roland's free memory, 140 before. The update file, `BROWSER.BIN`, every `.PLG` and the two `.MDL` must be
+  of the same release.
 - **Step entry, ratchets:** hold a step and turn CTRL 2 for any rhythm of hits and silences in four or three parts, drawn on
   the display. It was 1 to 4 even hits.
 - **Step entry, probability:** hold a step and turn CTRL 1 for how often it plays, 0 to 100, and CTRL 3 for how often its

@@ -11,10 +11,24 @@ version screen (one byte). Release v2.11 = the last fix test build plus the `2.1
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
+## 404Next v3.20 (the generator)
+
+**The release build itself (update file `6ce3e74a…`) has not been installed on an SP-404A before the release; it was tested in the emulator.** The
+owner's SP-404A ran a test build whose update file differs by four bytes: a digit of the version text, the number of the interface with the
+card's files, and where Roland's heap starts (4 KB further). The card's files were built again from the same source for it: the same number, and
+the conversion's place in memory. Confirmed on that SP-404A, on the test builds:
+
+- the generator and the conversion: all 20 checks of the robot's test
+  ([`docs/plans/hardware-test-generator.md`](../../docs/plans/hardware-test-generator.md)), 2026-12-28;
+- MARK and the three knobs, by hand, by the owner, 2026-12-28: good at first glance;
+- step entry's ratchets, probabilities and volumes: the robot's 14 checks
+  ([`docs/plans/hardware-test-steps.md`](../../docs/plans/hardware-test-steps.md)), 2026-12-26. The pads' lights in its new views
+  are still to be looked at.
+
 ## 404Next v3.10 (the move to EXTRAfirmware v2.41)
 
 **Confirmed on hardware** (the owner's SP-404A, 2026-12-26, update file `0d782a37…`): all 24 checks of the robot's test
-([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md), in French), where a robot on the test
+([`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md)), where a robot on the test
 card works the panel, and a program reads the card back and compares it with what the same robot gives in the emulator. It doesn't press the real buttons or hear the
 outputs: for those the owner played 3.10 with their own sounds afterwards, and found everything good. Not covered by these tests: an SP-404SX,
 MIDI, and the exchange with a real PO-32. What the sections of v2.41 and v2.40 below confirm was

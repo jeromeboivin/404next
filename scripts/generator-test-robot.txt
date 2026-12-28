@@ -1,0 +1,264 @@
+# What the test robot does for the generator (docs/plans/hardware-test-generator.md): how long it takes, whether the sound holds
+# meanwhile, what REC keeps and DEL undoes, and the conversion. Made into /404NEXT/ROBOT.IN by robot-script.py, which has the
+# words. The card: generator-test-kit.sh. What the generator makes is never twice the same, so the machine's recordings are
+# compared with each other.
+
+wait 1000                       # out of the menu the robot was started from
+leave
+
+macro drums                     # the drums' page, on a pattern of theirs alone
+  feature DRU
+  hold PTN: 1
+  until P_1 3000
+macro play N                    # three seconds from the start, then stopped
+  wait 2500
+  rec 3000 mono
+  press SUB
+  wait 3200
+  press SUB
+  wait 2500
+  save N
+macro make                      # 8 drums and 12 patterns, nothing playing
+  hold FUNC: PTN
+  until GEn 1500
+
+part 1                          # how long: the models' load, 12 patterns, 8 drums and 12 patterns
+drums
+wait 4000
+heap 1                          # the memory left: the drums alone, then with the models
+clock
+press MARK
+until P_1 20000
+clock 1
+wait 500
+heap 2
+clock
+press PTN
+until GEn 1500
+until P_1 20000
+clock 2
+wait 500
+clock
+make
+until P_1 20000
+clock 3
+press CANCEL
+wait 1000
+leave
+else
+  leave
+  quiet
+end
+
+part 2                          # the drums play on while it makes
+drums
+press MARK
+until P_1 20000
+heap 3
+press SUB
+wait 1000
+clock
+rec 3000 mono
+make
+wait 1500
+press 1 2 3 4
+wait 3000
+make
+wait 2000
+make
+wait 2000
+clock 4
+press SUB
+wait 2500
+save 1
+press CANCEL
+wait 1000
+leave
+else
+  leave
+  quiet
+end
+
+part 3                          # kept, undone, kept again
+drums
+play 2
+press MARK
+until P_1 20000
+make
+until P_1 20000
+hold PTN: 7
+until P_7 2000
+heap 4
+play 3
+press REC
+until don 3000
+press CANCEL
+until P_7 3000
+play 4
+press MARK                      # on 7, or on a pattern the model tied to it: where the drums were stopped
+wait 4000
+press DEL
+until Und 3000
+press CANCEL
+wait 1500
+hold PTN: 1
+until P_1 2000
+play 5
+press MARK
+until P_1 20000
+make
+until P_1 20000
+press REC
+until don 3000
+press CANCEL
+wait 2500
+leave
+else
+  leave
+  quiet
+end
+
+macro convert PATTERN            # onto bank B and pattern A2
+  hold PTN: PATTERN
+  wait 500
+  hold FUNC: RESAMPLE
+  wait 1500
+  press B REC
+  wait 1500
+  press 2
+  until A_2 1000
+  press REC
+macro pattern N                  # A2 of 1.07's
+  press PTN
+  wait 500
+  rec 3000 mono
+  press 2
+  wait 3200
+  press 2
+  wait 1000
+  press PTN
+  wait 1500
+  save N
+
+part 4                          # one of them on the pads
+drums
+play 6
+clock
+convert 1
+until don 90000
+clock 5
+wait 2000
+leave
+pattern 7
+else
+  press CANCEL
+  wait 2000
+  leave
+  quiet
+end
+
+part 5                          # another in its place
+drums
+hold PTN: 8
+until P_8 2000
+play 8
+convert 8
+until rEP 2000
+press REC
+until don 90000
+wait 2000
+leave
+pattern 9
+else
+  press CANCEL CANCEL
+  wait 2000
+  leave
+  quiet
+end
+
+part 6                          # a held tone, read from the card, while the models load and work
+press B A 1
+wait 1000
+feature DRU
+clock
+press MARK
+wait 3500
+heap 5
+rec 3000 mono
+make
+wait 1000
+make
+wait 3000
+clock 6
+press CANCEL
+wait 1000
+leave
+press 1
+wait 1000
+save 0
+else
+  leave
+  quiet
+  press 1
+end
+
+part 7                          # everything at once: four long pads, the drums, the generator
+press B A 1 2 3 4
+wait 500
+feature DRU
+press SUB
+wait 1000
+clock
+press MARK
+wait 4000
+make
+wait 3000
+make
+wait 3000
+clock 7
+press SUB CANCEL
+wait 1000
+leave
+press 1 2 3 4
+wait 1500
+peak 1 500
+else
+  leave
+  quiet
+  press 1 2 3 4
+end
+
+macro again                     # in, a set, out: the memory is given back each time
+  press MARK
+  until P_1 20000
+  make
+  until P_1 20000
+  press CANCEL
+  wait 800
+  hold PTN: 1
+  until P_1 2000
+
+part 8                          # ten times
+watch 1
+drums
+again
+again
+again
+again
+again
+again
+again
+again
+again
+again
+watch 0
+heap 6                          # as much as at first
+leave
+peak 2 500
+else
+  watch 0
+  leave
+  quiet
+end
+
+finish

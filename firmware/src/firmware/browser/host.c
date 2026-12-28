@@ -21,14 +21,18 @@ static const char p_sidechain[] = "/404NEXT/SIDECHN.PLG";
 static const char p_steps[] = "/404NEXT/STEPS.PLG";
 static const char p_drums[] = "/404NEXT/DRUMS.PLG";
 static const char p_render[] = "/404NEXT/RENDER.PLG";
+static const char p_generate[] = "/404NEXT/GENERATE.PLG";
+static const char p_convert[] = "/404NEXT/CONVERT.PLG";
 
 /* The slots, by page: PLUGINS in src/tools/build.py. */
 static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
     { 0, 0, 0 },
     { p_sidechain, 0x0CE38C54u, 0x2000 },
     { p_steps,     0x0CE3AC54u, 0x3000 },
-    { p_drums,     0x0CE3DC54u, 0x17000 },
-    { p_render,    0x0CE54C54u, 0x3000 },
+    { p_drums,     0x0CE3DC54u, 0x17800 },
+    { p_render,    0x0CE55454u, 0x3000 },
+    { p_generate,  0x0CE58454u, 0x6800 },
+    { p_convert,   0x0CE5EC54u, 0x2000 },
 };
 #define PLG(p) ((struct plg_hdr *)slots[p].base)
 #define SAMPLER (*(volatile const int *)0x0CC1CB8C)     /* 1.07's sampler: 0 idle, 1 armed, 3 recording */
@@ -46,9 +50,11 @@ typedef int (*tickfn)(int ret, int ms);
 #define PTN_EVENT  ((evfn volatile *)0x0C12EFFC)       /* the pattern page's event slot */
 #define SLOT_PTN   18
 
-/* The menu's entries, in CTRL 1's order, and what each shows (by page). */
-static const unsigned char m_order[PG_N] = { PG_BROWSER, PG_STEPS, PG_SIDECHAIN, PG_DRUMS, PG_RENDER };
-static const char m_name[PG_N][4] = { "LIB", "SDC", "STP", "DRU", "RND" };
+/* The menu's entries, in CTRL 1's order, and what each shows (by page). The generator and the conversion aren't: the drums
+   open them. */
+#define M_N 5
+static const unsigned char m_order[M_N] = { PG_BROWSER, PG_STEPS, PG_SIDECHAIN, PG_DRUMS, PG_RENDER };
+static const char m_name[M_N][4] = { "LIB", "SDC", "STP", "DRU", "RND" };
 
 static struct {
     int up;                      /* the plugins were loaded */
@@ -158,22 +164,24 @@ static void b_open(void);
 
 static int h_has(int p) { return hs.has >> p & 1; }
 static void h_go(int p) {
-    hs.page = hs.sel = p;
+    hs.page = p;
+    hs.sel = p >= PG_GENERATE ? PG_DRUMS : p;
     if (p) PLG(p)->open(); else b_open();
 }
+static const struct plg_hdr *h_plugin(int p) { return h_has(p) ? PLG(p) : 0; }
 static void h_menu(void) { hs.page = PG_MENU; hs.leds = 1; }
 
-static const struct host host = { h_menu, mix_link, mix_unlink, h_import, h_importing };
+static const struct host host = { h_menu, mix_link, mix_unlink, h_import, h_importing, h_plugin, h_go };
 
 /* ------------------------------------------------------------------ the menu */
 
 /* CTRL 1's travel, shared out among the features there. */
 static void m_choose(int v) {
     int i, n = 0, k;
-    for (i = 0; i < PG_N; i++) n += h_has(i);
+    for (i = 0; i < M_N; i++) n += h_has(m_order[i]);
     k = v > 0 ? (v * n) >> 7 : 0;
     if (k >= n) k = n - 1;
-    for (i = 0; i < PG_N; i++)
+    for (i = 0; i < M_N; i++)
         if (h_has(m_order[i]) && !k--) { hs.sel = m_order[i]; return; }
 }
 
@@ -216,11 +224,15 @@ static int m_ptnev(void *page, struct event *e) {
     return hs.ptnev(page, e);
 }
 
-/* The fork's tick, then the plugins'. */
+/* The fork's tick, then the plugins'. After it, 1.07's timer task has the audio task see whether blocks of sound came since the
+   last time, and restart the streams if none did: a hole of up to a block. A tick that took longer than 100 ms, as the
+   generator's do, is followed by the next one at once, with no block between the two. So each leaves time for some. */
+#define BREATH 3                 /* ms: four blocks */
 static int h_tick(int ret, int ms) {
     int r = hs.tick(ret, ms), p;
     mix_keep();
     for (p = 1; p < PG_N; p++) if (h_has(p)) PLG(p)->tick(ms);
+    R_DELAY(BREATH);
     return r;
 }
 

@@ -750,3 +750,64 @@ fn lds_fpscr_keeps_dn_set() {
     cpu.step(&mut ram);
     assert_eq!(cpu.fpscr, 0x0004_0000);
 }
+
+/// What `Insn::plain` promises: only registers change, and the step does what the short path does.
+#[test]
+fn plain_instructions_run_the_short_way_as_the_long_way() {
+    let mut plain = 0;
+    for op in 0..=0xFFFF {
+        let insn = sh2a::decode::decode(op);
+        if !insn.plain() {
+            // It has its own code: anything left out would panic as "not a plain instruction".
+            let (mut cpu, mut ram) = setup(&[op, 0x0009]);
+            ram.0.resize(0x4_0000, 0);
+            cpu.r[..15].fill(0x4000);
+            cpu.step(&mut ram);
+            continue;
+        }
+        plain += 1;
+        for sr in [0, 1] {
+            let mut long = Cpu::default();
+            long.pc = 0x100;
+            long.sr = sr;
+            for i in 0..16 {
+                long.r[i] = 0x8000_0001u32.rotate_left(3 * i as u32) ^ i as u32;
+                long.fr[i] = 0x3F80_0000 + i as u32;
+            }
+            let mut short = long.clone();
+            let step = long.step_decoded(&mut Nowhere, insn, 2);
+            assert_eq!(step, sh2a::Step::Executed, "{insn:?}");
+            short.pc = short.exec_plain(insn, 0x100).unwrap_or(0x102);
+            short.instructions += 1;
+            assert_eq!(format!("{long:?}"), format!("{short:?}"), "{insn:?}");
+        }
+    }
+    assert!(plain > 15_000, "{plain}");
+}
+
+/// A bus that nothing may use.
+struct Nowhere;
+
+impl Bus for Nowhere {
+    fn read8(&mut self, a: u32) -> u8 {
+        panic!("read at {a:#x}")
+    }
+    fn read16(&mut self, a: u32) -> u16 {
+        panic!("read at {a:#x}")
+    }
+    fn read32(&mut self, a: u32) -> u32 {
+        panic!("read at {a:#x}")
+    }
+    fn write8(&mut self, a: u32, _: u8) {
+        panic!("write at {a:#x}")
+    }
+    fn write16(&mut self, a: u32, _: u16) {
+        panic!("write at {a:#x}")
+    }
+    fn write32(&mut self, a: u32, _: u32) {
+        panic!("write at {a:#x}")
+    }
+    fn cpu_changed(&mut self) {
+        panic!("a plain instruction changed what interrupts the CPU takes")
+    }
+}

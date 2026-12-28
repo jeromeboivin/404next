@@ -12,7 +12,9 @@
      KNOB   2  a = knob, b = position 0-127
      WAIT   3  c = ms
      UNTIL  4  b = tenths of a second at most, c = the display's three digits (segments): else the part has failed
-     REC    5  c = ms: what 1.07 mixes, kept in memory from here on (stereo, before the effects)
+     REC    5  c = ms: what 1.07 mixes, kept in memory from here on (stereo, before the effects); a = 1: the left alone, at
+               22,050 Hz, and for less long, down to 1.3 s, if the memory isn't there: the generator's models take most
+               of it
      SAVE   6  a = n: waits for that to be over, then writes ROBOT<n>.WAV. Nothing should be playing
      PEAK   7  a = a name, b = ms: the loudest sample from here on, into the results
      LEAVE  8  CANCEL until the features' menu is closed
@@ -21,14 +23,20 @@
      ELSE  11  b = records: skipped if the part went well. A part that fails goes on from here
      WATCH 12  b = 1: a machine that stops answering for 20 s shows bLc (the display is written by the interrupt)
      END   13
+     CLOCK 14  a = 0: starts; a = a name: the time since then, the longest between two blocks of sound, the blocks that never
+               came, and how often 1.07 restarted its streams, into the results
+     HEAP  15  a = a name: the largest piece of memory that 1.07 would give, into the results
+     QUIET 16  stops the drums if they play: for what comes after a part that failed
    ROBOT.OUT: "RBO1", then records of 8 bytes: the operation, a, the record's number, a word. PART; PEAK its level; UNTIL,
-   a failure, with what the display showed; LEAVE and SAVE, failures; END, the parts that failed.
+   a failure, with what the display showed; LEAVE and SAVE, failures; CLOCK four times, ms, us and two counts; HEAP, bytes; END, the parts
+   that failed.
 
    Tasks: the records run in the UI task, from its knob scan every 10 ms, on every page; the card and the memory in the
    tick; the sound is taken in the audio interrupt. */
 #define ROBOT
 #define LIBRARY "/404NEXT/ROBOTLIB"     /* the browser's folder: the owner's /LIBRARY isn't touched */
 #include "../browser/browser.c"
+#include "../drums/api.h"
 
 /* The key scan's and the knob scan's reports (probe/probe.c), and the literal the UI task calls the knob scan through. */
 typedef void (*reportfn)(int id, int v);
@@ -44,13 +52,20 @@ typedef void (*streamfn)(void *stream);
 #define STREAM_FN (*(streamfn volatile *)0x0C179338)
 #define BLOCK     32
 
-enum { O_KEY = 1, O_KNOB, O_WAIT, O_UNTIL, O_REC, O_SAVE, O_PEAK, O_LEAVE, O_MASH, O_PART, O_ELSE, O_WATCH, O_END };
+enum { O_KEY = 1, O_KNOB, O_WAIT, O_UNTIL, O_REC, O_SAVE, O_PEAK, O_LEAVE, O_MASH, O_PART, O_ELSE, O_WATCH, O_END, O_CLOCK, O_HEAP, O_QUIET };
 enum { R_IDLE, R_READY, R_RUN, R_OVER };
-enum { J_NONE, J_ROOM, J_WAV, J_LOG };                       /* what the tick is asked for */
+enum { J_NONE, J_ROOM, J_WAV, J_LOG, J_HEAP };                       /* what the tick is asked for */
 
 #define IN_MAX    0x3000
 #define LOG_MAX   256
+#define SHORTEST  (1300 * 44)                                /* frames that a mono recording can be cut down to */
+#define HEAP_ALL  0x180000                                   /* more than 1.07's heap */
 #define STUCK     27562                                      /* blocks in 20 s */
+/* The clock is CMT1, as the drums' measuring build has it (../drums/measure.h): 1.07 leaves it alone. 0.24 us a count, 3023.4
+   a block, round every 15.7 ms. */
+#define CMT(o)    (*(volatile unsigned short *)(0xFFFEC000u + (o)))
+#define PER_BLOCK 3023u
+#define RESTARTS  (*(volatile unsigned *)0x0C137934)         /* 1.07's audio task adds 1 */
 
 struct op { unsigned char op, a; unsigned short b; unsigned c; };
 struct res { unsigned char op, a; unsigned short n; unsigned v; };
@@ -73,9 +88,14 @@ static struct {
     streamfn orig;
     short *buf;                                              /* the WAV's header, then its frames, little-endian */
     unsigned size;
+    int one, half;                                           /* the left alone, half the frames; the one before */
     volatile unsigned left, n;                               /* frames still to take, and taken */
     volatile int peaking, peak, watch;
     volatile unsigned quiet;                                 /* blocks since the UI task's last scan */
+    volatile int timing;                                     /* CLOCK: 1 from the next block on, then 2 */
+    volatile unsigned counts, lost;                          /* the clock's, and the blocks that never came */
+    unsigned restarts;
+    unsigned short last, before, worst;                      /* the clock at the last block, the longest */
 } au;
 
 #define WAV_HEAD 44
@@ -85,8 +105,17 @@ static __attribute__((used)) void au_take(void *stream) {
     const short *o = (const short *)(*(volatile unsigned *)(OUT + 4) + ((unsigned)OUT[0] << 10));
     int i, k, v[2], c;
     short *to;
+    unsigned short t = CMT(0xA), d = (unsigned short)(t - au.last);
+    au.last = t;
+    if (au.timing == 1) { au.timing = 2; d = 0; }
+    else if (au.timing) {            /* one that is late has the next one early; one that never came doesn't */
+        au.counts += d;
+        if (d > au.worst) au.worst = d;
+        if (au.before > PER_BLOCK * 3 / 2 && au.before + d > PER_BLOCK * 5 / 2) au.lost++;
+    }
+    au.before = d;
     if (au.left || au.peaking) {
-        to = au.buf + WAV_HEAD / 2 + 2 * au.n;
+        to = au.buf + WAV_HEAD / 2 + (au.one ? au.n >> 1 : 2 * au.n);
         for (i = 0; i < BLOCK; i++, o++) {
             v[0] = o[0] + o[64] + o[128] + o[192];
             v[1] = o[32] + o[96] + o[160] + o[224];
@@ -95,6 +124,11 @@ static __attribute__((used)) void au_take(void *stream) {
                 if (c > au.peak) au.peak = c;
                 if (!au.left) continue;
                 c = v[k] * 4;
+                if (au.one) {
+                    if (k) continue;
+                    if (!(i & 1)) { au.half = c; continue; }
+                    c = (c + au.half) >> 1;
+                }
                 c = c > 32767 ? 32767 : c < -32768 ? -32768 : c;
                 *to++ = (short)((c & 0xFF) << 8 | (c >> 8 & 0xFF));
             }
@@ -111,7 +145,7 @@ static void au_on(void) {
     STREAM_FN = (streamfn)au_hook;
 }
 static void au_off(void) {
-    if (!au.watch && STREAM_FN == (streamfn)au_hook) STREAM_FN = au.orig;
+    if (!au.watch && !au.timing && STREAM_FN == (streamfn)au_hook) STREAM_FN = au.orig;
 }
 
 /* ------------------------------------------------------------------ the panel */
@@ -190,14 +224,27 @@ static int save_wav(int n) {
     unsigned char *w = (unsigned char *)au.buf;
     int i, ok;
     if (!au.buf) return 0;
-    for (i = 0; i < WAV_HEAD; i++) w[i] = (unsigned char)head[i];
-    le32(w + 4, au.n * 4 + WAV_HEAD - 8);
-    le32(w + 40, au.n * 4);
     path[14] = (char)('0' + n);
-    ok = write_file(path, w, (int)(au.n * 4 + WAV_HEAD));
+    for (i = 0; i < WAV_HEAD; i++) w[i] = (unsigned char)head[i];
+    n = (int)au.n * 4;
+    if (au.one) { n >>= 2; w[22] = 1; w[32] = 2; le32(w + 24, 22050); le32(w + 28, 44100); }
+    le32(w + 4, (unsigned)n + WAV_HEAD - 8);
+    le32(w + 40, (unsigned)n);
+    ok = write_file(path, w, n + WAV_HEAD);
     R_FREE(au.buf);
     au.buf = 0;
     return ok;
+}
+
+/* Each piece is given back at once. */
+static int largest(void) {
+    int lo = 0, hi = HEAP_ALL, mid;
+    void *p;
+    while (hi - lo > 256) {
+        mid = (lo + hi) >> 1;
+        if ((p = R_MALLOC((unsigned)mid))) { R_FREE(p); lo = mid; } else hi = mid;
+    }
+    return lo;
 }
 
 /* The tick: the fork's and the plugins', then what the robot asked for. */
@@ -207,10 +254,12 @@ static int r_ticks(int ret, int ms) {
     case J_NONE: return ret;
     case J_ROOM:
         if (au.buf) R_FREE(au.buf);
-        au.buf = R_MALLOC((unsigned)r.arg * 4 + WAV_HEAD);
+        while (!(au.buf = R_MALLOC((unsigned)r.arg * (au.one ? 1 : 4) + WAV_HEAD)) && au.one && r.arg - (r.arg >> 2) >= SHORTEST)
+            r.arg -= r.arg >> 2;
         r.ok = au.buf != 0;
         break;
     case J_WAV: r.ok = save_wav(r.arg); break;
+    case J_HEAP: r.arg = largest(); break;
     case J_LOG: r.ok = write_file("/404NEXT/ROBOT.OUT", r.log, r.nlog * (int)sizeof(struct res)); break;
     }
     r.job = J_NONE;
@@ -246,6 +295,7 @@ static int run(const struct op *o) {
         else if (r.wait <= 0) failed(O_UNTIL, shown_now());
         return 0;
     case O_REC:
+        if (first) au.one = o->a;
         if (!job(J_ROOM, (int)(o->c * 44))) return 0;
         if (!r.ok) { failed(O_SAVE, 1); return 0; }
         au.n = 0;
@@ -286,6 +336,32 @@ static int run(const struct op *o) {
         if (first) { r.bad = 0; note(O_PART, o->a, 0); }
         return job(J_LOG, 0);
     case O_ELSE: if (!r.bad) r.pc += o->b; return 1;
+    case O_CLOCK:
+        if (!o->a) {
+            CMT(8) = 0; CMT(0xC) = 0xFFFF; CMT(0) |= 2;
+            au.counts = au.lost = au.worst = au.before = 0;
+            au.restarts = RESTARTS;
+            au.timing = 1;
+            au_on();
+            return 1;
+        }
+        au.timing = 0;
+        note(O_CLOCK, o->a, au.counts / 4167u);
+        note(O_CLOCK, o->a, au.worst * 6u / 25u);
+        note(O_CLOCK, o->a, au.lost);
+        note(O_CLOCK, o->a, RESTARTS - au.restarts);
+        if (!au.left && !au.peaking) au_off();
+        return 1;
+    case O_HEAP:
+        if (!job(J_HEAP, 0)) return 0;
+        note(O_HEAP, o->a, (unsigned)r.arg);
+        return 1;
+    case O_QUIET:
+        if (h_has(PG_DRUMS)) {
+            const struct drums_api *d = PLG(PG_DRUMS)->api;
+            if (d->playing()) d->play(0);
+        }
+        return 1;
     case O_WATCH: au.quiet = 0; au.watch = o->b; if (o->b) au_on(); else au_off(); return 1;
     }
     if (first) { all_up(); note(O_END, 0, (unsigned)r.failed); }        /* END, or anything unknown */

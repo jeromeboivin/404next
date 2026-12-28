@@ -1,6 +1,8 @@
 //! What a run leaves behind it: a hash of everything it executed, and its last steps.
 //!
-//! The CPU's data accesses go straight into both as they happen, so recording costs little.
+//! The CPU's data accesses go straight into both as they happen, so recording costs little: about a
+//! fifth of the host time, which a window that must keep real time saves by turning it off
+//! ([`crate::Machine::set_recording`]).
 
 use crate::bus::Access;
 use crate::machine::{HISTORY, Record};
@@ -18,6 +20,8 @@ fn mix(h: u64, v: u32) -> u64 {
 
 #[derive(Clone)]
 pub(crate) struct Recorder {
+    /// Whether anything is recorded but `seq`.
+    pub on: bool,
     /// A hash of every executed instruction's address and every data access, in order.
     pub hash: u64,
     /// The current step (see [`Record::seq`]).
@@ -30,6 +34,7 @@ pub(crate) struct Recorder {
 impl Default for Recorder {
     fn default() -> Recorder {
         Recorder {
+            on: true,
             hash: HASH_SEED,
             seq: 0,
             steps: Ring::new(),
@@ -41,12 +46,17 @@ impl Default for Recorder {
 impl Recorder {
     #[inline(always)]
     pub fn mix(&mut self, v: u32) {
-        self.hash = mix(self.hash, v);
+        if self.on {
+            self.hash = mix(self.hash, v);
+        }
     }
 
     /// The step about to run is the instruction at `pc`, after `n` others.
     #[inline(always)]
     pub fn instruction(&mut self, n: u64, pc: u32) {
+        if !self.on {
+            return;
+        }
         self.mix(pc);
         self.steps.push(Record {
             seq: self.seq,
@@ -59,6 +69,9 @@ impl Recorder {
     /// A data access of the current step.
     #[inline(always)]
     pub fn access(&mut self, a: Access) {
+        if !self.on {
+            return;
+        }
         self.hash = mix(mix(self.hash, a.addr), a.value ^ (a.write as u32) << 31);
         self.accesses.push((self.seq, a));
     }
@@ -67,6 +80,9 @@ impl Recorder {
     /// the hash at `before`. The hash takes the vector first, which only the end of the step
     /// gives, so the step's accesses are hashed again.
     pub fn interrupt(&mut self, before: u64, n: u64, pc: u32, taken: u32) {
+        if !self.on {
+            return;
+        }
         let seq = self.seq;
         let mut hash = mix(mix(before, 0x8000_0000 | taken), pc);
         for (_, a) in self.accesses.iter().filter(|(s, _)| *s == seq) {

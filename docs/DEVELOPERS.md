@@ -14,7 +14,7 @@ unpacked images, disassembly, memory dumps or traces with code bytes.
 |---|---|
 | `crates/` | Rust workspace: update-file tools (`four0four-next-image`), SH-2A CPU (`sh2a`), machine (`four0four-next-machine`), samples and patterns on a card (`four0four-next-pads`), emulator binary (`four0four-next-emu`) |
 | `firmware/` | Hard fork of SP-404SX/A EXTRAfirmware (C, patcher); see `firmware/FORK.md` |
-| `scripts/` | Release reproduction and CI helpers; the kit of 3.10's [hardware test](plans/hardware-test-3.10.md) and its robot's script; the same for [step entry](plans/hardware-test-steps.md) |
+| `scripts/` | Release reproduction and CI helpers; the kit of 3.10's [hardware test](plans/hardware-test-3.10.md) and its robot's script; the same for [step entry](plans/hardware-test-steps.md) and the [generator](plans/hardware-test-generator.md) |
 | `docs/` | ADRs (`docs/adr/`), plans (`docs/plans/`), hardware notes |
 | `CONTEXT.md` | Glossary of the project's terms |
 | `official/` | Roland's update file, gitignored, never committed |
@@ -88,7 +88,8 @@ banks on 6–0. The MIDI IN list under the panel connects a host MIDI port (a ke
 channel 1 play banks A–E from note 47, and channel 2 plays banks F–J. Card actions such as FUNC + pad 3 need a
 card the SP-404 formatted. The sound goes to the host's default output (needs the ALSA development
 package on Linux to build). With audio running, the emulator needs about 80% of a 2015 desktop CPU core to
-keep real time. The window keeps 0.1 s of sound in hand, so a pad sounds 0.1 s after it is pressed; on a
+keep real time, and all of one while the drums play a full pattern: `--no-effects` leaves it a little more room.
+The window keeps 0.1 s of sound in hand, so a pad sounds 0.1 s after it is pressed; on a
 slower host, or while the sample browser previews a file, the sound pauses now and then, and `--audio-out`
 still captures it whole. Press a bank
 button, then

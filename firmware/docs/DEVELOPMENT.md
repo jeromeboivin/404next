@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. 404Next (EXTRAfirmware v2.41 and our 
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `3.10` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `3.20` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -72,9 +72,9 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save literal 2 | move | `0x0c089e82` | `0xd4af` | `0xd407` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | test mode gate | insn | `0x0c0d1852` | `6483 6303 2338 890a` | `0xe300` | core | the UI start's gate, after its wait for event 0x8000: a constant instead of a register |
 | version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
-| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
+| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7032` | core | digits of a text: no code of ours runs |
 | version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7032` | core | digits of a text: no code of ours runs |
-| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce57c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
+| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce60c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
 | TIME/BPM LED range | insn | `0x0c0cbf0c` | `e406 3346 8b09` | `0xe407` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | TIME/BPM refresh range | insn | `0x0c0cc0e6` | `5381 e402 73fb 3346 890e` | `0xe403` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | pad copy worker | literal | `0x0c088bf8` | `0x0c087a64` | `xcopy_stub` | vari | file task, on a copy the UI starts |
@@ -140,7 +140,7 @@ src/firmware/core/            tick.c, store.c (the settings table: files, load, 
 src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup, resmp, diag (.c; their state in .h)
 src/firmware/ext.c, ext.h     our loader: SHIFT + SUB PAD loads /404NEXT/BROWSER.BIN from the card
 src/firmware/browser/         the menu, the plugins' host and the sample browser (BROWSER.BIN)
-src/firmware/sidechain/, steps/, drums/, render/   the plugins (.PLG), with plugin.h and plugin.ld
+src/firmware/sidechain/, steps/, drums/, render/, generator/, convert/   the plugins (.PLG), with plugin.h and plugin.ld
 src/firmware/probe/           the pattern render's measuring build (`build.py --probe`), never a release
 src/firmware/robot/           the test robot, which works the panel by itself (`build.py --robot`), never a release
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
@@ -182,7 +182,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40 and v2.41 with GCC 13.3.0 /
-binutils 2.42 built from source on macOS, 404Next v3.00 and v3.10 with the same versions
+binutils 2.42 built from source on macOS, 404Next v3.00, v3.10 and v3.20 with the same versions
 (they rebuild v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -253,9 +253,11 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 ## Releasing
 
 1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`. It also writes the
-   card's files, `out/BROWSER.BIN` and the plugins `out/*.PLG`.
+   card's files, `out/BROWSER.BIN` and the plugins `out/*.PLG`. Copy the generator's two models, `GENDRUMS.MDL` and `GENPATS.MDL`, next to them:
+   they are trained, not built (`src/tools/make_models.py`), and only the releases have them.
 2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware (3.10's kit:
-   [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md)).
+   [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md); the generator's:
+   [`docs/plans/hardware-test-generator.md`](../../docs/plans/hardware-test-generator.md)).
 3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
    `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
    the card's files' hashes; set the new version in build.py's `VERSION_TEXT` and the version site in
@@ -266,8 +268,8 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, the
    manual's pictures (`../scripts/manual-screenshots.sh`), and the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
-6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN` and the `.PLG` files attached (they are
-   only this project's code; never attach `sp404sx_up.bin`).
+6. Commit and tag (`git tag -a vX.YZ`), then make a GitHub release for the tag with `BROWSER.BIN`, the `.PLG` and the `.MDL` files attached (they are
+   only this project's code and models; never attach `sp404sx_up.bin`).
 
 Never commit `sp404sx_up.bin` files (stock or built): they are Roland's code. `.gitignore` excludes them.
 

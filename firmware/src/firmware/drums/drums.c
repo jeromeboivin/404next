@@ -19,9 +19,11 @@
 #include "modem.h"
 #include "kit.h"
 #include "extra_kit.h"
+#include "api.h"
 
 #define BTN_FX1    25            /* FX 1..5 and MFX: 25..30, left to 1.07 */
 #define BTN_RESAMPLE 33
+#define BTN_MARK   36            /* opens the generator, if its file is there */
 #define BTN_BPM    40
 #define BTN_TAP    44
 #define BTN_ACC    19            /* BANK E/J */
@@ -129,7 +131,8 @@ static void dr_command(const volatile u8 *c) {
     case C_TOUCH: de_touch(&E, c[1] == 255 ? -1 : c[1]); break;
     case C_PATTERN:                              /* the chain changed: from its start at the next bar */
         E.chainpos = 255;
-        if (!E.playing) { E.chainpos = 0; E.pat = B.chain[0] & 15; }
+        if (!E.playing) { E.chainpos = 0; E.pat = E.b->chain[0] & 15; }
+        else if (c[1]) E.pat = (u8)(c[1] - 1);   /* until then */
         break;
     }
 }
@@ -547,7 +550,11 @@ static int dr_event(void *page, struct event *e) {
         else if (R_HELD(BTN_ACC)) xfer_receive();
         break;
     case BTN_TAP: tap(); break;
+    case BTN_MARK:
+        if (H->plugin(PG_GENERATE)) { leave(); H->go(PG_GENERATE); }
+        break;
     case BTN_RESAMPLE:
+        if (R_HELD(BTN_FUNC)) { if (H->plugin(PG_CONVERT)) { leave(); H->go(PG_CONVERT); } break; }
         u.bn = 1; u.bsound = R_HELD(BTN_EXT); u.bars = 1; u.dpad = -1; u.dbank = R_PGET(P_BANK, 0);
         say(u.bsound ? num('S', a.sel + 1) : t_bnc);
         break;
@@ -677,7 +684,9 @@ static void save(void) {
 /* A bounce: the pattern (or the chain) as it plays, from its first step to its last, `bars` times round; it was already
    round once, so what still sounds at the end is in at the start, and it loops without a seam. A sound alone: until it
    is silent. As loud from a pad at level 127 as it is here. Through dr_fp, 32 frames at a time. */
-static struct { short *w; int n, left, pre; u8 bar; } bo;
+#define SHORTEST 8192            /* frames, with silence after: 1.07's import refuses a sample of a few hundredths of a second */
+static struct { short *w; int n, left, pre, at; u8 bar; struct dr_take *one; } bo;     /* one: the sound alone, or 0; at: its
+                                                                                          frames so far */
 static void bounce_block(int x, int y) {
     float g = (float)(int)B.level * (UNIT * 1024.0f / 127.0f);
     int i, b, v;
@@ -686,7 +695,7 @@ static void bounce_block(int x, int y) {
         for (i = 0; i < 4; i++) buf[i] = 0.0f;
         bo.bar = E2.bar;
         de_render(&E2, buf, 1, g, -1);
-        if (u.bsound) { if (!de_active(&E2)) bo.left = 0; }
+        if (bo.one) { bo.at += 4; if (!de_active(&E2) && bo.at >= SHORTEST) bo.left = 0; }
         else if (E2.bar != bo.bar) {                                   /* this block begins a bar */
             if (bo.pre) bo.pre = 0;
             else if (!--bo.left) break;
@@ -694,7 +703,10 @@ static void bounce_block(int x, int y) {
         if (bo.pre) continue;
         for (i = 0; i < 4; i++) {
             v = (int)buf[i];
-            bo.w[bo.n++] = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+            if (bo.one && (v < 0 ? -v : v) > bo.one->peak) bo.one->peak = v < 0 ? -v : v;
+            v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+            bo.w[bo.n++] = (short)v;
+            if (bo.one) bo.one->loud += (unsigned)(v < 0 ? -v : v) >> 4;             /* as loud as the file is */
         }
     }
 }
@@ -703,7 +715,15 @@ static void bounce_start(int x, int y) {
     de_init(&E2, &B);
     E2.dx = dx_kit; E2.mem = mem;
     E2.pat = E.pat;
-    if (u.bsound) { de_sound(&E2, a.sel, 64, 0, 0); de_hit(&E2, &E2.lane[a.sel & 3]); bo.pre = 0; bo.left = 1; return; }
+    if (bo.one) {
+        u8 pm[2];
+        pm[0] = bo.one->pitch; pm[1] = bo.one->morph;
+        bo.one->loud = 0; bo.one->peak = 0;
+        de_sound(&E2, bo.one->key, bo.one->vel, pm, 3);
+        de_hit(&E2, &E2.lane[bo.one->key & 3]);
+        bo.pre = bo.at = 0; bo.left = 1;
+        return;
+    }
     de_start(&E2);
     if (B.nchain > 1) { E2.chainpos = (u8)(B.nchain - 1); E2.pat = B.chain[E2.chainpos]; }     /* the last one first */
     bo.pre = 1; bo.left = B.nchain * u.bars;
@@ -727,7 +747,7 @@ static void me_bounce(void) {
     static short w[FRAMES];
     unsigned t;
     unsigned short from;
-    E.pat = 1; B.nchain = 1; B.chain[0] = 1; u.bsound = 0; u.bars = 1;
+    E.pat = 1; B.nchain = 1; B.chain[0] = 1; bo.one = 0; u.bars = 1;
     dr_fp(bounce_start, 0, 0);
     for (bo.w = w; bo.left; ) {
         bo.n = 0;
@@ -740,27 +760,28 @@ static void me_bounce(void) {
 #endif
 
 static void put32le(u8 *p, unsigned v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
-static void bounce(void) {
+/* Of the pattern (one 0) or a sound; without writing it, only what one says of it. 0, or -1. */
+static int bounce(struct dr_take *one, int write) {
     static const u8 head[44] = { 'R','I','F','F', 0,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
                                  0x44,0xAC,0,0, 0x88,0x58,1,0, 2,0, 16,0, 'd','a','t','a', 0,0,0,0 };
     static short w[WAV_BUF / 2];
     static u8 hd[44];
     unsigned total = 0;
     int fd, i, pass;
-    u.err = 1;
+    bo.one = one;
     /* The length goes in the header, and 1.07's file calls have no way back to it: a pattern's is counted from the tempo,
        a sound alone is made twice, the first time only to see how long it is. */
-    if (!u.bsound) total = bars_blocks(B.nchain * u.bars) * 8;
-    for (pass = u.bsound ? 0 : 1; pass < 2; pass++) {
+    total = one ? one->frames * 2 : bars_blocks(B.nchain * u.bars) * 8;
+    for (pass = total ? 1 : 0; pass < 1 + write; pass++) {
         if (pass) {
             copy(hd, head, 44);
             put32le(hd + 4, 36 + total); put32le(hd + 40, total);
             R_LOCK(14);
             fd = R_CREATE(wav_path);
-            if (fd < 0) { R_UNLOCK(14); return; }
+            if (fd < 0) { R_UNLOCK(14); return -1; }
             i = R_WRITE(fd, hd, 44);
             R_UNLOCK(14);
-            if (i != 44) { R_CLOSE(fd); return; }
+            if (i != 44) { R_CLOSE(fd); return -1; }
         } else fd = -1;
         bo.w = w; bo.n = 0;
         dr_fp(bounce_start, 0, 0);
@@ -773,16 +794,24 @@ static void bounce(void) {
                     R_LOCK(14);
                     i = R_WRITE(fd, w, bo.n * 2);
                     R_UNLOCK(14);
-                    if (i != bo.n * 2) { R_CLOSE(fd); return; }
+                    if (i != bo.n * 2) { R_CLOSE(fd); return -1; }
                 }
                 bo.n = 0;
             }
         }
     }
+    if (one) one->frames = total >> 1;
+    if (!write) return 0;
     R_LOCK(14);
     R_CLOSE(fd);
     R_UNLOCK(14);
-    u.err = 0;
+    return 0;
+}
+/* What the page asked for. */
+static void bounce_page(void) {
+    struct dr_take t;
+    t.key = a.sel; t.pitch = B.knob[a.sel][0]; t.morph = B.knob[a.sel][1]; t.vel = 64; t.frames = 0;
+    u.err = bounce(u.bsound ? &t : 0, 1);
 }
 
 /* The sections' loops of noise, once the page was opened: about 40 ms of each 100 ms tick until all are made, each call a
@@ -822,7 +851,7 @@ static void make_loops(void) {
 static void dr_tick(int ms) {
     make_loops();
     ME(me_save(); return;)
-    if (u.bn == 3) { bounce(); u.bn = 4; }
+    if (u.bn == 3) { bounce_page(); u.bn = 4; }
     if (!u.dirty) return;
     u.dirty += ms;
     if (u.dirty <= DR_QUIET || !R_CARDOK()) return;
@@ -854,4 +883,31 @@ static int dr_init(const struct host *h) {
     return 0;
 }
 
-PLUGIN(dr_init, dr_open, dr_event, dr_refresh, dr_tick);
+/* ------------------------------------------------------------------ for the generator and the conversion (api.h) */
+
+static void api_use(const struct dr_bank *b) { *(const struct dr_bank *volatile *)&E.b = b ? b : &B; put(C_TOUCH, 255, 0); }
+static void api_play(int on) { put(on ? C_PLAY : C_STOP, 0, 0); }
+static void api_hit(int k) { hit(k, 64); }
+static void api_touch(int k) { put(C_TOUCH, k < 0 ? 255 : k, 0); }
+static void api_rechain(int pat) { put(C_PATTERN, pat + 1, 0); }
+static int api_playing(void) { return E.playing; }
+static int api_pattern(void) { return E.pat & 15; }
+static int api_sounds(int k) { return E.lane[k & 3].snd == k && de_sounds(&E, k & 3); }
+static unsigned api_clock(void) { return a.clock; }
+static void api_keep(const struct dr_bank *b, int chain) {
+    u8 n = B.nchain;
+    copy(&B, b, chain ? (int)sizeof B : (int)sizeof B - DR_CHAIN);
+    if (!chain) B.nchain = n;
+    put(C_TOUCH, 255, 0);
+    changed();
+}
+static int api_sample(struct dr_take *t, const char **file) {
+    if (!mk.done) return 1;                      /* some would play without their partials */
+    if (file) *file = wav_path;
+    else t->frames = 0;
+    return bounce(t, file != 0);
+}
+static const struct drums_api api = { &B, api_use, api_play, api_hit, api_touch, api_rechain, api_playing, api_pattern,
+                                      api_sounds, api_clock, api_keep, api_sample };
+
+PLUGIN_API(dr_init, dr_open, dr_event, dr_refresh, dr_tick, &api);

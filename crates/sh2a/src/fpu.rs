@@ -81,6 +81,12 @@ enum Binary {
     Div,
 }
 
+/// Whether a single is an ordinary number: not zero, a denormal, an infinity or a NaN.
+#[inline(always)]
+fn is_ordinary(bits: u32) -> bool {
+    (bits >> 23 & 0xFF).wrapping_sub(1) < 254
+}
+
 fn sign(x: f64) -> i8 {
     if x > 0.0 {
         1
@@ -410,40 +416,138 @@ impl Cpu {
         }
     }
 
+    /// FRn, if it is an ordinary number: not zero, a denormal, an infinity or a NaN.
+    #[inline(always)]
+    fn ordinary(&self, n: u8) -> Option<f64> {
+        let bits = self.fr[n as usize & 15];
+        is_ordinary(bits).then(|| f32::from_bits(bits) as f64)
+    }
+
+    /// Whether the quick operations below may run: on singles, and with no trap on O, U or I.
+    #[inline(always)]
+    fn quick(&self) -> bool {
+        self.fpscr & (fpscr::PR | ENABLE_OUI) == 0
+    }
+
+    /// Ends a quick operation: writes FRn and the flags.
+    #[inline(always)]
+    fn quick_end(&mut self, n: u8, bits: u32, inexact: bool) {
+        self.fpscr &= !fpscr::CAUSE;
+        if inexact {
+            self.fpscr |= SET_I;
+        }
+        self.fr[n as usize & 15] = bits;
+    }
+
+    /// Rounds `s + err` to a single as [`Cpu::finish`] does, where `err` is tiny next to the ulp
+    /// of `s`, and writes it to FRn. Returns false, with nothing changed, if that needs more than the
+    /// host's own rounding: a result out of the normal range, or `s` a single or halfway
+    /// between two with `err` to settle it.
+    #[inline(always)]
+    fn quick_round(&mut self, n: u8, s: f64, err: f64) -> bool {
+        // The bits of a double that a single has no room for.
+        const REST: u64 = (1 << 29) - 1;
+        if err != 0.0 && matches!(s.to_bits() & REST, 0 | 0x1000_0000) {
+            return false;
+        }
+        let f = s as f32;
+        self.quick_store(n, f, f as f64 != s, (f as f64).abs() > s.abs())
+    }
+
+    /// Writes the host's rounded result `f` to FRn, one step nearer zero if it was rounded `up`
+    /// (away from zero) and the mode is toward zero. Returns false, with nothing changed, if it is
+    /// out of the normal range.
+    #[inline(always)]
+    fn quick_store(&mut self, n: u8, f: f32, inexact: bool, up: bool) -> bool {
+        let bits = f.to_bits();
+        let toward_zero = bits.wrapping_sub((self.rz() && up) as u32);
+        if !is_ordinary(bits) || !is_ordinary(toward_zero) {
+            return false;
+        }
+        self.quick_end(n, toward_zero, inexact);
+        true
+    }
+
+    // The common operations on singles, done with the host's arithmetic where it gives exactly
+    // what the general code below does, flags included. Each returns false, with nothing changed,
+    // when it doesn't, for the general code to do it.
+
+    /// FADD, and FSUB with `flip` the sign bit: FRn = FRn ± FRm.
+    #[inline]
+    pub(crate) fn quick_add(&mut self, m: u8, n: u8, flip: u32) -> bool {
+        let (Some(a), Some(b)) = (self.ordinary(n), self.ordinary(m)) else {
+            return false;
+        };
+        let b = if flip != 0 { -b } else { b };
+        let s = a + b;
+        self.quick() && self.quick_round(n, s, two_sum_err(a, b, s))
+    }
+
+    /// FMUL: FRn = FRn * FRm. The product of two singles is exact in a double.
+    #[inline]
+    pub(crate) fn quick_mul(&mut self, m: u8, n: u8) -> bool {
+        let (Some(a), Some(b)) = (self.ordinary(n), self.ordinary(m)) else {
+            return false;
+        };
+        self.quick() && self.quick_round(n, a * b, 0.0)
+    }
+
+    /// FMAC: FRn = FR0 * FRm + FRn.
+    #[inline]
+    pub(crate) fn quick_mac(&mut self, m: u8, n: u8) -> bool {
+        let (Some(a), Some(b), Some(c)) = (self.ordinary(0), self.ordinary(m), self.ordinary(n))
+        else {
+            return false;
+        };
+        let p = a * b;
+        let s = p + c;
+        self.quick() && self.quick_round(n, s, two_sum_err(p, c, s))
+    }
+
+    /// FDIV: FRn = FRn / FRm. The rounded quotient times the divisor is exact in a double, so it
+    /// tells which way it was rounded.
+    #[inline]
+    pub(crate) fn quick_div(&mut self, m: u8, n: u8) -> bool {
+        let (Some(a), Some(b)) = (self.ordinary(n), self.ordinary(m)) else {
+            return false;
+        };
+        let f = a as f32 / b as f32;
+        let back = f as f64 * b;
+        self.quick() && self.quick_store(n, f, back != a, back.abs() > a.abs())
+    }
+
+    /// FCMP/GT and FCMP/EQ: T = FRn ? FRm.
+    #[inline]
+    pub(crate) fn quick_compare(&mut self, m: u8, n: u8, f: impl Fn(f32, f32) -> bool) -> bool {
+        let (a, b) = (self.fr[n as usize & 15], self.fr[m as usize & 15]);
+        // Zeros too: thresholds often are.
+        let fit = |x: u32| is_ordinary(x) || x << 1 == 0;
+        if self.pr() || !fit(a) || !fit(b) {
+            return false;
+        }
+        self.fpscr &= !fpscr::CAUSE;
+        self.set_t(f(f32::from_bits(a), f32::from_bits(b)));
+        true
+    }
+
+    /// The register an operand names: with FPSCR.PR, the first of its pair.
+    #[inline(always)]
+    pub(crate) fn fpu_reg(&self, r: u8) -> usize {
+        (r & if self.pr() { 14 } else { 15 }) as usize
+    }
+
     /// Executes an FPU register instruction. Returns false for an undefined operation (wrong
     /// FPSCR.PR for the instruction).
     pub(crate) fn exec_fpu(&mut self, insn: Insn) -> bool {
-        use Insn::*;
-        let pr = self.pr();
-        let reg = |r: u8| if pr { (r & !1) as usize } else { r as usize };
-        match insn {
-            Fldi0 { n } => self.fr[n as usize] = 0,
-            Fldi1 { n } => self.fr[n as usize] = 0x3F80_0000,
-            Flds { m } => self.fpul = self.fr[m as usize],
-            Fsts { n } => self.fr[n as usize] = self.fpul,
-            Fneg { n } => self.fr[reg(n)] ^= 0x8000_0000,
-            Fabs { n } => self.fr[reg(n)] &= 0x7FFF_FFFF,
-            Fmov { m, n } => {
-                if self.sz() {
-                    let (m, n) = ((m & !1) as usize, (n & !1) as usize);
-                    self.fr[n] = self.fr[m];
-                    self.fr[n + 1] = self.fr[m + 1];
-                } else {
-                    self.fr[n as usize] = self.fr[m as usize];
-                }
+        if insn == Insn::Fschg {
+            if self.pr() {
+                return false;
             }
-            Fschg => {
-                if pr {
-                    return false;
-                }
-                self.fpscr ^= fpscr::SZ;
-            }
-            _ => {
-                self.fpscr &= !fpscr::CAUSE;
-                return self.fpu_arith(insn);
-            }
+            self.fpscr ^= fpscr::SZ;
+            return true;
         }
-        true
+        self.fpscr &= !fpscr::CAUSE;
+        self.fpu_arith(insn)
     }
 
     fn fpu_arith(&mut self, insn: Insn) -> bool {
@@ -661,6 +765,91 @@ mod tests {
         // Exact value with a negative residual truncates to the previous single.
         assert_eq!(round_single(1.0, -1, true), (0x3F7F_FFFF, true));
         assert_eq!(round_single(1.0, 0, true), (0x3F80_0000, false));
+    }
+
+    /// The quick operations leave the registers and the flags as the general code does, and take
+    /// ordinary numbers in both rounding modes.
+    #[test]
+    fn quick_operations_are_the_general_ones() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut random = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 16) as u32
+        };
+        const ODD: [u32; 12] = [
+            0,
+            0x8000_0000,
+            1,
+            0x007F_FFFF,
+            0x0080_0000,
+            0x0080_0001,
+            0x7F7F_FFFF,
+            0x7F80_0000,
+            0xFF80_0000,
+            0x7F80_0001,
+            0x7FC0_0000,
+            0x3F80_0000,
+        ];
+        let mut quick = [0; 7];
+        const TIMES: usize = 1_000_000;
+        for i in 0..TIMES {
+            let mut number = |near: u32| match random() % 16 {
+                0 => ODD[random() as usize % ODD.len()],
+                1 => random(),
+                // Few bits set: exact results, and ties.
+                2..=5 => {
+                    random() & 0x8000_0000 | (near + random() % 30) << 23 | (random() & 7) << 20
+                }
+                6 | 7 => random() & 0x8000_0000 | (near + random() % 30) << 23 | (random() & 3),
+                // Exponents far enough apart for a sum that a double can't hold.
+                8 | 9 => random() & 0x807F_FFFF | (near + random() % 90) << 23,
+                _ => random() & 0x807F_FFFF | (near + random() % 8) << 23,
+            };
+            // Now and then near the ends of the range, for results out of it.
+            let near = [110, 110, 110, 1, 160, 64][i % 6];
+            let mut a = Cpu::default();
+            (a.fr[0], a.fr[1], a.fr[2]) = (number(near), number(near), number(near));
+            let enables = if i % 64 == 0 {
+                1 << (7 + i / 64 % 5)
+            } else {
+                0
+            };
+            let pr = if i % 97 == 0 { fpscr::PR } else { 0 };
+            a.set_fpscr((i / 2 % 2) as u32 | enables | pr | fpscr::CAUSE);
+            let mut b = a.clone();
+            let op = i % 7;
+            let (m, n) = (1, 2);
+            let done = match op {
+                0 => a.quick_add(m, n, 0),
+                1 => a.quick_add(m, n, 1 << 31),
+                2 => a.quick_mul(m, n),
+                3 => a.quick_mac(m, n),
+                4 => a.quick_div(m, n),
+                5 => a.quick_compare(m, n, |a, b| a > b),
+                _ => a.quick_compare(m, n, |a, b| a == b),
+            };
+            let before = (b.fr, b.fpscr);
+            if done {
+                quick[op] += 1;
+                b.exec_fpu(match op {
+                    0 => Insn::Fadd { m, n },
+                    1 => Insn::Fsub { m, n },
+                    2 => Insn::Fmul { m, n },
+                    3 => Insn::Fmac { m, n },
+                    4 => Insn::Fdiv { m, n },
+                    5 => Insn::FcmpGt { m, n },
+                    _ => Insn::FcmpEq { m, n },
+                });
+            }
+            assert_eq!(
+                (a.fr, a.fpscr, a.sr, a.pending),
+                (b.fr, b.fpscr, b.sr, b.pending),
+                "{op} {before:x?}"
+            );
+        }
+        assert!(quick.iter().all(|&q| q > TIMES / 7 / 3), "{quick:?}");
     }
 
     #[test]

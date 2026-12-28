@@ -1,11 +1,12 @@
 # 404Next user guide
 
-> This guide is for 3.10. For 3.00, see
-> [its own guide](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
+> This guide is for 3.20. Older versions have their own:
+> [3.10](https://github.com/jeromeboivin/404next/blob/v3.10/firmware/docs/USER_GUIDE.md),
+> [3.00](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds eleven things, each with its own controls;
-everything else works as with Roland's firmware. The last five are in one [menu](#the-features-menu):
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds twelve things, each with its own controls;
+everything else works as with Roland's firmware. The last six are in one [menu](#the-features-menu):
 
 | Feature | How to open it | Control |
 |---|---|---|
@@ -18,6 +19,7 @@ everything else works as with Roland's firmware. The last five are in one [menu]
 | [Sample browser](#sample-browser) | **SHIFT + SUB PAD**, CTRL 1 to `Lib`, **REC** | Pads, bank buttons, CTRL 1, REC, CANCEL |
 | [Step entry](#step-entry) | **SHIFT + SUB PAD**, CTRL 1 to `StP`, **REC** | Pads (steps), CTRL 1–3, REC, CANCEL |
 | [Drums](#drums) | **SHIFT + SUB PAD**, CTRL 1 to `drU`, **REC** | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
+| [Generator](#generator) | **MARK** on the drums' page | Keys, PATTERN SELECT, MARK, CTRL 1–3, REC, DEL |
 | [Pattern render](#pattern-render) | **SHIFT + SUB PAD**, CTRL 1 to `rnd`, **REC** | Pads, bank buttons, CTRL 1 (passes), CTRL 2 (tempo), STEREO, REC, CANCEL |
 | [Sidechain](#sidechain) | **SHIFT + SUB PAD**, CTRL 1 to `SdC`, **REC** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
 
@@ -435,7 +437,7 @@ The sample browser, step entry, the sidechain, the drums and the pattern render 
 - **In pattern mode** the menu opens only once it has been opened in sample mode since power-on. Before that,
   SHIFT + SUB PAD does nothing there.
 - The menu lists the features whose files are on the card, in the `404NEXT` folder: `BROWSER.BIN` (the menu itself and
-  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`, `RENDER.PLG`. Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
+  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`, `RENDER.PLG`. (`GENERATE.PLG` and `CONVERT.PLG` open from the drums.) Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
   They must all be of the same version as the update file: see [INSTALL](INSTALL.md#4-add-the-files-on-the-card).
 - In the menu the pads play their samples as usual.
 - Leaving a feature doesn't stop its sound: the sidechain and the drums work on in the menu and after it closes.
@@ -793,6 +795,20 @@ The display draws M as N.
 - **As it plays:** press CANCEL twice with the drums playing, and use the SP-404's own resampling. It records them with your
   pads and effect.
 
+### Turning it into samples and a pattern
+
+**SHIFT + RESAMPLE**: a sample for each sound, and one of the SP-404's own patterns that plays them. It needs `/404NEXT/CONVERT.PLG`.
+
+1. The display shows `PAd`, then the bank. Choose a bank (the pads it will use blink), and press **REC**.
+2. `Ptn`: press the pad for the pattern, and **REC**. It takes 10 to 15 seconds, then `don`. CANCEL stops it: the samples made stay.
+
+- It asks (`rEP`) before it replaces a pad or a pattern. The pattern, or the whole chain, as a bounce takes it.
+- Sounds 1 to 8 always go to pads 1 to 8, so the patterns of a kit can share a bank. 9 to 16 go to the pads left, if they are played.
+- Accents become volumes, repeats notes, and the columns mute groups. The 16 effects are not carried over. A plain hit is the accented
+  sample played softer, so it can sound a little different.
+- The tempo becomes the one of all the SP-404's patterns, 200 at most.
+- `Prt`: the bank is protected. `CHP`: it is chopped. `EnP`: the pattern is empty. `FUL`: more than 12 sounds, or no room.
+
 ### With the SP-404's patterns
 
 **BANK E** held + **TIME/BPM** (`SYN`, TIME/BPM lit): the drums start, stop and keep time with the SP-404's own patterns.
@@ -814,6 +830,30 @@ the chain, tempo and swing. It takes about 35 seconds.
 
 Everything is saved on the card by itself, half a second after your last change, in `/404NEXT/DRUMS.BIN`. Copy that file
 to keep a set; delete it to go back to the first sounds and patterns. [Backups](#backups) hold it.
+
+## Generator
+
+Makes new sounds and patterns for the [drums](#drums) on the SP-404 itself, with two small trained models. What you keep becomes the
+drums' own. It needs `GENERATE.PLG`, `GENDRUMS.MDL` and `GENPATS.MDL` in `/404NEXT`, with `DRUMS.PLG`.
+
+**MARK** on the drums' page opens it (`Lod`, then the pattern). **CANCEL** goes back to the drums, as they were at the last REC.
+
+| Do | To |
+|---|---|
+| **PATTERN SELECT**, let go | make 12 new patterns for the sounds there are |
+| **SHIFT + PATTERN SELECT** | make 8 new sounds, and 12 patterns for them |
+| A key | make a new sound there |
+| **MARK** | make the pattern heard again, in the style of the other 11 (`Set`: make patterns first) |
+| **PATTERN SELECT** held + a key 1 to 12 | hear another pattern |
+| **SUB PAD** | play, stop |
+| **CTRL 1** | the type of the last key pressed, 17 of them; press the key again to make one |
+| **CTRL 2** | how daring the next draws are, `d 0` to `100`; `d50` is the usual |
+| **CTRL 3** | how many hits, `H 0` to `100`, in all 12 patterns at once; `H50` is as they were made |
+| **REC** | keep (it blinks while something isn't kept): patterns 1 to 12 and the sounds made. Patterns 13 to 16 never change |
+| **DEL** | take back the last REC, also after a power cycle |
+
+The patterns play keys 1 to 8. Some follow each other, as a chain. The knobs' settings stay until power-off. Now and then a sound comes out
+very quiet: press its key again.
 
 ## Pattern render
 
@@ -848,7 +888,7 @@ It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/RENDER.PLG` on the card.
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `3.10` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `3.20` instead of `1.07`.
 
 ## Limits and notes
 

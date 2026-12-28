@@ -36,6 +36,20 @@ if want != got:
     sys.exit(f'the plugins DIFFER from the patch data: {sorted(got)} built, {sorted(want)} recorded')
 print('plugins:', ', '.join(sorted(got)), 'match the patch data')
 PY
+# The generator's models are trained, not built, and not in the repository: checked where they are at hand.
+MODELS=${GENERATOR_MODELS:-$ROOT/out/small-models/card}
+if [ -f "$MODELS/GENDRUMS.MDL" ]; then
+    python3 - "$ROOT/firmware/docs/patch-data.js" "$MODELS" <<'PY'
+import hashlib, json, os, sys
+s = open(sys.argv[1]).read()
+for f, h in json.loads(s[s.index('{'):s.rindex('}') + 1]).get('models', {}).items():
+    if hashlib.sha256(open(os.path.join(sys.argv[2], f), 'rb').read()).hexdigest() != h['sha256']:
+        sys.exit(f'{f} DIFFERS from the patch data')
+print('models: match the patch data')
+PY
+else
+    echo "models: skipped (none in $MODELS; the release has them)"
+fi
 
 # The web patcher (firmware/docs): its code in Node, then the page in a browser if Playwright is installed.
 if command -v node > /dev/null; then
