@@ -29,10 +29,10 @@ static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
     { 0, 0, 0 },
     { p_sidechain, 0x0CE38C54u, 0x2000 },
     { p_steps,     0x0CE3AC54u, 0x3000 },
-    { p_drums,     0x0CE3DC54u, 0x17800 },
-    { p_render,    0x0CE55454u, 0x3000 },
-    { p_generate,  0x0CE58454u, 0x6800 },
-    { p_convert,   0x0CE5EC54u, 0x2000 },
+    { p_drums,     0x0CE3DC54u, 0x1a800 },
+    { p_render,    0x0CE58454u, 0x3000 },
+    { p_generate,  0x0CE5B454u, 0x6800 },
+    { p_convert,   0x0CE61C54u, 0x2000 },
 };
 #define PLG(p) ((struct plg_hdr *)slots[p].base)
 #define SAMPLER (*(volatile const int *)0x0CC1CB8C)     /* 1.07's sampler: 0 idle, 1 armed, 3 recording */
@@ -264,8 +264,8 @@ static void h_load(int p) {
    back to its path (docs/DEV_NOTES.md, "Backups"; the fork's settings files go in through the same filter). Ours:
    - The sidechain's file is in SMPL: k_name has the filter pass it. A Load deletes it, so a backup without it gives the
      defaults.
-   - The drums' is in /404NEXT, which a Load leaves alone: a backup without it leaves the drums as they are. k_free, in
-     place of Save's call for the free space, adds it to the list. At the end of it, though 1.07 sorted the list by path:
+   - The drums' and their bass's are in /404NEXT, which a Load leaves alone: a backup without them leaves both as they
+     are. k_free, in place of Save's call for the free space, adds them to the list. At the end of it, though 1.07 sorted the list by path:
      a Load gives up at a file it can't create, and on a card without /404NEXT all the others are back by then. */
 #define BK_SAVE    0x0C08135Cu   /* 1.07's Backup Save */
 #define BK_NAME    ((void * volatile *)0x0C081138)     /* the filter's strcmp (EXTRAfirmware's bk_stub is there) */
@@ -275,7 +275,7 @@ static void h_load(int p) {
 #define BK_MAX     256
 #define BK_HEAD    262           /* what each file takes on top of its bytes: path, length, sum */
 
-static const char p_drbank[] = "/404NEXT/DRUMS.BIN";
+static const char p_banks[2][20] = { "/404NEXT/DRUMS.BIN", "/404NEXT/BASS.BIN" };
 static const char n_sidechain[] = "SIDECHN.BIN";
 static int (*k_strcmp)(const char *name, const char *ref);
 
@@ -289,9 +289,12 @@ ROM_STUB(k_namestub, k_name);
 /* Save's words just before the first of the two it gives here: the number of files, their size (high and low word). */
 static __attribute__((used)) int k_free(unsigned *hi, unsigned *lo) {
     unsigned *n = hi - 4, *size = hi - 3, st[5];
-    const char *s = p_drbank;
+    const char *s;
     char *d;
-    if (*n < BK_MAX && R_STAT(p_drbank, st) >= 0) {
+    int i;
+    for (i = 0; i < 2; i++) {
+        s = p_banks[i];
+        if (*n >= BK_MAX || R_STAT(s, st) < 0) continue;
         for (d = BK_LIST[(*n)++]; (*d = *s); d++) s++;
         st[1] += BK_HEAD;
         size[1] += st[1];

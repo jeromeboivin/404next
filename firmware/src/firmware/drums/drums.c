@@ -5,6 +5,8 @@
    The keys. The PO-32 has 16 in four columns; here BANK A..D stand for the fourth row: pads 1..12 are keys 1..12 and
    BANK A..D keys 13..16. A column is still a voice. CTRL 1 and CTRL 2 are its two knobs, CTRL 3 the drums' level.
 
+   The bass is the page's other side: bpage.h.
+
    Tasks. The sound is made in the audio interrupt: dr_hook runs 1.07's mixer (or the hook after ours), then dr_mix adds
    the drums to the first stereo bus, where a pad's sound goes: the effects and a resample hear them. The UI task never
    touches the engine E while it may be running but for single bytes: it queues commands (cmd), and changes the bank B in
@@ -18,6 +20,7 @@
 #include "../plugin.h"
 #include "modem.h"
 #include "kit.h"
+#include "bass_kit.h"
 #include "extra_kit.h"
 #include "api.h"
 
@@ -56,6 +59,7 @@ static struct mixhook dr_link;
 
 static struct dr_bank B;         /* the sounds and patterns that play */
 static struct dr_bank N;         /* those being received */
+static struct bl_bank BB;        /* the bass: its sounds' settings, a line for each pattern */
 static struct de E, E2;          /* what is heard; a bounce's */
 static struct dx_mem mem[DR_SOUNDS][2];                 /* the partials and loops made for them: make_loops */
 static struct md_tx tx;
@@ -64,7 +68,7 @@ static u8 frame[MD_FRAME];
 static float buf[FRAMES];
 unsigned dr_stack[768] __attribute__((aligned(8)));     /* 3 KB: dr_render needs under 1 */
 
-enum { C_PLAY = 1, C_STOP, C_HIT, C_PUNCH, C_TOUCH, C_PATTERN };
+enum { C_PLAY = 1, C_STOP, C_HIT, C_PUNCH, C_TOUCH, C_PATTERN, C_BASS, C_BPUNCH, C_BTOUCH };
 static struct { volatile u8 rd, wr; volatile u8 q[32][4]; } cmd;
 
 /* Shared with the interrupt: bytes and words set by one side only. */
@@ -74,7 +78,7 @@ static struct {
     volatile u8 fxrec;           /* 1: steps going by take the effect held, or lose theirs with none */
     volatile u8 knobrec;         /* bit 0 pitch, 1 morph: steps of the sound `sel` going by take the knob's place */
     volatile u8 sel;             /* the sound chosen, 0..15 */
-    volatile u8 changed;         /* the interrupt wrote into the bank */
+    volatile u8 changed, bassed; /* the interrupt wrote into the bank; into the bass's */
     volatile u8 made;            /* a section became ready */
     unsigned seqt, inn;          /* 1.07's sequencer tick, and the input's block count, last seen */
     int idle, locked;            /* blocks since that tick moved; the drums run on it */
@@ -121,6 +125,19 @@ static void dr_punch(int snd) {
     a.changed = 1;
 }
 
+/* A bass note played by hand goes into the line, on the nearest step, a new one. */
+static void dr_bass_punch(int note, int hot) {
+    struct bl_step *x;
+    int now, s;
+    if (!E.playing || E.tick < 0) return;
+    now = E.tick / DR_TICKS;
+    s = (E.tick + DR_TICKS / 2) / DR_TICKS & 15;
+    if (s != now || E.tick - now * DR_TICKS < (now & 1 ? B.swing * 4 : 0)) E.bass.skip = (u8)(s + 1);     /* it sounds already */
+    x = &BB.line[E.pat & 15].step[s];
+    x->note = (u8)note; x->len = 1; x->flags = hot ? BL_ACCENT : 0; x->chance = 100;
+    a.bassed = 1;
+}
+
 static void dr_command(const volatile u8 *c) {
     int i;
     switch (c[0]) {
@@ -134,6 +151,9 @@ static void dr_command(const volatile u8 *c) {
         if (!E.playing) { E.chainpos = 0; E.pat = E.b->chain[0] & 15; }
         else if (c[1]) E.pat = (u8)(c[1] - 1);   /* until then */
         break;
+    case C_BPUNCH: dr_bass_punch(c[1], c[2]);    /* and is heard */
+    case C_BASS: if (!E.playing) E.bass.line = E.pat; bl_hand(&E.bass, c[1], c[2]); break;
+    case C_BTOUCH: E.bass.dirty = 1; break;
     }
 }
 
@@ -224,7 +244,7 @@ static void dr_mix(int block, int n) {
 }
 
 static int dr_busy(void) {
-    return cmd.rd != cmd.wr || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E);
+    return cmd.rd != cmd.wr || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
 }
 #ifdef DRUMS_MEASURE             /* a test build, with a stopwatch: ../drumtest */
 #define ME(x) x
@@ -264,6 +284,10 @@ static unsigned udiv(unsigned x, unsigned y) {
 
 /* ------------------------------------------------------------------ the page (UI task) */
 
+/* Nothing here is in a hurry: for size. */
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+
 static struct {
     reqfn req;
     int write;                   /* write mode: the keys are steps */
@@ -271,7 +295,7 @@ static struct {
     int recused, bpmused, ptnkeys;   /* REC held did something; BPM; pattern keys pressed in this hold */
     int fxkey, mutekey, solokey; /* the keys held that hold an effect, a mute, a solo; -1 none */
     int bn, bsound, bars;        /* a bounce: 0 no, 1 choosing the pad, 2 replace?, 3 the tick renders, 4 rendered,
-                                    5 being imported; the sound alone, or the pattern; how many times round */
+                                    5 being imported; the pattern (0), a sound alone, the bass line alone (2); times round */
     int dbank, dpad;
     volatile int err;            /* the bounce's: 0 fine */
     unsigned taps[4]; int ntap;
@@ -333,12 +357,14 @@ static void clear_pattern(struct dr_pattern *p) {
     changed();
 }
 
+#include "bpage.h"
+
 static void key_down(int k) {
     struct dr_pattern *p = cur();
     int l = a.sel & 3, i;
     u8 *t;
     if (R_HELD(BTN_PTN)) {
-        if (R_HELD(BTN_REC)) { memcpy(&B.pat[k], p, sizeof *p); u.recused = 1; say(t_cpy); }
+        if (R_HELD(BTN_REC)) { memcpy(&B.pat[k], p, sizeof *p); copy(&BB.line[k], b_line(), sizeof BB.line[k]); b_changed(); u.recused = 1; say(t_cpy); }
         else {
             if (!u.ptnkeys || B.nchain >= DR_CHAIN) B.nchain = 0;
             B.chain[B.nchain] = (u8)k;
@@ -353,16 +379,19 @@ static void key_down(int k) {
         E.hold = (u8)(k + 1);
         say(fx_name[k]);
     } else if (R_HELD(BTN_BPM)) {
-        B.level = (u8)(k * 8 + 7); u.bpmused = 1; changed();
+        u.bpmused = 1;
+        if (bp.side) { BB.level = (u8)(k * 8 + 7); b_changed(); }
+        else { B.level = (u8)(k * 8 + 7); changed(); }
         say(num('L', k + 1));
-    } else if (R_HELD(BTN_EXT)) {
+    } else if (b_here()) b_down(k);
+    else if (R_HELD(BTN_EXT)) {
         if (R_HELD(BTN_DEL)) {
             copy(&B.sound[k], &dr_kit.sound[k], sizeof B.sound[k]);
             B.extra[k < 8] |= dr_kit.extra[k < 8] & 1 << (k & 7);
             put(C_TOUCH, k, 0); changed(); say(t_clr);
         }
         a.sel = (u8)k;
-        if (E.playing && !u.write) { u.solokey = k; E.mute = (u8)(15 & ~(1 << (k & 3))); }
+        if (E.playing && !u.write) { u.solokey = k; E.mute = (u8)(31 & ~(1 << (k & 3))); }
         else hit(k, 64);
     } else if (R_HELD(BTN_FUNC) || (R_HELD(BTN_REC) && !(u.write && !E.playing))) {    /* the sound, whatever the mode */
         put(E.playing && (u.write || R_HELD(BTN_REC)) ? C_PUNCH : C_HIT, k, R_HELD(BTN_ACC) ? 127 : 64);
@@ -396,6 +425,7 @@ static void key_down(int k) {
 }
 
 static void key_up(int k) {
+    b_up(k);
     if (k == u.fxkey) { u.fxkey = -1; E.hold = 0; }
     if (k == u.solokey) { u.solokey = -1; E.mute = 0; }
     if (k == u.mutekey) { u.mutekey = -1; E.mute = 0; }
@@ -482,9 +512,10 @@ static int bounce_event(int id) {
 #endif
 
 static void leave(void) {
-    static const u8 ids[] = { LED_REC, LED_SUBPAD, LED_EXT, LED_PTN, LED_BPM, LED_HOLD, LED_RESAMPLE, LED_ACC };
+    static const u8 ids[] = { LED_REC, LED_SUBPAD, LED_EXT, LED_PTN, LED_BPM, LED_HOLD, LED_RESAMPLE, LED_ACC, LED_LOFI };
     int i;
     xfer_stop();
+    b_silence();
     a.fxrec = a.knobrec = 0;
     E.hold = 0; E.mute = 0;
     for (i = 0; i < 16; i++) R_LED(key_led(i), 0);
@@ -497,9 +528,10 @@ static int dr_event(void *page, struct event *e) {
     ME(if (e->type || id != BTN_CANCEL || !v) return 0; me_close();)
     if (e->type == 1) {
         if (v < 0) v = 0;
-        if (u.bn) { if (!u.bsound && u.bn < 3 && id == KNOB_CTRL1) { u.bars = 1 << (v >> 5); say(num('N', u.bars)); } return 0; }
+        if (u.bn) { if (u.bsound != 1 && u.bn < 3 && id == KNOB_CTRL1) { u.bars = 1 << (v >> 5); say(num('N', u.bars)); } return 0; }
         if (u.xfer) return 0;
-        if (id == KNOB_CTRL3) { B.level = (u8)v; changed(); say(num('L', (v * 100 + 63) >> 7)); }
+        if (b_here() && !(R_HELD(BTN_BPM) && id != KNOB_CTRL3)) b_knob(id, v);
+        else if (id == KNOB_CTRL3) { B.level = (u8)v; changed(); say(num('L', (v * 100 + 63) >> 7)); }
         else if (R_HELD(BTN_BPM)) {
             u.bpmused = 1;
             if (id == KNOB_CTRL2) set_bpm(60 + ((v * 181) >> 7));
@@ -518,25 +550,32 @@ static int dr_event(void *page, struct event *e) {
     k = id >= 1 && id <= 12 ? id - 1 : id >= BTN_BANK && id < BTN_BANK + 4 ? id - BTN_BANK + 12 : -1;
     if (k >= 0) { if (v) key_down(k); else key_up(k); return 0; }
     if (!v) {
-        if (id == BTN_REC) { a.knobrec = 0; if (!u.recused) { u.write ^= 1; u.step = -1; } }
+        if (id == BTN_REC) { a.knobrec = 0; if (!u.recused) { u.write ^= 1; u.step = bp.step = -1; } }
+        else if (id == BTN_LOFI && !bp.lofi) { bp.side ^= 1; u.step = bp.step = -1; }
         else if (id == BTN_BPM && !u.bpmused) set_bpm(B.bpm < 120 ? 120 : B.bpm < 140 ? 140 : 80);
         else if (id == BTN_HOLD && u.fxkey >= 0) { u.fxkey = -1; E.hold = 0; }
         return 0;
     }
     switch (id) {
     case BTN_SUBPAD:
+        if (R_HELD(BTN_LOFI)) { bp.lofi = 1; E.bass.mute ^= 1; say(E.bass.mute & 1 ? t_off : t_on); break; }
         put(E.playing ? C_STOP : C_PLAY, 0, 0);
         break;
     case BTN_REC: u.recused = 0; break;
+    case BTN_LOFI: bp.lofi = 0; break;
     case BTN_PTN:
         u.ptnkeys = 0;
-        if (R_HELD(BTN_DEL) || R_HELD(BTN_ACC)) { clear_pattern(cur()); say(t_clr); }
+        if (R_HELD(BTN_DEL) || R_HELD(BTN_ACC)) {
+            if (bp.side) { for (k = 0; k < DR_STEPS; k++) b_line()->step[k].note = 0; b_changed(); }
+            else clear_pattern(cur());
+            say(t_clr);
+        }
         break;
     case BTN_HOLD:
         if (R_HELD(BTN_DEL)) { for (k = 0; k < DR_STEPS; k++) cur()->fx[k] = 0; changed(); say(t_clr); }
         break;
     case BTN_BPM:
-        u.bpmused = 0;
+        u.bpmused = bp.step >= 0;                 /* nothing on a bass step */
         if (u.write && u.step >= 0 && here(u.step)) {                  /* how many times in the step */
             u8 *t = here(u.step);
             for (k = 0; k < 6 && times[k] != (*t & DR_TIMES); k++) ;
@@ -546,6 +585,7 @@ static int dr_event(void *page, struct event *e) {
         } else if (R_HELD(BTN_ACC)) { B.follow ^= 1; u.bpmused = 1; changed(); say(B.follow ? t_fol : t_own); }
         break;
     case BTN_EXT:
+        if (b_here()) break;                     /* a PO-32 has no bass */
         if (R_HELD(BTN_REC)) { u.recused = 1; xfer_send(); }
         else if (R_HELD(BTN_ACC)) xfer_receive();
         break;
@@ -555,10 +595,11 @@ static int dr_event(void *page, struct event *e) {
         break;
     case BTN_RESAMPLE:
         if (R_HELD(BTN_FUNC)) { if (H->plugin(PG_CONVERT)) { leave(); H->go(PG_CONVERT); } break; }
-        u.bn = 1; u.bsound = R_HELD(BTN_EXT); u.bars = 1; u.dpad = -1; u.dbank = R_PGET(P_BANK, 0);
-        say(u.bsound ? num('S', a.sel + 1) : t_bnc);
+        u.bn = 1; u.bsound = R_HELD(BTN_EXT) ? 1 + bp.side : 0; b_silence(); u.bars = 1; u.dpad = -1; u.dbank = R_PGET(P_BANK, 0);
+        say(u.bsound == 1 ? num('S', a.sel + 1) : u.bsound ? num('B', E.pat + 1) : t_bnc);
         break;
     case BTN_CANCEL:
+        if (bp.side) { bp.side = 0; u.write = 0; bp.step = -1; b_silence(); break; }
         leave();
         H->menu();
         break;
@@ -585,7 +626,8 @@ static void leds(void) {
             for (on = 0; on < B.nchain; on++) if (B.chain[on] == i) v = 1;
             if (E.pat == i) v = E.playing ? 2 : 1;
         } else if (R_HELD(BTN_HOLD)) v = E.hold == i + 1 || (u.write && DR_FX(cur()->fx[i]));
-        else if (R_HELD(BTN_BPM)) v = B.level >= i * 8 + 7;
+        else if (R_HELD(BTN_BPM)) v = (bp.side ? BB.level : B.level) >= i * 8 + 7;
+        else if (b_here()) v = b_light(i, pos);
         else if (R_HELD(BTN_EXT)) v = i == a.sel;
         else if (u.write) {
             t = here(i);
@@ -603,13 +645,16 @@ static void leds(void) {
     led(LED_BPM, B.follow);
     led(LED_HOLD, E.fx != 0);
     led(LED_RESAMPLE, 0);
+    led(LED_LOFI, bp.side);
 }
 
 static int dr_refresh(void *page) {
-    const char *s;
+    const char *t;
     int r;
     (void)page;
     if (a.changed) { a.changed = 0; changed(); }
+    if (a.bassed) { a.bassed = 0; b_changed(); }
+    b_refresh();
     a.fxrec = (u8)(u.write && E.playing && R_HELD(BTN_HOLD));
     if (u.xfer == 1 && !a.sending) { u.xfer = 0; say(t_ok); }
     if (u.xfer == 2 && !a.receiving) {
@@ -632,17 +677,18 @@ static int dr_refresh(void *page) {
         say(!r ? t_ok : r == IMP_NOCARD ? t_ejc : r == IMP_PROTECTED ? t_prt : t_ful);
     }
     leds();
-    if (u.nticks) { u.nticks--; s = u.note; }
-    else if (u.bn >= 3) s = t_bnc;
-    else if (u.bn == 2) s = t_rep;
+    if (u.nticks) { u.nticks--; t = u.note; }
+    else if (u.bn >= 3) t = t_bnc;
+    else if (u.bn == 2) t = t_rep;
     else if (u.bn) {
-        if (u.dpad >= 0) s = num('A' + u.dbank, u.dpad + 1);
-        else { u.txt[0] = (char)('A' + u.dbank); u.txt[1] = u.txt[2] = '-'; u.txt[3] = 0; s = u.txt; }
-    } else if (u.xfer == 1) s = tx.pre ? t_snd : num('S', (int)udiv((unsigned)tx.at * 100, (unsigned)tx.bits + 1));
-    else if (u.xfer == 2) s = rx.state == MDR_DATA ? num('R', rx.nrec) : t_rdy;
-    else s = u.write ? num('S', a.sel + 1) : num('P', E.pat + 1);
-    ME(me_run(); s = me_show();)
-    R_SHOWS(s, 1);
+        if (u.dpad >= 0) t = num('A' + u.dbank, u.dpad + 1);
+        else { u.txt[0] = (char)('A' + u.dbank); u.txt[1] = u.txt[2] = '-'; u.txt[3] = 0; t = u.txt; }
+    } else if (u.xfer == 1) t = tx.pre ? t_snd : num('S', (int)udiv((unsigned)tx.at * 100, (unsigned)tx.bits + 1));
+    else if (u.xfer == 2) t = rx.state == MDR_DATA ? num('R', rx.nrec) : t_rdy;
+    else if (b_here()) t = b_shows();
+    else t = u.write ? num('S', a.sel + 1) : num('P', E.pat + 1);
+    ME(me_run(); t = me_show();)
+    R_SHOWS(t, 1);
     return 0;
 }
 
@@ -655,8 +701,13 @@ static void dr_open(void) {
     u.write = 0; u.step = u.fxkey = u.mutekey = u.solokey = -1;
     u.recused = 1; u.bpmused = 1;                /* their releases, if they are held now, do nothing */
     u.bn = 0; u.xfer = 0; u.nticks = 0;
+    bp.side = 0; bp.step = -1; bp.n = bp.hear = 0;
+    bp.lofi = 1;
+    if (!bp.note) { bp.note = 36; bp.base = 36; }  /* C2 */
     ME(me_open();)
 }
+
+#pragma GCC pop_options
 
 /* ------------------------------------------------------------------ the card (background task) */
 
@@ -685,10 +736,20 @@ static void save(void) {
    round once, so what still sounds at the end is in at the start, and it loops without a seam. A sound alone: until it
    is silent. As loud from a pad at level 127 as it is here. Through dr_fp, 32 frames at a time. */
 #define SHORTEST 8192            /* frames, with silence after: 1.07's import refuses a sample of a few hundredths of a second */
+#define LOUD (UNIT * 1024.0f / 127.0f)
+#define KNEE 24000.0f            /* bend(), for a render with the bass in it */
 static struct { short *w; int n, left, pre, at; u8 bar; struct dr_take *one; } bo;     /* one: the sound alone, or 0; at: its
                                                                                           frames so far */
+/* Drums and bass together can go over a sample's top where neither does alone: rounded off above KNEE, not cut. */
+DM_INLINE float bend(float x) {
+    float a = dm_abs(x), r = 32767.0f - KNEE;
+    if (a <= KNEE) return x;
+    a = dm_min((a - KNEE) * (0.5f / r), 1.0f);
+    a = KNEE + r * a * (2.0f - a);
+    return x < 0.0f ? -a : a;
+}
 static void bounce_block(int x, int y) {
-    float g = (float)(int)B.level * (UNIT * 1024.0f / 127.0f);
+    float g = (float)(int)B.level * LOUD;
     int i, b, v;
     (void)x; (void)y;
     for (b = 0; b < 8 && bo.left; b++) {
@@ -702,6 +763,7 @@ static void bounce_block(int x, int y) {
         }
         if (bo.pre) continue;
         for (i = 0; i < 4; i++) {
+            if (E2.bass.b) buf[i] = bend(buf[i]);
             v = (int)buf[i];
             if (bo.one && (v < 0 ? -v : v) > bo.one->peak) bo.one->peak = v < 0 ? -v : v;
             v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
@@ -709,6 +771,15 @@ static void bounce_block(int x, int y) {
             if (bo.one) bo.one->loud += (unsigned)(v < 0 ? -v : v) >> 4;             /* as loud as the file is */
         }
     }
+}
+/* Whether the bass is in the bounce: a note somewhere in the chain, and it isn't muted, or it is asked for alone. */
+static int b_heard(void) {
+    int i, k;
+    if (u.bsound == 2) return 1;
+    if (E.bass.mute & 1) return 0;
+    for (i = 0; i < B.nchain; i++)
+        for (k = 0; k < DR_STEPS; k++) if (BB.line[B.chain[i]].step[k].note) return 1;
+    return 0;
 }
 static void bounce_start(int x, int y) {
     (void)x; (void)y;
@@ -724,7 +795,14 @@ static void bounce_start(int x, int y) {
         bo.pre = bo.at = 0; bo.left = 1;
         return;
     }
+    if (b_heard()) {
+        bl_init(&E2.bass, &BB, bv_kit);
+        E2.bass.gain = LOUD;
+        E2.bass.seed = a.clock * 0x9E3779B1u;    /* other chances each time */
+        if (u.bsound == 2) E2.mute = 15;
+    }
     de_start(&E2);
+    E2.bass.round = E2.bass.last = (u32)(B.nchain * u.bars);           /* the round before the first draws as the last does */
     if (B.nchain > 1) { E2.chainpos = (u8)(B.nchain - 1); E2.pat = B.chain[E2.chainpos]; }     /* the last one first */
     bo.pre = 1; bo.left = B.nchain * u.bars;
 }
@@ -811,7 +889,7 @@ static int bounce(struct dr_take *one, int write) {
 static void bounce_page(void) {
     struct dr_take t;
     t.key = a.sel; t.pitch = B.knob[a.sel][0]; t.morph = B.knob[a.sel][1]; t.vel = 64; t.frames = 0;
-    u.err = bounce(u.bsound ? &t : 0, 1);
+    u.err = bounce(u.bsound == 1 ? &t : 0, 1);
 }
 
 /* The sections' loops of noise, once the page was opened: about 40 ms of each 100 ms tick until all are made, each call a
@@ -852,14 +930,14 @@ static void dr_tick(int ms) {
     make_loops();
     ME(me_save(); return;)
     if (u.bn == 3) { bounce_page(); u.bn = 4; }
-    if (!u.dirty) return;
-    u.dirty += ms;
-    if (u.dirty <= DR_QUIET || !R_CARDOK()) return;
-    u.dirty = 0;                                 /* a change made while writing is written next time */
-    save();
+    if (u.dirty && (u.dirty += ms) > DR_QUIET && R_CARDOK()) {
+        u.dirty = 0;                             /* a change made while writing is written next time */
+        save();
+    }
+    if (bp.dirty && (bp.dirty += ms) > DR_QUIET && R_CARDOK()) { bp.dirty = 0; b_save(); }
 }
 
-static void init_fp(int x, int y) { (void)x; (void)y; de_init(&E, &B); E.dx = dx_kit; E.mem = mem; E.pat = B.chain[0]; }
+static void init_fp(int x, int y) { (void)x; (void)y; de_init(&E, &B); E.dx = dx_kit; E.mem = mem; E.pat = B.chain[0]; bl_init(&E.bass, &BB, bv_kit); E.bass.gain = UNIT; }
 
 /* What drums.ld puts in the on-chip RAM: the code and constants from the end of the file, the rest cleared. The CPU
    doesn't cache that RAM: nothing to purge. */
@@ -876,6 +954,7 @@ static int dr_init(const struct host *h) {
     fast_load();                                 /* first: the FPU's stack is there too */
     H = h;
     load();
+    b_load();
     dr_fp(init_fp, 0, 0);
     a.step = -1;
     if (u.hooked) H->mix_link(&dr_link);
@@ -885,7 +964,7 @@ static int dr_init(const struct host *h) {
 
 /* ------------------------------------------------------------------ for the generator and the conversion (api.h) */
 
-static void api_use(const struct dr_bank *b) { *(const struct dr_bank *volatile *)&E.b = b ? b : &B; put(C_TOUCH, 255, 0); }
+static void api_use(const struct dr_bank *b) { *(const struct dr_bank *volatile *)&E.b = b ? b : &B; E.bass.mute = (u8)((E.bass.mute & 1) | (b ? 2 : 0)); put(C_TOUCH, 255, 0); }
 static void api_play(int on) { put(on ? C_PLAY : C_STOP, 0, 0); }
 static void api_hit(int k) { hit(k, 64); }
 static void api_touch(int k) { put(C_TOUCH, k < 0 ? 255 : k, 0); }

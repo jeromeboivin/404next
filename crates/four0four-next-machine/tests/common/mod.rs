@@ -6,6 +6,9 @@ use std::sync::OnceLock;
 
 use four0four_next_machine::card::Card;
 
+#[allow(dead_code)]
+pub mod drums;
+
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

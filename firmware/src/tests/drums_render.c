@@ -4,15 +4,18 @@
      drums_render bounce <pattern 1..16> <bars>     the same pattern's bounce, as written to the card
      drums_render hit <2 x sound + side, from 0> <hits>             that sound alone, a second for each hit, at 8000
      drums_render receive                           standard input: 16-bit mono at 44.1 kHz, a transfer; output: the bank
-                                                    it holds (struct dr_bank, big-endian as on the card), exit 1 if bad */
+                                                    it holds (struct dr_bank, big-endian as on the card), exit 1 if bad
+   BASS=<file>: play and bounce with the bass of that BASS.BIN; ALONE=1: without the drums. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "drums/modem.h"
 #include "drums/kit.h"
 #include "drums/extra_kit.h"
+#include "drums/bass_kit.h"
 
 static struct dr_bank B;
+static struct bl_bank BB;
 static struct de E;
 static void md_record(struct md_rx *r, int tag, const u8 *d, int n) { (void)r; md_apply(&B, tag, d, n); }
 
@@ -39,6 +42,23 @@ static void out(float x) {
     int v = (int)x;
     short s = (short)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     putchar(s & 255); putchar(s >> 8 & 255);
+}
+/* As drums.c does for a render: rounded off near the top when the bass is in it. */
+static float bend(float x) {
+    float a = dm_abs(x), k = 24000.0f, r = 32767.0f - k;
+    if (!E.bass.b || a <= k) return x;
+    a = dm_min((a - k) * (0.5f / r), 1.0f);
+    a = k + r * a * (2.0f - a);
+    return x < 0.0f ? -a : a;
+}
+static void bass(float gain) {
+    FILE *f = getenv("BASS") ? fopen(getenv("BASS"), "rb") : 0;
+    if (!f) return;
+    if (fread(&BB, 1, sizeof BB, f) != sizeof BB) exit(3);
+    fclose(f);
+    bl_init(&E.bass, &BB, bv_kit);
+    E.bass.gain = gain;
+    if (getenv("ALONE")) E.mute = 15;
 }
 static void be(const u16 *w, int n) { while (n-- > 0) { putchar(*w >> 8); putchar(*w++ & 255); } }
 
@@ -81,8 +101,11 @@ int main(int argc, char **argv) {
         return 0;
     }
     E.pat = (u8)(atoi(argv[2]) - 1);
+    B.nchain = 1; B.chain[0] = E.pat;
+    bass(!strcmp(argv[1], "play") ? 64.0f : 64.0f * 1024.0f / 127.0f);
     if (!strcmp(argv[1], "play")) de_render(&E, buf, 8, 0.0f, -1);     /* the block that chose the pattern */
     de_start(&E);
+    if (strcmp(argv[1], "play")) E.bass.round = E.bass.last = (u32)n;
     if (!strcmp(argv[1], "play"))
         for (; n > 0; n -= 32) {
             memset(buf, 0, sizeof buf);
@@ -95,7 +118,7 @@ int main(int argc, char **argv) {
             bar = E.bar;
             de_render(&E, buf, 1, (float)B.level * (64.0f * 1024.0f / 127.0f), -1);
             if (E.bar != bar) { if (on && !--n) return 0; on = 1; }
-            if (on) for (i = 0; i < 4; i++) out(buf[i]);
+            if (on) for (i = 0; i < 4; i++) out(bend(buf[i]));
         }
     return 0;
 }

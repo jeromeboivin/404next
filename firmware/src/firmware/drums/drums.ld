@@ -11,7 +11,7 @@ SECTIONS {
     fast_start = .;
     *(.text.dv_render*) *(.text.de_render*) *(.text.dr_mix*)
     *(.text.dv_*) *(.text.de_*)
-    *(.text.ps_*) *(.text.mt_*)
+    *(.text.ps_*) *(.text.mt_*) *(.text.bv_osc*) *(.text.bv_super*)
     *(.rodata.de_*) *(.rodata.ps_at*)
     . = ALIGN(16);
     fast_end = .;
