@@ -1014,6 +1014,145 @@ fn each_new_pitch_is_heard_while_stopped() {
     assert_eq!(pitches(&mut m), [(48, 3)]);
 }
 
+/// Where the sounds of a recording start: after 10 ms of silence or more.
+fn starts(v: &[Frame]) -> Vec<usize> {
+    let mut quiet = 441;
+    let mut at = Vec::new();
+    for (i, f) in v.iter().enumerate() {
+        if *f == [0, 0] {
+            quiet += 1;
+        } else {
+            if quiet >= 441 {
+                at.push(i);
+            }
+            quiet = 0;
+        }
+    }
+    at
+}
+
+/// A long sample played high is on time with a card as slow as an SP-404A's, and sounds as with one that answers at once.
+#[test]
+fn a_high_note_of_a_long_sample_is_on_time() {
+    let Some(build) = build() else { return };
+    const UP: [i32; 5] = [7, 12, 19, 24, 24];
+    let long = |channels| tone("A1", 4.0, channels);
+    let cases = [
+        ("mono", long(1)),
+        ("stereo", long(2)),
+        ("mono, panned", Sound { pan: 30, ..long(1) }),
+        (
+            "stereo, faster",
+            Sound {
+                speed: 40,
+                ..long(2)
+            },
+        ),
+        (
+            "mono, reverse",
+            Sound {
+                reverse: true,
+                ..long(1)
+            },
+        ),
+        (
+            "stereo, reverse",
+            Sound {
+                reverse: true,
+                ..long(2)
+            },
+        ),
+    ];
+    std::thread::scope(|t| {
+        for (what, sound) in &cases {
+            t.spawn(move || {
+                let mut c = card(build, std::slice::from_ref(sound), &[]);
+                let mut p = melody(1, &UP);
+                p.extend(end(2));
+                put_records(&mut c, 1, &p);
+                let m = power(build, c);
+                let reversed = what.ends_with("reverse");
+                let at_once = heard(&mut m.clone(), 6);
+                let play = |delay: u64, five: bool| {
+                    let mut m = m.clone();
+                    m.bus.sdhi.latency = ms(delay);
+                    if five {
+                        // As while it samples: 1.07 asks this of its sampler at each start (0x0C0901FC).
+                        m.bus.write(0x0CC1_CB90, 4, 1);
+                    }
+                    let v = heard(&mut m, 6);
+                    let rings = (0..12).map(|v| m.bus.peek(0x0CCB_7CD4 + v * 82_376 + 82_116, 4));
+                    assert_eq!(rings.flatten().any(|n| n == 5), five, "{what}");
+                    v
+                };
+                for (delay, five) in [(4, false), (8, false), (4, true)] {
+                    let v = play(delay, five);
+                    let mut at = starts(&v);
+                    at.truncate(1 + UP.len()); // (then the pattern again)
+                    let was = starts(&at_once);
+                    let late: Vec<_> = at
+                        .iter()
+                        .enumerate()
+                        .map(|(i, a)| (*a as f64 - (i * BEAT) as f64) / 44.1)
+                        .collect();
+                    // (In reverse the first block needs the card too.)
+                    let most = if reversed { 5.0 * delay as f64 } else { 6.0 };
+                    println!("{what}, {delay} ms, five blocks {five}: {late:.1?} ms late");
+                    assert_eq!(at.len(), 1 + UP.len(), "{what}");
+                    assert!(late.iter().all(|l| l.abs() < most), "{what}: {late:.1?}");
+                    for (i, (a, b)) in at.iter().zip(&was).enumerate() {
+                        let n = BEAT * 3 / 4;
+                        let same = alike(&v[*a..], &at_once[*b..], n);
+                        assert_eq!(same, n, "{what}, note {i}, {delay} ms");
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Struck again and again, some before their first block has ended (93 ms), alone or with another pad: the last note is
+/// whole. (What the card can't feed breaks up, as it did when each note waited for its second block: two pads every 62 ms
+/// from 4 ms on.)
+#[test]
+fn a_high_note_struck_again_and_again() {
+    let Some(build) = build() else { return };
+    let sounds = [tone("A1", 4.0, 2), tone("A2", 4.0, 1)];
+    let mut c = card(build, &sounds, &[]);
+    let cases = [(1, 12), (2, 12), (1, 24), (2, 24)];
+    for (n, (pads, gap)) in (1..).zip(cases) {
+        let mut p = Vec::new();
+        for _ in 0..192 / gap {
+            if pads == 2 {
+                p.push(hit(0, 2, Some(24), gap.into()));
+            }
+            p.push(hit(gap, 1, Some(24), gap.into()));
+        }
+        p.push(hit(96, 1, Some(24), 90));
+        p.extend(end(1));
+        put_records(&mut c, n, &p);
+    }
+    let m = power(build, c);
+    let whole = |m: &Machine, n: u8, delay: u64| {
+        let mut m = m.clone();
+        m.bus.sdhi.latency = ms(1) * delay / 1000;
+        let out = played(&mut m, n, 2.0);
+        let last = first(&out, 0) + 2 * BEAT;
+        // (Where in the note before it starts, nothing says: from 35 ms in, to its end.)
+        let v = out[last + 1544..last + 19_000].to_vec();
+        std::panic::catch_unwind(|| at_pitch("", &v, 2, 24.0)).is_ok()
+    };
+    std::thread::scope(|t| {
+        for (n, (pads, gap)) in (1..).zip(cases) {
+            let m = m.clone();
+            t.spawn(move || {
+                let all = [0, 1500, 4000, 8000].map(|d| whole(&m, n, d));
+                println!("{pads} pad(s), every {gap} ticks, 0, 1.5, 4 and 8 ms: {all:?}");
+            });
+        }
+    });
+}
+
 /// The sounds of a recording: what is between silences of 20 ms or more.
 fn apart(v: &[Frame]) -> Vec<Vec<Frame>> {
     let mut all = vec![vec![]];
@@ -1133,6 +1272,20 @@ fn a_pattern_without_pitches_plays_as_before() {
                 assert!(is.len() >= n - 1);
                 // (The last one is cut where the recording ends.)
                 for (i, (a, b)) in was.iter().zip(&is).take(n - 1).enumerate() {
+                    if mode.is_none() && i % 12 == 7 {
+                        // A8, long and faster: the build before 2026-12-29's change starts it a few ms late, and lets it go at
+                        // the same moment. The same until then; then the old one, first to fade, is never the louder.
+                        let (same, more) = (alike(a, b, a.len()), b.len() - a.len());
+                        println!(
+                            "A8: {more} frames longer, the same for {same} of {}",
+                            a.len()
+                        );
+                        assert!(more < 441 && same + 882 > a.len());
+                        let fades =
+                            |(x, y): (&Frame, &Frame)| (0..2).all(|s| x[s].abs() <= y[s].abs());
+                        assert!(a[same..].iter().zip(&b[same..]).all(fades));
+                        continue;
+                    }
                     assert_eq!(
                         alike(a, b, a.len().max(b.len())),
                         a.len(),

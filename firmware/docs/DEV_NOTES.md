@@ -3707,8 +3707,26 @@ A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones.
   `chr_ptnpad` and `chop_sum` there by hand, before `pan_channels` and `chr_rseek`. The audio path's functions are the baseline's, byte for byte.
 - **The readers.** Of the ten CSmplCharge tables, eight are a pad's: WAV or AIFF, mono or stereo, forward or reverse. The object has its table's
   address at +0xC058. `tests/step_pitch.rs` plays all eight and checks which were used.
-- **On the SP-404A** (2026-12-29, the robot): right to the cent. A long sample two octaves up starts late, 9 ms in mono and 25 in stereo: the reads inside a
-  voice's start, as in "Chromatic poly", B2. In the emulator, 4 ms for each piece (`sdhi.latency`) gives this card's figures.
+- **On the SP-404A** (2026-12-29, the robot): right to the cent. A long sample two octaves up started late, 9 ms in mono and 25 in stereo. In the
+  emulator, 4 ms for each piece (`sdhi.latency`) gives this card's figures.
+
+## Step pitch: the late start (2026-12-29, in the emulator only)
+
+A pattern's hit that has to wait for the card is put on after its first block (`core/late.c`).
+
+- **Why it was late.** Roland's voice start (0x0C0963AC) makes blocks 1 and 2, puts the voice on (0x0C08EE9C, player +84), then makes 3 and 4. At +24 in
+  stereo two blocks are 32,768 frames: the head has 16,384, the feeder's set-up reads 6,144 more, and three reads are left, plus `vari_fill`'s early load.
+- **What it does now.** `step_start` (in the voice start's hook, after `chr_vstart`) sees such a start: from a pattern, and fast enough for that early load.
+  It holds the load back. `step_fill` refuses block 2: to Roland the sample has ended, so it puts the voice on and makes no more. When `play_pad` is back,
+  `step_go` loads the second buffer, makes blocks 2 and 3 with Roland's own block maker (0x0C096F2C), and queues the rest (0x0C094B3C). So as much is made in
+  one go after the voice is on as before.
+- **The count of blocks, player +120.** Roland counts a block *before* it asks for it, all but the first. After a refusal the count is one too many, and must go
+  back: left as it was, a voice short of data plays a block that was never made. Chromatic poly's test build B3 had it: it refused block 3 and set +120
+  to 2, where two blocks made are 1. That may be the repeat heard in its notes, put down to the card then.
+- **Every hit of a pattern, not only pitched ones.** On a pad with varispeed, its plain hits would else come 10 ms after its pitched ones.
+- **Not in reverse, in full.** The first block itself is read from the card: 45 ms late became 19, in stereo at +24.
+- **Room.** 408 bytes, 380 of them in gaps before anchors (596 bytes, 216 now). 8 bytes of RAM, after all other. The audio path's functions are the baseline's,
+  byte for byte: the hooks' two literals changed, nothing else.
 
 ## Step pitch: the pattern (2026-12-29)
 

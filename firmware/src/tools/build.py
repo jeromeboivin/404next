@@ -889,7 +889,7 @@ AREA_OF = {p: a for a, *_, names in AREAS for p in names}           # piece -> t
 A4 = '. = ALIGN(4);'
 PLACEMENT = (
     ('.entry', 'cave', ('.entry', '.text.cavestubs', 'vari_display', '.rodata.cave', A4, '.cavedata', 'chr_play',
-                        '.text.polfind')),
+                        'step_fill', '.text.polfind')),
     ('.text', 'dump', ('run.constprop.0.isra.0', 'vari_fill', '.rodata', '.rodata.str*', 'chop_fits')),
     ('.persist', 'os', ('resync', 'st_file')),
     ('.wsp', 'wsp', ('.rodata.wsp',)),
@@ -910,10 +910,10 @@ PLACEMENT = (
     ('.chrq', 'chrq', ('show_num',)),
     ('.chrs', 'chrs', ('chr_used', 'chr_ptnmap')),
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
-    ('.chrv', 'chrv', ('chop_erase', 'chr_ptnpad', 'pan_channels')),   # (chr_ptnpad, chop_sum: in the gaps before anchors)
+    ('.chrv', 'chrv', ('chop_erase', 'chr_ptnpad', 'pan_channels')),   # (chr_ptnpad, chop_sum, step_*: in the gaps before anchors)
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
     ('.chry', 'chry', ('chr_request', 'chr_page_refresh', '.rodata.st')),
-    ('.chrw', 'chrw', ('chop_tick', 'chop_sum', 'chr_rseek', 'chop_reset')),
+    ('.chrw', 'chrw', ('chop_tick', 'chop_sum', 'step_start', 'step_rest', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
     ('.mutea', 'mutea', ('ext_tick', 'pan_event', 'rsp_ptnev')),
     ('.muteb', 'muteb', ('chop_load_pad',)),
@@ -941,7 +941,7 @@ PLACEMENT = (
     ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'mute_show', 'chop_tabs', 'chop_valid',
                    'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chr_note', '.text.polstart',
-                   'chr_page_event', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
+                   'chr_page_event', 'mute_choke', 'step_go', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
                    'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open',
                    'chr_page_enter', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
@@ -949,7 +949,7 @@ PLACEMENT = (
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
-                                      '.ledram', A4, 'ram_hi = .;')))
+                                      '.ledram', A4, '.lateram', A4, 'ram_hi = .;')))
 # The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or

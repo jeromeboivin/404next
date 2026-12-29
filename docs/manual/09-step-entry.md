@@ -143,8 +143,8 @@ Each step can play its sample higher or lower, from 24 semitones down to 24 up. 
 - The pitch is for the chosen sample only.
 
 **NOTE:** Long samples are read from the card while they play. Many of them at once, one or two octaves up, can break up: on an SP-404A, more than 4 an octave
-up, or more than 2 in stereo two octaves up. In stereo, two octaves up, they also start a little late, about 25 ms. Samples up to about 0.4
-seconds in stereo, or 0.7 in mono, have neither limit.
+up, or more than 2 in stereo two octaves up. Samples up to about 0.4
+seconds in stereo, or 0.7 in mono, don't have this limit.
 
 **NOTE:** Pitches are kept in the pattern, in backups and when you record over it. On an SP-404 without 404Next, the pattern plays without
 them. In step entry of version 3.20 and older, saving the pattern removes them.

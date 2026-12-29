@@ -46,6 +46,12 @@ short chr_blim SECT(".ledram");
    In the byte that was free between chr_tvel and chr_blim (GCC lays them out last first), so nothing moves. */
 #define STEP 128
 unsigned char chr_step SECT(".ledram");
+/* A pattern's hit that puts its voice on after one block (core/late.c): its feeder (0: none), how many blocks were asked
+   for, whether the second card buffer is still to load, and whether a pattern's hit is being started. After all other
+   RAM, so nothing moves. */
+struct late { void *fd; unsigned char n, load, go; };
+struct late chr_late SECT(".lateram");
+int step_go(int kind, int pad, int vel);            /* (core/late.c) */
 /* The velocity of the POL note chr_play is starting (0: not a POL note), taken by chr_vstart into chr_pv[v].vel with
    the rest of the tag. Here, at the end of the heap RAM block, so chr_st (image data, 52 B, no spare byte) and every
    table the audio path addresses stay where they are. */

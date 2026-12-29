@@ -507,7 +507,7 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
     chr_st.tpad = (unsigned char)(pad + 1); chr_st.tkey = (unsigned char)key;
     chr_tvel = (unsigned char)(pol ? (vel > 127 ? 127 : vel) : chr_step);   /* a POL note's own velocity (pol_fill) */
     mute_choke(pad);
-    if (!pol) return R_PLAYPAD(kind, pad, vel);
+    if (!pol) return step_go(kind, pad, vel);
     chr_st.polst = 1;
     v = R_PLAYNS(kind, pad, 127);                   /* Roland's one velocity per pad stays 127: its mixer scales every
                                                        voice of the source by it; each note's own is applied in pol_fill */

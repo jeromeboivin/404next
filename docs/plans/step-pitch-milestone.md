@@ -3,8 +3,8 @@
 Each step of one of the sampler's own patterns at its own pitch, so that one sample on one pad plays a melody or a bass line.
 
 **State, 2026-12-29:** all is built, manual included, and tested on an SP-404A by [a robot](hardware-test-step-pitch.md): the pitches, the view and
-the files are right. A long sample has two limits there: [how many play high at once](#the-cards-limit), and
-[a late start two octaves up](#a-late-start). **Not judged by ear yet.**
+the files are right. For long samples there is a limit to [how many play high at once](#the-cards-limit). They also
+[started late two octaves up](#a-late-start): fixed since, in the emulator only. **Not judged by ear yet.**
 
 ## Decided by the owner
 
@@ -83,7 +83,10 @@ In the emulator (`crates/four0four-next-machine/tests/step_pitch.rs`), from the 
 - The pitch view, by its buttons, knobs, lights and display, and the file it saves; every pitch reached by the knob; each new pitch heard while stopped,
   on a pad with GATE and on a loop without, and silence after.
 - The same file on stock 1.07: on time, at the pad's own pitch. Recording over it there keeps the pitches and loses the ratchet's chances.
-- Patterns without pitches, and chromatic ones, are the same to the sample as on the build before (`a_pattern_without_pitches_plays_as_before`).
+- A long sample's high notes on time, with a card that takes 4 and 8 ms for each piece, and the same to the sample as with one that answers at once
+  (`a_high_note_of_a_long_sample_is_on_time`): mono, panned, stereo, reverse, varispeed, and with the five blocks a voice has while it samples.
+- Patterns without pitches, and chromatic ones, are the same to the sample as on the build before (`a_pattern_without_pitches_plays_as_before`). But for
+  a long sample that varispeed makes faster: it starts on time, and so lasts a bit longer.
 
 ## The card's limit
 
@@ -105,18 +108,29 @@ slower than its delay alone. Short samples, up to about 0.4 s stereo or 0.7 s mo
 
 ### A late start
 
-A note's start makes its first four blocks before it sounds, and the higher it is, the more of the sample they take: for a long one that means
-reading the card first. How late a note comes on the SP-404A, after its place in the pattern, for a sample of two seconds:
+Fixed in the emulator (2026-12-29), **not tried on a sampler yet.**
+
+1.07's voice start makes two blocks of 4096 frames before the note sounds, and two more after. The higher the note, the more of the sample they take. The
+second one of a long sample then needs the card, several times. How late a note came on the SP-404A, after its place in the pattern, for a sample of two
+seconds, and with the change in the emulator, with a card that takes 4 ms for each piece (before the change it gave the SP-404A's figures, to 2 ms):
 
 | | -24 | -12 | 0 | +7 | +12 | +24 |
 |---|---|---|---|---|---|---|
-| Mono | 0 ms | -2 | -5 | 0 | 0 | 9 |
-| Stereo | -2 | -2 | -4 | 7 | 9 | **25** |
+| Mono, SP-404A, before | 0 ms | -2 | -5 | 0 | 0 | 9 |
+| Stereo, SP-404A, before | -2 | -2 | -4 | 7 | 9 | **25** |
+| Mono, now | 0 | -3 | -5 | -2 | -1 | -3 |
+| Stereo, now | -3 | -3 | -4 | -3 | -3 | -2 |
 
-The first note is the reference. The emulator gives the same with a card that takes 4 ms for each piece (8 and 27 ms at +24), and 1 and 3 ms with one
-that answers at once. A sample short enough never to need the card is on time at every pitch. It is what makes the chords of a
-chromatic bank flam at octave +2 on long samples (DEV_NOTES, "Chromatic poly", B2). A chromatic `POL` key makes only two blocks before it sounds, and
-the rest after: the same could be done here, and is not.
+The first note is the reference. Now a pattern's hit that has to wait for the card sounds after its first block, which lasts 93 ms and is in memory. The others are
+made while it plays. It goes for every hit of a pattern on a long sample made faster, by its step's pitch or by varispeed. The sound is the same to the
+sample. Not for a pad played by hand, nor a `POL` bank's notes: they start as before.
+
+- In reverse the first block needs the card too: 19 ms late in stereo at +24, 45 before.
+- Two pads on the same tick start one after the other, as before.
+- As many long pads play whole as before, and hits that follow each other fast hold as well or better, up to 5 ms for each piece. Beyond, the card is
+  too slow for them either way.
+
+How it is built: [DEV_NOTES](../../firmware/docs/DEV_NOTES.md), "Step pitch: the late start".
 
 ## Stages
 
@@ -124,6 +138,6 @@ the rest after: the same could be done here, and is not.
 2. **The pattern.** Built. Step entry reads, keeps, plays and writes pitches, next to probabilities and ratchets.
 3. **The page.** Built. The pitch view. `STEPS.PLG` has 4 KB more, from the sidechain's place: 1.07's heap is as it was.
 4. **The rest.** Built: the manual, the change log, a render compared with what plays, backups, the robot's test, done on the
-   SP-404A. Left: to listen, and the release, with the bass.
+   SP-404A. Left: the late start's fix on the SP-404A, to listen, and the release, with the bass.
 
 Step entry of 3.20 and before still loses the pitches of a pattern it saves, and keeps its hits.
