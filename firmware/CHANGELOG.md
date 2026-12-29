@@ -18,7 +18,7 @@ still shows `3.20`.
   display shows `CPU`.
 - **Loop trim:** `CUt` in the features menu. Finds the beats of the sample on a pad and puts its start and end a whole number of bars apart, 1 to 128,
   following the music rather than a tempo; or takes the silence off both ends. MARK, TAP TEMPO and the CTRLs correct it, LOOP plays the seam, REC stores the points
-  and DEL then deletes the rest. File: `TRIM.PLG`. In the emulator only so far.
+  and DEL then deletes the rest. File: `TRIM.PLG`.
 - The files on the card use 204 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
   build.
 

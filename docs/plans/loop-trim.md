@@ -1,8 +1,8 @@
 # Loop trim
 
 Trimming a sample to a whole number of bars, on the machine: the tool finds the beats, and the loop's end is where the
-music's next bar starts, not where a tempo says it should be. Built 2026-12-29, in the emulator only: nothing here has
-run on an SP-404, and it is in no release. A robot is ready to try it there: [the test](hardware-test-loop-trim.md).
+music's next bar starts, not where a tempo says it should be. Built 2026-12-29, and tried by a robot
+on an SP-404A the same day, with all its checks good: [the test](hardware-test-loop-trim.md). It is in no release.
 
 - `firmware/src/firmware/trim/detect.h`: the detector.
 - `trim/bars.h`: what the page knows of a sample, and what the knobs do to it. No hardware in it.

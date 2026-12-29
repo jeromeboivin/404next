@@ -4,8 +4,18 @@ A robot does most of it: a file on the card that presses the buttons and turns t
 on the computer then reads the result: where the samples were cut, to the frame, and whether what was heard has a hole. It is the robot
 of [step pitch's test](hardware-test-step-pitch.md), with another script.
 
-**Not done yet on an SP-404A.** In the emulator the robot reaches its end and all the checks are good, on a card that answers at once
-and on a slow one.
+**The robot has run on an SP-404A (2026-12-29): all 24 checks are good.** Every sample was cut where the emulator cut it. Section 3, by ear,
+is still to do.
+
+| Measured | SP-404A | Emulator, a card that answers at once | Emulator, 1.5 ms |
+|---|---|---|---|
+| 128 bars: the first proposal, 1 s of it the robot's own | 5.5 s | 4.1 s | 4.3 s |
+| 260 s of stereo read, while it plays at times | 65.1 s | 47.9 s | 51.3 s |
+| Deleting what is outside 8 bars | 3.4 s | 2.2 s | 2.7 s |
+| Deleting what is outside 128 bars | 21.1 s | 3.4 s | 8.5 s |
+| The longest block of sound, with the drums' heaviest pattern | 75 % | 67 % | 68 % |
+| The latest block | 0.06 ms | 0.00 ms | 0.00 ms |
+| 1.07's memory in one piece, after eight openings | 802 KB | 801 KB | 801 KB |
 
 The machine gets an update: the loop trim takes 16 KB of 1.07's memory, which the update file sets aside. The version screen shows `3.20`
 with both: this build has no number of its own.
