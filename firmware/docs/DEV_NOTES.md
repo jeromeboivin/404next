@@ -3381,6 +3381,203 @@ same.sh holds A's hash (4f744cbe...) and says "same".
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
 
+## Erasing chromatic notes and slices from a pattern (branch ptnerase off main at 7da413f; test build A confirmed on hardware, v2.42)
+Owner's report on v2.41: while recording a pattern, DEL (`ErS`), then a chromatic or chopped bank: the pads don't
+light, and holding one doesn't erase its notes. Base checked on an exported copy of main: same.sh "same", every host
+test passes, free 2,064 B in 44 pieces (largest 468 / 420 / 336 B), gaps 668 B. Read in the official image; nothing
+run on hardware.
+
+a. **DEL.** The record page's event method 0x0C0C9064 (vtable slot 0x0C12EF40) -> buttons 0x0C0C8994. DEL is button 31
+   (case 0x0C0C8DB8), taken in page states (+44) 2 and 3 only: it clears the page's held-pad flags (page +24..+37,
+   0x0C0C8298) and, by the sequencer's state (0x0C0B9A8C(0)): 4 -> command 23, page state 3; 5 -> command 24, page
+   state 2. Page states: 1 `REC` waiting, 2 recording, 3 `ERS`, 4 rehearsal `REH` (REC switches 2 / 4). Commands 23 /
+   24 (0x0C0B9540 / 0x0C0B9590) set the word 0x0C13B280 to 2 / back to 1. The text: 0x0C0C8744.
+b. **A held pad** is a page button, not a note: buttons 1..12 with the sequencer in state 5 (0x0C0C8B3A press,
+   0x0C0C89F6 release) call 0x0C0B9B08(4 press / 5 release, bank shown, pad 0..11) and set / clear the page's flag
+   +24 + pad. No "has a sample" test. 0x0C0B9B08 turns bank and pad into channel and note with 0x0C0F1658 (literal
+   0x0C0B9D24, its only load 0x0C0B9B9E) and posts command 25 to the sequencer. The note path (tap 0x0C0B9E60,
+   ptnrec_stub, the filter) isn't involved: the tap records only while 0x0C13B280 == 1.
+c. **The match** is 0x0C0B8ADC, called by the playback dispatcher 0x0C0B8C0C (at 0x0C0B8CD8) while 0x0C13B280 == 2. It
+   compares **note and channel**, not pads: the word 0x0C13B296 is 0 nothing held, 1 a list, 2 everything; the list is
+   one channel byte (0x0C13B298) for all, and 13 notes (0x0C13B299.., 128 = free): 12 pads and EXT SOURCE (note 46).
+   Command 25 (0x0C0B972C) fills it; a release takes out every entry with its note, whatever its channel.
+   - **The cause of the report's second half:** a key's pad is listed as its plain pad note (channel 0 / 1), but the
+     pattern holds (60 + semitones, channel 2 + bank), a slice (its note, channel 12 / 13): never equal.
+   - The same reading says that on v2.41 a held key or slice pad does erase that pad's *plain* notes.
+d. **The removal.** In that state every event of the pass is played (0x0C0B2FB8) and given to the recorder's output
+   (0x0C0B892C), as recorded notes are; a matching one is neither, so the new pass is written without it. Of a
+   matching note off, 0x0C0B8BF0 still forwards it to the engine, which lets it through if that note is on its list of
+   sounding notes (0x0C0B2F20) and then, for our notes (no pad), without the GATE lookup, to chr_note, as in playback
+   today. So a sounding note that is erased ends as it would have without the erase (GATE on: at its note off; GATE
+   off: at its end). Not run in an emulator or on hardware.
+e. **HOLD** (button 14): 0x0C0B9B08(2) sets 0x0C13B296 to 2 = everything: ours too, silent ones included. Release (3):
+   back to the list. Confirmed on hardware (v2.41, 2026-12-23): HOLD in `ErS` erases chromatic notes and slices too.
+f. **The lights.** In page state 3 the page draws only the pads being held, from its own flags (0x0C0C8424 ->
+   0x0C0D1284), at each press and release and every 100 ms: no sample, no note and no bank is asked. The playing pads'
+   mask (ledmask_stub) isn't used by this page at all. No hook of ours is on this page's events, and Roland's light switch
+   (0x0C0BDCCC, through our padled_stub) acts on the play and resampling pages only. So a held key or slice pad should
+   light on v2.41 already; the owner looked again (2026-12-23): it does, in every kind of bank. No light fix needed.
+g. **MIDI while erasing** erases nothing on stock: the list is filled by command 25 only, posted by the page only; and
+   it isn't recorded (0x0C13B280 is 2).
+h. **Bank change** with a pad held (buttons 15..19): 0x0C0C82D4 first releases every held pad with the *old* bank: fine
+   for ours too. **DEL with a pad held** (stock): the page forgets its flags and ignores the later release (the
+   sequencer isn't in state 5), but commands 23 / 24 don't clear the sequencer's list, so that note still counts as
+   held at the next `ErS`, until its pad is pressed and released there. HOLD the same. Read, not tried.
+i. **Tasks.** 0x0C0B9B08 runs in the UI task (its three calls, 0x0C0C82F0 / 0x0C0C8358 / 0x0C0C89E2, are all the
+   record page's), so nothing here can run before the update check. The match and the dispatcher run in the sequencer.
+j. **A second copy.** Erased events are left out of what the pass writes (d), whoever they belong to, so ours stay out
+   as a pad's do. The way from that output to the file at CANCEL wasn't traced.
+
+**The brief's leads.** Wrong: 0x0CDADEC0 (each pad's last start tick, so one pad doesn't start twice on a tick; not
+held pads); 0x0C13B294 (both recorder branches only record; not the erase); a held pad through ptnrec_stub (no); the
+lights asked of a mask (the page's own flags). Right: page state 3 is erasing; the dispatcher is where notes are
+removed; the match can't find our notes because of how they are stored (by note and channel, not "no pad").
+
+**Design.** One new site: the literal 0x0C0B9D24 (0x0C0F1658, loaded at 0x0C0B9B9E only; UI task) -> a stub -> a C
+function: Roland's conversion, then for a key of a chromatic bank channel 2 + bank and note 60 + key + the octave,
+for a slice channel + 12, else unchanged. Nothing changes when not erasing (no other caller of that literal), nor
+without a chromatic / chopped bank. No RAM, the sequencer's code untouched. Size: the function 120 B in a scratch
+compile, the stub about 30 B: **about 150 B**. The defaults that don't fit it:
+- **Plain pad notes under a key or slice** can't be erased with it: the list has one channel. With this fix they stop
+  being erasable while the mode is on (on v2.41 they are, c). They still go with HOLD, or with the mode off for the
+  bank. Doing both means replacing Roland's match 0x0C0B8ADC for everybody: more risk, not recommended. The owner
+  agreed to leave them out (2026-12-23).
+- **A slice pad and a pad above the last slice held together:** the last one pressed gives the channel for both. (On
+  stock, EXT SOURCE held with a pad of banks F..J has the same flaw.)
+- The octave can't change on the record page today, so a release always finds its press.
+
+**The octave on the record page** (owner's wish, 2026-12-23: SHIFT + TIME/BPM there opens the chromatic menu). Looks
+possible, a separate piece of work: the page's event slot 0x0C12EF40 (a new site, UI task); TIME/BPM is button 40 there
+(its own tempo view, SHIFT not looked at). Roland's temporary text (0x0C0D0150) stays 1.6 s, the page's 100 ms redraw
+waits for it: the menu's texts could use it. The page also uses the knobs, so CTRL 3 must be taken only while the menu
+is open. An octave change while a key is held in `ErS` must be refused, or the release misses its press (c). Size: not
+measured. The owner agreed: its own build, after this one.
+
+### Step 1: test build A (2026-12-23, code at a548514)
+As designed: `chr_ptnera` (feat/chroma.c, 124 B) through `ptnera_stub` (28 B) at the literal 0x0C0B9D24: **152 B**, no
+RAM. The panel's own literal to the same converter (0x0C0F190C) still points at Roland's. EXT SOURCE (pad 12) never
+gets there: 0x0C0B9B08 handles it before the conversion; it ignores the converter's return value.
+
+| build | SHA-256 | MD5 | file | program bytes changed | free | gaps |
+|---|---|---|---|---|---|---|
+| A | `85e3425202b4af8b2d30180355bfaebddb08b4661c05d27897c8a716187951a2` | a41ff095b4323666d64f9bed07b07ec0 | 482,960 B | 19,539 | 1,912 B in 43 pieces (largest 468 / 420 / 336) | 668 B |
+| A, `DIAG=1` | `742fb3cfbc6c1853877ba3d5bc0476ef3567b901e934fed690a1f1ee2f00307d` | 6138944f6458d71cb15d078ba07c7745 | 483,712 B | 20,946 | 668 B in 24 pieces | 0 |
+
+- **Against v2.41:** 625 program bytes differ: 3 at the new site, the rest inside our areas (the packer moved a few small
+  functions between chrl_m, be258, bffa0, polf2, and the pointers to them follow). None elsewhere. The version screen
+  still says 2.41.
+- **Host tests:** the new checks (test_chroma.c, test_chop.c, with mock_erase.h: the held list, the match, HOLD and a
+  pass as traced above) gave 9 and 6 failures with v2.41's behaviour, none with the fix. The whole suite passes, the
+  earlier tests unchanged. mock_erase.h is our reading of Roland's code, not the hardware.
+- `same.sh` says "differ" with A's hash until the owner confirms A: expected.
+- `src/tools/ptndump.py` lists a pattern file's notes. Tried on made-up data only.
+- The site table in DEVELOPMENT.md still had the version text's v2.40 value; regenerating it corrected that row.
+- Two builds at once must not share a checkout: both write `build/` (a false link error here). Use a clone each.
+
+### Step 2: hardware checklist for test build A
+On copies of patterns you care about. The version screen still says 2.41. "Erase" = while recording, DEL (`ErS`), hold
+the pad for a full pass, DEL again to go back to recording, CANCEL to save.
+1. **Normal bank:** erase with a pad, with two pads, with HOLD; CANCEL: all as on v2.41.
+2. **`MON`:** record a melody, erase one key: only that key's notes go. The held pad lights, as in 1.
+3. **`POL`:** record chords, erase one note of the chord; then hold two keys at once: both go, the rest stays. Hold the
+   source's own pad: only its own pitch goes.
+4. Hold a key for part of a pass: only the notes passing by while it is held go.
+5. Notes from two octaves (record, CANCEL, change the octave in the chromatic menu, record more): only the octave set
+   now is erased. CANCEL, change the octave back, record again, erase the rest.
+6. MIDI notes on the bank's channel, inside and outside the 12 keys: a key takes the MIDI notes at its pitch; HOLD takes
+   the rest.
+7. **Slices:** as 2, in a bank of A..E and one of F..J. Re-chop to fewer slices and try a pad above the last one: it
+   erases plain notes only.
+8. A pattern recorded on v2.41: its chromatic notes and slices can be erased. One from before v2.40 whose bank is
+   chromatic now: its plain pad notes stay (agreed), and go with HOLD or with the mode off.
+9. Turn chromatic or chop mode off: the pads erase their plain notes. Turn it on again: its own notes are still there.
+10. Erase a long note while it sounds (GATE on, GATE off, a loop source): nothing sounds on longer than without erasing.
+11. Hold a key and change bank: nothing stays held. Hold a key, press DEL, let go, DEL again: that key may still erase
+    until it is pressed and released once in `ErS`. That is Roland's behaviour (h): compare with a normal pad.
+12. After DEL again: keys and slices record and play back as before.
+13. CANCEL, power off and on: the erased notes stay gone. `python3 src/tools/ptndump.py PTN00001.BIN` agrees.
+14. Quantize, a pattern chain, a pattern while resampling: one quick pass.
+15. The `DIAG=1` build: 3 and 10 with the pattern looping for a minute; send its DIAG.BIN.
+
+#### v2.42 test build A on hardware (owner, 2026-12-23)
+"I tested and this works for me." No item-by-item results, no DIAG.BIN and no pattern file were given.
+
+## Release v2.42, from test build A (2026-12-23)
+- Release file = test build A with the version text 2.42 (VERSION_TEXT ones digit `add #43`, 0x702B): the unpacked image
+  differs from A only at 0x0C0F1143. SHA-256 `ef90446680532bb2814faaa07496fa833d8c132bdc4e0cabbb4503861eabd3c0`,
+  MD5 `f2efe2b35b3fa3b319cb09d903367585`, 19,539 program bytes changed. baseline.json gains the site 0x0C0B9D24 and
+  .text.ptnerastub (0x0C0BFFA0), and has the new version site.
+- Superseded before it was merged: the owner wants the octave on the record page in v2.42 too (2026-12-23), below.
+
+## v2.42 test build B: the octave on the pattern record page (2026-12-23, code at 904d9a6)
+Owner's answers: octave only (no channel, no OFF / MON / POL); it stays shown until TIME/BPM; space agreed on an estimate
+of 200 to 250 B; TIME/BPM blinks as in the chromatic menu.
+
+**Traced** (record page, UI task). Buttons 0x0C0C8994, press table 0x0C0C8A88: 40 (TIME/BPM) toggles the view (+40) 4 / 0
+and doesn't look at SHIFT; 39 view 3; CANCEL 34 leaves. Knobs 0x0C0C8E28: CTRL 3 (id 2) does nothing in views 0 and 4.
+The redraw 0x0C0C8744 (each refresh, slot 0x0C12EF58 = 0x0C0C91C4) writes the text and LEDs 14, 15, 21, 22 every time.
+Entry and exit set the state (+44) to 0. HOLD's state per pad: 0x0CE327DC (3 = latched).
+
+**Design** (`chr_rec`, `chr_octshow` in feat/chroma.c): two vtable slots, one function. Roland's method runs, then the
+octave is drawn over it with TIME/BPM blinking (the way the mute menu blinks MARK). chr_st.menu 3 = open. While open the
+page's view is kept at 0, so CTRL 2 can't set something not shown.
+- CTRL 3 is ignored while a pad is held or latched: a release must give the note its press gave.
+- DEL in a chromatic bank first lets go of the pads held (Roland's 0x0C0C82D4), so the sequencer keeps no stale key (h).
+- CHROMA.BIN is written about 1 s after the page is left: the refresh holds the save timer back.
+
+| build | SHA-256 | MD5 | program bytes changed | free | gaps |
+|---|---|---|---|---|---|
+| B | `c9f2401af020c11401433beefff18d9c4b32a40dabc4df0b82db2d224c04acfd` | b9f985a4fd57ebb23cbb9df538a3dcc4 | 19,973 | 1,468 B in 43 pieces (largest 468 / 312 / 160) | 668 B |
+| B, `DIAG=1` (no octave menu) | `ad05acdad9f5aec1d58a51a899144499ff904796feeb15ed9f200682bb26b2d3` | 749082a3b15e3a8a1a834e32cf705673 | 20,946 | 668 B in 24 pieces | 0 |
+
+- **Size: 444 B**, well over the estimate (a first version was 544 B); with the erase fix 596 B. The add-on host (1,644 B)
+  doesn't fit in what is left without freeing space.
+- Against test build A: 1,086 program bytes differ, all inside our areas, at the two slots or the version digit (2.42).
+- The packer finds no place for it beside the recorder, so diagnostics builds leave it out.
+- Host tests: 16 of the new checks fail with Roland's page alone, none with the code; the whole suite passes. The page in
+  the test is a model of the above, not the hardware.
+- The release files for ef904466... (patch data, README, INSTALL, CHANGELOG, same.sh) don't match B: redone after its OK.
+
+### Hardware checklist for test builds B and C (the version screen says 2.42)
+1. Record on a pattern with a chromatic bank shown. SHIFT + TIME/BPM: `o 0` (or its octave), TIME/BPM blinks evenly.
+   CTRL 3: `o-2` .. `o 2`. TIME/BPM: `REC` is back, the light is off. TIME/BPM again: the tempo, as before.
+2. Play keys while it is open, change the octave, play again: heard, recorded and played back at the right octaves.
+3. DEL (`ErS`), SHIFT + TIME/BPM: choose an octave, hold a key: only that octave's note goes. Change it, erase the other.
+4. Hold a key and turn CTRL 3: nothing changes. The same with a key latched by HOLD. Let go, turn it: it changes.
+5. Bank buttons while open: another chromatic bank shows its own octave; a normal bank closes it.
+6. Hold a key in `ErS`, press DEL, let go, change the octave, DEL again: nothing is erased until a key is held.
+7. CANCEL while open: the pattern is saved, the main screen is normal. Power off and on: the octave is as set last.
+8. `MON` and `POL`; a stereo source with several notes playing while CTRL 3 turns: no dropouts.
+9. A normal bank: SHIFT + TIME/BPM, TIME/BPM, CTRL 2 / 3, DEL + pad: all as on v2.41.
+
+### Test build B on hardware (owner, 2026-12-23), and test build C (code at dc3920c)
+"The deleting works", but with the octave open in `ErS` the display flickers between it and the pattern's step.
+- **Cause:** the page's message method (slot 0x0C12EF50 = 0x0C0C90E0): message 5, at the sequencer's steps, calls the
+  redraw 0x0C0C8744 and nothing else; the octave came back only at the next refresh. The third of the page's ways to
+  redraw (events and the refresh were covered). It is the same while recording.
+- **Fix:** `chr_rec_msg` leaves message 5 out while the octave is open; other messages are Roland's. The refresh still draws
+  Roland's page and then the octave, at once, so the page's lights go on.
+- PLACEMENT now names the stubs of the pattern's stop and the erase, so they stay at their confirmed addresses.
+
+| build | SHA-256 | MD5 | program bytes changed | free | gaps |
+|---|---|---|---|---|---|
+| C | `7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49` | 873a89aa1a10de24c0271c437067e6ca | 20,027 | 1,420 B in 43 pieces (largest 468 / 256 / 160) | 668 B |
+| C, `DIAG=1` (no octave menu) | `da2fd77579f5da75ad8d7a82d4a25fa3571a8514e9ca7cfe8674ed92a6766d76` | ad3db4d47759158e766ae33fa0d39df1 | 20,946 | 668 B in 24 pieces | 0 |
+
+The fix is 48 B; the menu 492 B in all. Against B: 257 program bytes differ, all inside our areas or at the page's three
+slots. The new check fails without the fix; the whole suite passes.
+
+### Test build C on hardware, review, release v2.42 (2026-12-23)
+"This works!" (owner). Release file = test build C, byte for byte.
+- **Review** of the whole change since v2.41: nothing to fix. Read again: Roland clears HOLD's state of a key at its release
+  (0x0C0F1DA4), so CTRL 3 doesn't stay blocked after a GATE key; EXT SOURCE never reaches the converter.
+- **Emulator** (404Next's, scripted sessions, not in the repository), all pass on C: the octave read 40 times in a row at `REC`
+  and `ErS`, also with a key held and after CTRL 3; TIME/BPM blinking and dark again; erasing one or both of two octaves,
+  `MON`, one octave in `POL`, a normal bank's note; a key held or latched against CTRL 3; a key held across DEL, both ways;
+  changing bank, leaving while open, the chromatic menu afterwards; the octave saved 1.5 s after leaving. Build B fails
+  the first two, as on hardware.
+- baseline.json has the page's three slots and .text.recstubs (0x0C0AA5F0); patch data, same.sh and the docs are on C's hash.
+
 ## Slices in step entry (3.10, stage 6; emulator only)
 
 Code: `steps/steps.h` (se_pad, se_is, se_first), `steps/steps.c` (st_slice, st_smp). Only `STEPS.PLG` changes: 5,628 bytes,
@@ -3760,3 +3957,25 @@ TIME/BPM in step entry (`steps/steps.c`): CTRL 3 on a held step is its pitch.
 - **The end of the note** is sent by the refresh, up to 100 ms after the step is let go: one place for all the ways to leave a step.
 - **The knob.** 49 pitches on 128 places, two or three each, six for 0 (`se_turned`). 1.07 smooths its knobs: turned at once, one can stop a place or two
   beside. Turned slowly, it reaches every pitch in the emulator.
+
+## EXTRAfirmware v2.42 on our code (2026-12-30, in the emulator only)
+
+Upstream's changes from 7da413f to 4b0e6c2, applied to our tree. How the erase and the octave work is in their two sections ("Erasing
+chromatic notes and slices from a pattern", "v2.42 test build B"). What differs here is only where the code is and how it is cut:
+
+- **Room.** Before: 792 B free in 44 pieces, the largest 160 B. Theirs needs 644 B, 260 B of it in one piece (`chr_rec`). So `chr_rec`
+  is `chr_octev`, `chr_octknob`, `chr_rec` and, for the refresh, `chr_recref`; `chr_ptnera` lets `chr_ptnrec` do the conversion
+  (`chr_nop` stands for the original it calls), so a held pad and a recorded one can't disagree. After: 316 B in 39 pieces, the
+  largest 28 B.
+- **Places.** `tab131`, `bkstr`, `dumptxt`, `dumpfmt` and `fxtab` hold code (`REQUESTS` in build.py): texts and tables of Roland's that nothing
+  reads any more. All of it runs in the UI task, after the update check.
+- **The stubs' tail.** `ptnera_stub` and the record page's three have no save and restore of their own: they go to `rv_body` in
+  `.text.polstubs`, a `bra` across sections (`BRA_FAR` in stubs.S), so they have to stay within 4 KB of it. gas adds a label's
+  offset in its section twice in such a relocation: the first version went 46 bytes too far, past every check of the build and the host
+  tests, which don't run the stubs. The macro counts from the section's first label now, and build.py checks where each one lands.
+- **baseline.json** has none of the seven new sites and none of the two stub sections: ours are elsewhere than upstream's, and are not
+  confirmed on hardware.
+- **Our own fixes** (`chr_release`, `chr_owner`, `chr_fillbrk`, `chr_request`) are upstream's pull request 9, not merged there. Compared line by line
+  with its branch at 0abdb35 after the merge: all there.
+- **A step's own pitch** (byte 3 of its record) doesn't matter to an erase: Roland compares note and channel.
+- The octave left out of diagnostics builds, as upstream; the `DIAG=1` build itself doesn't pack, before this move either.

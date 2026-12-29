@@ -20,6 +20,10 @@
         rts
         nop
         .endm
+        .macro BRA_FAR to, first        /* bra to a label of another section, at most 4 KB away (the linker's to fill in); */
+        .reloc  ., R_SH_IND12W, \first + (\to - \first) - 4   /* first: that section's first label (gas adds a label's */
+        .short  0xA000                  /* own offset twice, so count from one at 0) */
+        .endm
         .macro ENTRY orig, reg, fn, tail   /* Roland's original into reg, our C function into r0, on to a tail */
         mov.l   \orig,\reg
         mov.l   \fn,r0
@@ -349,6 +353,7 @@ pol_lits:
 .Lc_rvio:       .long chr_rvio
 pol_lits_end:
         .global playns_stub, rd_stub, rvio_stub, fill_stub, pol_lits, pol_lits_end
+        .global rv_body                 /* (build.py checks that each BRA_FAR reaches it) */
 
 #ifdef POL_ASM
 /* ---- chromatic poly: chr_vfind, chr_vstop, chr_vstart by hand, following their C versions in feat/ (the host tests
@@ -728,6 +733,49 @@ kstop_stub:
 .Lc_kstop:      .long chr_kstop
 .Lkstop_orig:   .long 0x0C083F3C
         .global kstop_stub
+
+/* ---- erasing a pattern's notes (feat/chroma.c): the record page (UI task) turns a held pad into the channel and note
+   to erase through its own literal to Roland's 0x0C0F1658(bank, pad 0..11, &channel, &note); chr_ptnera calls that
+   itself (all four argument registers are taken). (404Next: this and the next have no tail of their own: polstubs' one,
+   in the same block.) */
+        .section .text.ptnerastub,"ax"
+        .balign 2
+ptnera_stub:
+        mov.l   .Lc_ptnera,r0
+        BRA_FAR rv_body, playns_stub
+        nop
+        .balign 4
+.Lc_ptnera:     .long chr_ptnera
+        .global ptnera_stub
+
+/* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
+   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event, orig), chr_recref(page, orig).
+   Its message method (0x0C12EF50): chr_rec_msg(page, message, orig). */
+#ifndef DIAG                            /* (diagnostics builds: no room for it) */
+        .section .text.recstubs,"ax"
+        .balign 2
+recref_stub:
+        mov.l   .Lrecref_orig,r5
+        bra     9f
+        mov.l   .Lc_recref,r0
+rec_stub:
+        mov.l   .Lrec_orig,r6
+        mov.l   .Lc_rec,r0
+9:      BRA_FAR rv_body, playns_stub
+        nop
+recmsg_stub:
+        mov.l   .Lrecmsg_orig,r6
+        bra     9b
+        mov.l   .Lc_recmsg,r0
+        .balign 4
+.Lc_recmsg:     .long chr_rec_msg
+.Lrecmsg_orig:  .long 0x0C0C90E0
+.Lc_rec:        .long chr_rec
+.Lc_recref:     .long chr_recref
+.Lrec_orig:     .long 0x0C0C9064
+.Lrecref_orig:  .long 0x0C0C91C4
+        .global rec_stub, recref_stub, recmsg_stub
+#endif
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in

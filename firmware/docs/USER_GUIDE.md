@@ -326,6 +326,16 @@ Patterns record what you play on chromatic and chopped banks, including on the p
   notes you play yourself on the keys or by MIDI keep playing.
 - **Chop slices** are recorded as slices: the pattern plays the bank's slices as they are when it plays, so after a
   re-chop it plays the new slices, and notes for pads above the last slice are silent.
+- **Erasing** works as for normal pads: while recording, press DEL (`ErS`) and hold the pad while its notes come by.
+  - A chromatic key erases its own pitch at the octave set now, MIDI notes at that pitch included. For notes at another
+    octave, change the octave as below.
+  - A slice's pad erases that slice's notes; a pad above the last slice erases plain pad notes.
+  - Plain pad notes under a key or slice (from before the bank was chromatic or chopped) stay: turn the mode off to
+    erase them with their pad.
+  - **HOLD** erases everything, whatever the octave or mode.
+- **The octave while recording or erasing:** with a chromatic bank shown, press **SHIFT + TIME/BPM** on the pattern record
+  page. The display shows the bank's octave (`o-2` .. `o 2`) and TIME/BPM blinks; **CTRL 3** changes it. It doesn't
+  change while a key is held or latched with HOLD. TIME/BPM closes it, as does a bank that isn't chromatic.
 - With chromatic mode or chop mode **turned off** on that bank, those notes are silent; turn it back on and the
   pattern plays them again. Other pads in the same pattern play as usual.
 - Patterns recorded with 3.00 or Roland's firmware hold plain pad notes and play as before.

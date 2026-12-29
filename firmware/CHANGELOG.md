@@ -2,7 +2,8 @@
 
 ## Not released yet
 
-Tested on the computer and in the emulator. The new functions also by a robot on an SP-404A, except MIDI. The version screen
+Tested on the computer and in the emulator. The new functions also by a robot on an SP-404A, except MIDI and
+what comes from EXTRAfirmware 2.42. The version screen
 still shows `3.20`.
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
@@ -12,6 +13,10 @@ still shows `3.20`.
   accents), recorded too in write mode; Program Change for the pattern; Control Changes for the knobs, pitch bend and modulation for the
   bass. They follow the MIDI clock, Start, Stop, Continue and Song Position, as the MIDI SYNC setting says. QUANTIZE + CTRL 3 sets the
   channels. In the emulator only so far, not tried on a real unit.
+- **From EXTRAfirmware 2.42** (its entry is below; in the emulator only so far, not tried on a real unit in our build):
+  - **Fixed, erasing in a pattern:** while recording, DEL (`ErS`) and a held pad erases a chromatic key's notes or a chop slice's. Before, only HOLD
+    did, with everything else.
+  - **The octave while recording a pattern:** with a chromatic bank shown, SHIFT + TIME/BPM shows its octave and CTRL 3 changes it.
 - **Drums:** a sound recorded with an accent (SHIFT + BANK E/J + a key while playing) keeps the accent in the pattern.
 - **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
 - **Step entry, pitch:** TIME/BPM, then hold a step and turn CTRL 3, for the pitch of each step, -24 to +24 semitones. Kept in the pattern, and heard in
@@ -131,6 +136,18 @@ shows `3.00`. Output `sp404sx_up.bin` SHA-256
   as after an import.
 - **The browser's code is a file on the card**, `/404NEXT/BROWSER.BIN`, read the first time SHIFT + SUB PAD is
   pressed; without it the combination does nothing. It runs in 16 KB taken from Roland's free memory (heap).
+
+## v2.42
+
+A fix and an addition. The version screen shows `2.42`. Output `sp404sx_up.bin` SHA-256
+`7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49`.
+
+- **Fixed:** while recording a pattern, DEL (`ErS`) and a held pad now erases a chromatic key's notes or a chop slice's
+  notes (before, only HOLD, which erases everything, removed them). A key erases its pitch at the octave set now.
+  Patterns recorded on v2.40 and v2.41 can be erased too.
+- **The octave while recording a pattern:** on the pattern record page, with a chromatic bank shown, SHIFT + TIME/BPM
+  shows its octave (TIME/BPM blinks) and CTRL 3 changes it, for recording and for erasing. TIME/BPM closes it.
+
 ## v2.41
 
 A fix. The version screen shows `2.41`. Output `sp404sx_up.bin` SHA-256

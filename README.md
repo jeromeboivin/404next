@@ -52,8 +52,8 @@ The first four are in the same menu as the browser: **SHIFT + SUB PAD**, then CT
   Sounds and patterns can go to and from a PO-32 as audio, in its own format. The new sections stay on the SP-404: a PO-32 gets
   a version without them. The exchange has not been tried with a real PO-32 yet.
 - **Live resample.** Press RESAMPLE while a pattern plays: it plays on while you record it, with all 12 voices, your pads, effects and the input over it.
-- **From EXTRAfirmware 2.40 and 2.41:** chords on a chromatic bank, chromatic notes and slices in patterns, and settings kept in Roland's
-  backups, the sidechain's and the drums' too.
+- **From EXTRAfirmware 2.40 to 2.42:** chords on a chromatic bank, chromatic notes and slices recorded in patterns and erased from them, the
+  octave while recording, and settings kept in Roland's backups, the sidechain's and the drums' too.
 
 ### From EXTRAfirmware
 
@@ -76,7 +76,7 @@ exchange it. Pads you leave alone sound exactly as they do on Roland's firmware.
 404Next stands on the shoulders of **[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware)**
 by **good-scoop-labs**. They did the hard part: working out how the sampler's firmware thinks, finding room
 inside it, and adding varispeed, chromatic mode, chop mode, mute groups and pan, each one checked on real
-hardware and sounding bit-for-bit like stock when switched off. That is amazing work. 404Next is built on their v2.41,
+hardware and sounding bit-for-bit like stock when switched off. That is amazing work. 404Next is built on their v2.42,
 which also brought chords, chromatic notes and slices in patterns, and settings kept in Roland's backups. The sample browser,
 step entry, the pattern render, live resample, the sidechain, the drums and the generator are ours ([what comes from where](firmware/FORK.md)).
 
