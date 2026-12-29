@@ -30,6 +30,8 @@ from common import FOLDERS, NONE, OK, PTN, SMPL, UPDATE, WRONG, Notes, Stop, cop
 
 HERE = Path(__file__).resolve().parent
 MARK = "404NEXT/TESTGEN.TXT"
+FROM, KEPT = "3.10", "the generator"                         # what the machine has before, and what `restore keep` leaves
+LEFT = ("DRUMS.BIN", "GENUNDO.BIN", "ROBOT.OUT")             # what of /404NEXT is kept with the results
 OTHERS = ("404NEXT/TEST310.TXT", "404NEXT/TESTSTEP.TXT")     # the cards of the tests before
 BLOCK = 725.6                                                # us: 32 frames
 SWITCH_ON = ("On the machine, with its power supply:\n"
@@ -271,7 +273,7 @@ def install(card, save):
 def prepare(card):
     b = card / "404NEXT/BROWSER.BIN"
     if not b.is_file() or hashlib.sha256(b.read_bytes()).hexdigest() != (HERE / "back/BROWSER.SHA256").read_text().strip():
-        raise Stop("this card doesn't have 404Next 3.10, which `restore` would put back. Nothing is changed.")
+        raise Stop(f"this card doesn't have 404Next {FROM}, which `restore` would put back. Nothing is changed.")
     if (card / UPDATE).exists():
         raise Stop(f"there is already a {UPDATE} on the card. Take it off first; nothing is changed.")
     if any((card / m).exists() for m in OTHERS):
@@ -317,7 +319,7 @@ def keep_results(card, save):
     copy(card / SMPL, res / SMPL)
     (res / "404NEXT").mkdir(parents=True, exist_ok=True)
     for f in (card / "404NEXT").iterdir():
-        if f.name in ("DRUMS.BIN", "GENUNDO.BIN", "ROBOT.OUT") or f.name.startswith("ROBOT") and f.suffix == ".WAV":
+        if f.name in LEFT or f.name.startswith("ROBOT") and f.suffix == ".WAV":
             shutil.copyfile(f, res / "404NEXT" / f.name)
     return res
 
@@ -366,7 +368,7 @@ def read(card, save):
         print("To run the robot again: python3 card.py again")
     else:
         print(f"All {len(TESTS)} checks are good.")
-    print("To finish: python3 card.py restore keep (your sounds, with the generator), or python3 card.py restore (all as before, in 3.10).")
+    print(f"To finish: python3 card.py restore keep (your sounds, with {KEPT}), or python3 card.py restore (all as before, in {FROM}).")
 
 
 def restore(card, save, keep):
@@ -379,11 +381,11 @@ def restore(card, save, keep):
         for f in files(HERE / "new/404NEXT"):
             put(HERE / "new/404NEXT" / f, card / "404NEXT" / f)
         (card / UPDATE).unlink(missing_ok=True)
-        finish(card, save, "Done: the card has your sounds, and the machine keeps the generator.")
+        finish(card, save, f"Done: the card has your sounds, and the machine keeps {KEPT}.")
     else:
         put(HERE / "back" / UPDATE, card / UPDATE)
         state(save, step="back")
-        print("Your sounds are back. What is left is 3.10, to put back in the machine. " + SWITCH_ON)
+        print(f"Your sounds are back. What is left is {FROM}, to put back in the machine. " + SWITCH_ON)
 
 
 def finish(card, save, said):
@@ -393,8 +395,8 @@ def finish(card, save, said):
     print(said + f"\nThe copy of your sounds stays in {save}.")
 
 
-def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(doc=__doc__):
+    a = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("what", nargs="?", choices=["again", "restore", "check"])
     a.add_argument("version", nargs="?", choices=["keep"])
     a.add_argument("--card")
@@ -420,7 +422,7 @@ def main():
             restore(card, save, s.get("keep", False))
         elif step == "back":
             installed(card)
-            finish(card, save, "Done: the machine is in 3.10 and the card is as before.")
+            finish(card, save, f"Done: the machine is in {FROM} and the card is as before.")
         elif step == "copy":
             print("Putting the test on the card was interrupted: going on with it.")
             install(card, save)

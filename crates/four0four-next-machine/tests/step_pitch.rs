@@ -442,6 +442,99 @@ fn a_pitched_pattern_recorded_over_edited_and_rendered() {
     assert_eq!(on(2), [0], "one hit recorded: {file:?}");
 }
 
+/// Every beat of a render is what 1.07 plays, to the last bit.
+#[test]
+fn a_pitched_pattern_is_rendered_as_it_plays() {
+    let Some(build) = build() else { return };
+    let sounds = [
+        Sound::new("A1", sound(50, 300.0, 1.6, 2, 9000.0)), // chopped below: B1 on are its slices
+        Sound::new("C1", sound(51, 500.0, 0.2, 1, 6000.0)),
+        Sound {
+            reverse: true,
+            ..Sound::new("C2", sound(52, 400.0, 0.2, 2, 6000.0))
+        },
+        Sound {
+            gate: true,
+            speed: 3,
+            pan: -20,
+            ..Sound::new("C3", sound(53, 350.0, 1.5, 1, 6000.0))
+        },
+    ];
+    let mut slice = hit(96, 2, Some(5), 90);
+    slice[2] = 0x4C;
+    let mut p = vec![
+        hit(96, 25, Some(7), 90),
+        hit(96, 25, Some(-12), 90),
+        hit(96, 26, Some(12), 90),
+        hit(96, 26, None, 90),
+        hit(96, 27, Some(-5), 60),
+        hit(96, 27, Some(24), 60),
+        slice,
+        hit(96, 25, None, 90),
+    ];
+    p.extend(end(2));
+    let mut c = card(build, &sounds, &[]);
+    put_records(&mut c, 1, &p);
+    let mut m = power(build, c);
+    chop(&mut m, "1", 4);
+    let p = played(&mut m, 1, 4.6);
+    let r = rendered(&mut m, 1, 1, "D1");
+    assert_eq!(r.len(), 8 * BEAT);
+    let start = first(&p, 0);
+    for beat in 0..8 {
+        let a = first(&r, (beat * BEAT).saturating_sub(400));
+        let c = first(&p, (start + beat * BEAT).saturating_sub(400));
+        assert!(a.abs_diff(beat * BEAT) < 40, "beat {beat} at {a}");
+        let n = r[a..((beat + 1) * BEAT - 1500)]
+            .iter()
+            .rposition(|f| *f != [0, 0])
+            .unwrap();
+        assert!(n > 3000, "beat {beat}: {n} frames only");
+        // A pad let go (GATE) begins to fade at a block of its own, in one and in the other.
+        let n = if beat == 4 || beat == 5 { n - 1500 } else { n };
+        assert_eq!(alike(&r[a..], &p[c..], n), n, "beat {beat}, of {n} frames");
+    }
+}
+
+/// 1.07's Backup Save, the pattern changed in the pitch view, then Backup Load: the pitches saved are back and play.
+#[test]
+fn a_backup_keeps_the_pitches() {
+    let Some(build) = build() else { return };
+    const UP: [i32; 4] = [-12, 5, 24, 12];
+    let mut p: Vec<_> = UP.iter().map(|k| hit(96, 1, Some(*k), 90)).collect();
+    p.extend(end(1));
+    let mut c = card(build, &[tone("A1", 2.0, 2)], &[]);
+    put_records(&mut c, 1, &p);
+    let mut m = power(build, c);
+    let file = |m: &mut Machine| {
+        contents(m)
+            .read_file("/ROLAND/SP-404SX/PTN/PTN00001.BIN")
+            .unwrap()
+    };
+    let saved = file(&mut m);
+    let backup = |m: &mut Machine, pad: &str| {
+        holding(m, "FUNC", &[pad]);
+        press(m, &["1", "REC"]);
+        wait(m, ms(6000)).unwrap();
+    };
+    backup(&mut m, "6");
+    step_entry(&mut m);
+    press(&mut m, &["1"]);
+    wait(&mut m, ms(1000)).unwrap();
+    press(&mut m, &["TIME/BPM"]);
+    hold(&mut m, "1");
+    turn(&mut m, 3);
+    release(&mut m, "1");
+    leave(&mut m);
+    assert_eq!(pitches(&mut m)[0], (0, 3));
+    assert!(file(&mut m) != saved);
+    backup(&mut m, "5");
+    assert!(file(&mut m) == saved, "the file loaded is another");
+    // (1.07 is then at the tempo of its own.)
+    set_tempo(&mut m, BPM * 100);
+    melody_heard("loaded", &heard(&mut m, 4), &UP);
+}
+
 /// Step entry's pattern pads, from the Play page.
 fn step_entry(m: &mut Machine) {
     m.bus.knob(0, 0);

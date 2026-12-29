@@ -2,8 +2,8 @@
 
 Each step of one of the sampler's own patterns at its own pitch, so that one sample on one pad plays a melody or a bass line.
 
-**State, 2026-12-29:** stages 1 to 3 of 4, the sound, the pattern and the page, are built and tested on the computer and in the emulator. **Not
-tried on a sampler.**
+**State, 2026-12-29:** all is built and tested on the computer and in the emulator, manual included. **Not tried on a sampler:** the robot's
+test is ready ([hardware-test-step-pitch.md](hardware-test-step-pitch.md)).
 
 ## Decided by the owner
 
@@ -74,7 +74,9 @@ In the emulator (`crates/four0four-next-machine/tests/step_pitch.rs`), from the 
 - WAV and AIFF, mono and stereo, forward and reverse, short and read from the card, at -24, -12, 0, +7 and +24, from the first tick on:
   within 3 cents, and no cycle of the tone shorter or longer than the others.
 - With varispeed, fixed and `PTN`, Time Modify, pan and loops; on a slice; on a chromatic bank's source.
-- With step entry loaded, recorded over by 1.07, and rendered.
+- With step entry loaded, and recorded over by 1.07.
+- Rendered: mono, stereo, reverse, with varispeed and pan, and a slice, the same to the bit as what plays.
+- A Backup Save, a pitch changed, a Backup Load: the file is back to the byte, and its pitches play.
 - A pitched ratchet with a probability, and a step that never plays: every hit before the features menu has opened, then as drawn, in pattern
   mode and in the editor, from the first tick on. Edited and saved, the other steps are the same to the byte. Recorded over, all is kept.
 - The pitch view, by its buttons, knobs, lights and display, and the file it saves; every pitch reached by the knob; each new pitch heard while stopped,
@@ -104,6 +106,7 @@ slower than its delay alone: only the SP-404A can say where it stands. Short sam
 1. **The sound.** Built. Left: the SP-404A.
 2. **The pattern.** Built. Step entry reads, keeps, plays and writes pitches, next to probabilities and ratchets.
 3. **The page.** Built. The pitch view. `STEPS.PLG` has 4 KB more, from the sidechain's place: 1.07's heap is as it was.
-4. **The rest.** The manual, the change log, a render compared with what plays, backups, the robot's test, the release.
+4. **The rest.** Built: the manual, the change log, a render compared with what plays, backups, the robot's test. Left: that test on the
+   SP-404A, and the release, with the bass.
 
 Step entry of 3.20 and before still loses the pitches of a pattern it saves, and keeps its hits.

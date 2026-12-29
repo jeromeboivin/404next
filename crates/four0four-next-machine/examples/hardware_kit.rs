@@ -3,8 +3,8 @@
 //!
 //! `cargo run --release -p four0four-next-machine --example hardware_kit -- card <folder>` makes the card's content;
 //! `… -- robot <card's folder> <folder> <microseconds>` runs the robot on it, on a card that takes this long to answer, and
-//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead, and `… -- generator <folder>` the
-//! generator's, but for its models. `FIRMWARE_BUILD` is the folder of the build.
+//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead, `… -- pitch <folder>` that
+//! of step pitch's, and `… -- generator <folder>` the generator's, but for its models. `FIRMWARE_BUILD` is the folder of the build.
 
 use std::path::Path;
 
@@ -338,6 +338,90 @@ fn generator(build: &Build, out: &Path) {
     println!("the test card's content is in {}", out.display());
 }
 
+/// The card of step pitch's test (`docs/plans/hardware-test-step-pitch.md`): two tones of 440 Hz read from the card, in mono and in
+/// stereo, a blip, and long tones, six in stereo and twelve in mono, each at a frequency of its own
+/// (`scripts/step-pitch-test-card.py` has them too). Pattern A1: both tones at six pitches. A3: four beats of one. A7 to A10: the
+/// long ones, more in each bar, an octave up and two.
+fn pitch(build: &Build, out: &Path) {
+    let tone = |pad, hz: f64, seconds: f64, channels: u16, peak: f64| {
+        let v: Vec<i16> = (0..(seconds * 44_100.0) as usize)
+            .flat_map(|i| {
+                let w = i as f64 * hz * std::f64::consts::TAU / 44_100.0;
+                std::iter::repeat_n((w.sin() * peak) as i16, channels.into())
+            })
+            .collect();
+        Sound {
+            gate: true,
+            ..Sound::new(pad, Audio::from_samples(44_100, channels, &v))
+        }
+    };
+    let mut sounds = vec![
+        tone("A1", 440.0, 2.0, 1, 9000.0),
+        tone("A2", 440.0, 2.0, 2, 9000.0),
+        tone("A3", 3000.0, 0.05, 1, 9000.0),
+    ];
+    let own = |i: usize| 200.0 + 35.0 * i as f64;
+    let stereo = ["B1", "B2", "B3", "B4", "B5", "B6"];
+    let mono = [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12",
+    ];
+    for (i, pad) in stereo.into_iter().enumerate() {
+        sounds.push(tone(pad, own(i), 10.0, 2, 2300.0));
+    }
+    for (i, pad) in mono.into_iter().enumerate() {
+        sounds.push(tone(pad, own(i), 10.0, 1, 2300.0));
+    }
+    let mut card = card(build, &sounds, &[]);
+    // A pattern's record: byte 3 is the pitch, but for a plain hit (docs/plans/step-pitch-milestone.md).
+    let hit = |gap: u8, on: u8, k: i32, len: u16| {
+        let up = match k {
+            0 => 0,
+            ..-12 => k + 254,
+            -12..=12 => k + 116,
+            _ => k + 229,
+        };
+        let [hi, lo] = len.to_be_bytes();
+        [
+            gap,
+            46 + on,
+            0x40,
+            up as u8,
+            127,
+            if k == 0 { 64 } else { 100 },
+            hi,
+            lo,
+        ]
+    };
+    let end = |bars| [[0, 0x8C, 0, 0, 0, 0, 0, 0], [0, bars, 0, 0, 0, 0, 0, 0]];
+    let mut melody = Vec::new();
+    for on in [1, 2] {
+        melody.extend([-24, -12, 0, 7, 12, 24].map(|k| hit(48, on, k, 30)));
+    }
+    melody.push([192, 0x80, 0, 0, 0, 0, 0, 0]);
+    melody.extend(end(2));
+    put_records(&mut card, 1, &melody);
+    let mut beats = [hit(96, 1, 0, 40); 4].to_vec();
+    beats.extend(end(1));
+    put_records(&mut card, 3, &beats);
+    let groups: [(u8, [u8; 3]); 2] = [(13, [2, 4, 6]), (25, [4, 8, 12])];
+    for (n, (from, pads, k)) in (7..).zip(
+        groups
+            .iter()
+            .flat_map(|(from, pads)| [12, 24].map(|k| (*from, *pads, k))),
+    ) {
+        let mut p = Vec::new();
+        for count in pads {
+            p.extend((0..count).map(|i| hit(0, from + i, k, 350)));
+            p.extend([[192, 0x80, 0, 0, 0, 0, 0, 0]; 2]);
+        }
+        p.extend(end(3));
+        put_records(&mut card, n, &p);
+    }
+    let mut m = on(build, card);
+    save(&mut m, out);
+    println!("the test card's content is in {}", out.display());
+}
+
 /// Time passes, and 1.07's Auto Off is watched: the UI task keeps its address in MACL, across calls that reach our code.
 /// With another number there, 1.07 takes what it reads for its count, and may switch the machine off.
 fn watched(m: &mut Machine, millis: u64) {
@@ -389,6 +473,7 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["card", out] => make(build, Path::new(out)),
         ["steps", out] => steps(build, Path::new(out)),
+        ["pitch", out] => pitch(build, Path::new(out)),
         ["generator", out] => generator(build, Path::new(out)),
         ["robot", from, out, latency] => robot(
             build,
@@ -398,7 +483,7 @@ fn main() {
         ),
         _ => {
             eprintln!(
-                "hardware_kit card <folder> | steps <folder> | generator <folder> | robot <card's folder> <folder> <microseconds>"
+                "hardware_kit card <folder> | steps <folder> | pitch <folder> | generator <folder> | robot <card's folder> <folder> <microseconds>"
             )
         }
     }

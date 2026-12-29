@@ -8,6 +8,8 @@ Tested on the computer and in the emulator only. The version screen still shows 
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
   resonant filter, drive and glide. Saved in `/404NEXT/BASS.BIN`, and in the backups.
 - **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
+- **Step entry, pitch:** TIME/BPM, then hold a step and turn CTRL 3, for the pitch of each step, -24 to +24 semitones. Kept in the pattern, and heard in
+  pattern mode, in a render and after a backup. An SP-404 without 404Next plays such a pattern at the pads' own pitch.
 - The files on the card use 188 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
   build.
 
