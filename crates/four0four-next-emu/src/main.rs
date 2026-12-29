@@ -6,6 +6,8 @@ mod midi_port;
 mod panel_art;
 mod panel_view;
 mod play;
+mod settings;
+mod settings_window;
 mod shot;
 mod wsp_run;
 
@@ -71,7 +73,8 @@ const USAGE: &str = "usage:
       The SP-404A to play with: its panel as drawn from the real unit, running at once, with sound.
       Click or drag the controls, right-click a button to keep it held; keys as in debug. POWER
       on the back panel switches off and on, keeping the flash and the card; the SD slot pulls
-      the card out or puts it back; MIDI IN connects a host port. With the card out, drop WAV or
+      the card out or puts it back. Settings, at the bottom, chooses the computer's audio output
+      and the MIDI port that plays into MIDI IN, and keeps them. With the card out, drop WAV or
       AIFF files on a pad to put them there (several fill the pads from that one on); put the
       card back and switch off and on to play them. Without --card, the build formats a new card
       first (about 3 s); --card-out writes the card when the window closes, and --card <image>

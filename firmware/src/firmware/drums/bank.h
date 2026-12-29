@@ -50,7 +50,8 @@ struct dr_bank {
     struct dr_pattern pat[DR_PATTERNS];
     u8 knob[DR_SOUNDS][2];                       /* each sound's pitch and morph, as the knobs left them */
     u8 bpm, swing, level, follow;                /* swing: twelfths of a step the off steps come late, 0..11 */
-    u8 nchain, extra[2], spare;                  /* extra: a bit for each sound, 16 first, that plays as its struct dx_sound */
+    u8 nchain, extra[2], midi;                   /* extra: a bit for each sound, 16 first, that plays as its struct dx_sound;
+                                                    midi: the channels (midi.h) */
     u8 chain[DR_CHAIN];
 };
 

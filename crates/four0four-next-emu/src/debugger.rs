@@ -17,6 +17,7 @@ use four0four_next_machine::{Machine, Options, Stop, Symbols, UnknownAccess, rep
 use crate::audio_out::AudioOut;
 use crate::midi_port::{self, MidiPort};
 use crate::panel_view::PanelView;
+use crate::settings::Settings;
 
 /// Instructions per run call while running (a breakpoint check costs nothing; this only bounds
 /// how long one call takes).
@@ -107,7 +108,9 @@ impl Debugger {
         capture: Option<Capture>,
     ) -> Result<Debugger, String> {
         let machine = boot(&file, latch, &inputs)?;
-        let (midi_port, midi_in) = MidiPort::new();
+        // What the play window's settings keep; what is changed here is not kept.
+        let settings = Settings::load();
+        let (midi_port, midi_in) = MidiPort::new(settings.midi_in);
         Ok(Debugger {
             file,
             inputs,
@@ -126,7 +129,7 @@ impl Debugger {
             panel: PanelView::default(),
             midi_port,
             midi_in,
-            audio: AudioOut::open(),
+            audio: AudioOut::open(&settings.audio),
             capture,
             last_frame: None,
             speed: 0.0,
@@ -208,6 +211,9 @@ impl Debugger {
             ui.checkbox(&mut self.audio.feed.muted, "mute");
         });
         ui.label(&self.audio.device.description);
+        if let Some(e) = &self.audio.device.error {
+            ui.colored_label(Color32::LIGHT_RED, e);
+        }
         let w = &self.machine.bus.wsp;
         ui.label(format!(
             "WSP: {:.2} s at {} Hz, {} dropouts, {} line input frames ({} to come)",
@@ -503,6 +509,7 @@ impl eframe::App for Debugger {
         if !self.running && ui.input(|i| i.key_pressed(egui::Key::F10)) {
             self.step();
         }
+        self.midi_port.watch();
         if self.running {
             self.stop = None;
             midi_port::feed(&self.midi_in, &mut self.machine);

@@ -145,11 +145,14 @@ fn midi_sync_off_ignores_clock() {
     tap(&mut m, b("10")).unwrap();
     m.bus.button(b("FUNC"), false);
     let mut seen = watch(&mut m, ms(200)).unwrap();
-    m.bus.knob(2, 1023);
-    seen.extend(watch(&mut m, ms(200)).unwrap());
+    for position in [600, 1023] {
+        m.bus.knob(2, position);
+        seen.extend(watch(&mut m, ms(200)).unwrap());
+    }
     tap(&mut m, b("REC")).unwrap();
     let texts: Vec<_> = seen.iter().map(ToString::to_string).collect();
     assert!(seen.iter().any(|d| d.reads("AUt")), "{texts:?}");
+    assert!(seen.iter().any(|d| d.reads("tMP")), "{texts:?}");
     assert!(seen.iter().any(|d| d.reads("oFF")), "{texts:?}");
     let events = midi::read_file(&clock_file(150, 8)).unwrap();
     let now = m.bus.now;

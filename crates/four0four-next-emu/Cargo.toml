@@ -11,6 +11,9 @@ cpal = "0.18"
 eframe = "0.35.0"
 midir = "0.11"
 resvg = { version = "0.45", default-features = false, features = ["text"] }
+# The settings (`settings.rs`) are kept as TOML.
+serde = { version = "1.0.230", features = ["derive"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse", "display"] }
 four0four-next-image = { path = "../four0four-next-image" }
 four0four-next-machine = { path = "../four0four-next-machine" }
 four0four-next-pads = { path = "../four0four-next-pads" }
