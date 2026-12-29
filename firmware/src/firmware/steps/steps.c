@@ -16,7 +16,8 @@
    Probabilities (steps.h) work wherever a pattern plays, from the time the plugin is loaded: two words of 1.07's
    sequencer lead here, the call made at each tick and the call that plays a note. A hit of a step with probabilities
    is drawn there, and its end is ours: 1.07 would also end the hits left out. Recording over a pattern writes it
-   again from what plays: the hits left out go to the recorder alone, and all keep their probabilities.
+   again from what plays: the hits left out go to the recorder alone, and all keep their probabilities. A step's pitch
+   goes on in byte 3, to the update file (chr_ptnpad).
 
    The volume view (START/END/LEVEL): 4 steps a page, a column of pads each, lit from the bottom to the step's level.
 
@@ -124,17 +125,18 @@ static struct {
     unsigned now, next;          /* the pattern's tick now, and the first one not played yet */
     unsigned last;               /* SEQ_TICK at the last tick */
     int n;
+    struct se_hit wait;          /* a hit whose chances are in the next record; its note 0: none */
     struct { unsigned short left; unsigned char note, ch, v; } end[PL_MAX];   /* the notes whose end is ours */
     unsigned char drew[120];     /* se_plays */
     int nleft;
-    struct { unsigned char note, ch, x; } left[16];   /* the notes left out while recording, whose end is to come */
+    unsigned left[16];           /* the notes left out while recording, whose end is to come (pl_key) */
     unsigned rnd;
     int idle;
 } pl;
 
 static void pl_post(unsigned char *r) { ((void (*)(unsigned char *))R_SEQNOTE)(r); }
 
-static void pl_stopped(void) { pl.n = pl.nleft = 0; }
+static void pl_stopped(void) { pl.n = pl.nleft = pl.wait.note = 0; }
 
 static void pl_end(int i) {
     unsigned char r[8] __attribute__((aligned(4)));
@@ -147,54 +149,60 @@ static void pl_end(int i) {
     pl_post(r);
 }
 
-/* Plays record r if its step's draw says so, and keeps its end. */
-static void pl_hit(unsigned char *r) {
-    struct se_hit h;
-    int p, a, b;
-    h.note = r[1]; h.ch = r[2];
-    p = se_pad(&h);
-    if (p >= SE_SLICE && p != SE_OTHER) p -= SE_SLICE;
-    a = se_d100(&pl.rnd); b = se_d100(&pl.rnd);
-    if (p != SE_OTHER && !se_plays(&pl.drew[p], r[3], r[5], a, b)) return;
-    if (r[3]) { r[3] = 0; r[5] = 64; }
+/* The draw: whether hit h plays. */
+static int pl_draw(const struct se_hit *h) {
+    int p = se_pad(h), a = se_d100(&pl.rnd), b = se_d100(&pl.rnd);
+    if (p == SE_OTHER) return 1;
+    if (p >= SE_SLICE) p -= SE_SLICE;
+    return se_plays(&pl.drew[p], h->x, h->rv, a, b);
+}
+
+/* Plays hit h if its step's draw says so, and keeps its end. */
+static void pl_hit(const struct se_hit *h) {
+    unsigned char r[8] __attribute__((aligned(4)));
+    if (!pl_draw(h)) return;
     if (pl.n == PL_MAX) pl_end(0);
-    a = r[6] << 8 | r[7];
-    pl.end[pl.n].left = (unsigned short)(a ? a : 1); pl.end[pl.n].note = r[1]; pl.end[pl.n].ch = r[2]; pl.end[pl.n].v = r[4];
+    pl.end[pl.n].left = h->len ? h->len : 1; pl.end[pl.n].note = h->note; pl.end[pl.n].ch = h->ch; pl.end[pl.n].v = h->v;
     pl.n++;
+    se_rec(h, r);
+    r[0] = 0;
+    if (h->x) { r[3] = (unsigned char)se_code(h->p); r[5] = 64; }
     pl_post(r);
 }
 
-/* A record with probabilities while 1.07 records: as it is, to the pads and the recorder, or to the recorder alone. */
-static void pl_rec(unsigned char *r) {
-    struct se_hit h;
-    int p, i, on = r[4] && r[4] < 0x80, a = se_d100(&pl.rnd), b = se_d100(&pl.rnd);
-    h.note = r[1]; h.ch = r[2];
-    p = se_pad(&h);
-    if (p >= SE_SLICE && p != SE_OTHER) p -= SE_SLICE;
-    if (on) {
-        if (p == SE_OTHER || pl.nleft == 16 || se_plays(&pl.drew[p], r[3], r[5], a, b)) { pl_post(r); return; }
-        pl.left[pl.nleft].note = r[1]; pl.left[pl.nleft].ch = r[2]; pl.left[pl.nleft].x = r[3];
-        pl.nleft++;
-    } else {
-        for (i = 0; i < pl.nleft && (pl.left[i].note != r[1] || pl.left[i].ch != r[2] || pl.left[i].x != r[3]); i++) ;
-        if (i == pl.nleft) { pl_post(r); return; }
-        pl.nleft--;
-        pl.left[i].note = pl.left[pl.nleft].note; pl.left[i].ch = pl.left[pl.nleft].ch; pl.left[i].x = pl.left[pl.nleft].x;
-    }
+/* What a note's record and its end's have in common: bytes 1, 2, 3 and 5. */
+static unsigned pl_key(const unsigned char *r) { return (unsigned)r[1] << 24 | r[2] << 16 | r[3] << 8 | r[5]; }
+
+/* The same while 1.07 records: record r (hit h) as it is, to the pads and the recorder, or to the recorder alone. */
+static void pl_rec(unsigned char *r, const struct se_hit *h) {
+    if (pl.nleft == 16 || pl_draw(h)) { pl_post(r); return; }
+    pl.left[pl.nleft++] = pl_key(r);
     R_SEQREC(r);
+}
+/* And the end of a note. */
+static void pl_recend(unsigned char *r) {
+    int i;
+    for (i = 0; i < pl.nleft && pl.left[i] != pl_key(r); i++) ;
+    if (i == pl.nleft) { pl_post(r); return; }
+    pl.left[i] = pl.left[--pl.nleft];
+    R_SEQREC(r);
+}
+static int pl_recs(void) { return SEQ_REC[0] == 1 && SEQ_REC[9] == 1; }
+
+/* The hit that waits plays: r is the next record (0: none came in its tick). */
+static void pl_go(const unsigned char *r) {
+    unsigned char w[8] __attribute__((aligned(4)));
+    if (!pl.wait.note) return;
+    w[0] = 0;
+    se_chances(&pl.wait, r);
+    if (pl_recs()) { se_rec(&pl.wait, w); pl_rec(w, &pl.wait); } else pl_hit(&pl.wait);
+    pl.wait.note = 0;
 }
 
 /* The list's hits at tick t. */
 static void pl_list(unsigned t) {
-    unsigned char r[8] __attribute__((aligned(4)));
-    const struct se_hit *h;
     int i;
-    for (i = se_at(&st.s, t); i < st.s.n && st.s.h[i].t == t; i++) {
-        h = &st.s.h[i];
-        r[0] = 0; r[1] = h->note; r[2] = h->ch; r[3] = h->x; r[4] = h->v; r[5] = h->rv;
-        r[6] = (unsigned char)(h->len >> 8); r[7] = (unsigned char)h->len;
-        pl_hit(r);
-    }
+    for (i = se_at(&st.s, t); i < st.s.n && st.s.h[i].t == t; i++) pl_hit(&st.s.h[i]);
 }
 
 static unsigned pl_wrap(unsigned t) {
@@ -210,6 +218,7 @@ int pl_tick(void) {
     ((void (*)(void))R_SEQTICK)();
     if (t && t != pl.last + 1) pl_stopped();            /* not the tick after the last one: another start */
     pl.last = t;
+    pl_go(0);
     for (i = 0; i < pl.n; ) if (!--pl.end[i].left) pl_end(i); else i++;
     if (!pl.live) return 0;
     pl.now = pl_wrap(pl.now + 1);
@@ -227,10 +236,20 @@ ROM_STUB(pl_tick_stub, pl_tick);
 
 /* And this with each record that plays: a note, its end (velocity from 0x80) or something else. */
 int pl_note(unsigned char *r) {
+    struct se_hit h;
+    int on = r[4] && r[4] < 0x80;
     if (r[1] < 0x80) {
         if (pl.live) return 0;
-        if (se_known(r[3]) && SEQ_REC[0] == 1 && SEQ_REC[9] == 1) { pl_rec(r); return 0; }
-        if (se_known(r[3])) { if (r[4] && r[4] < 0x80) pl_hit(r); return 0; }
+        if (on) pl_go(r);
+        se_dec(&h, r);
+        if (r[3] == SE_ODDS) { if (pl_recs()) R_SEQREC(r); return 0; }    /* never sounds; kept by a recording */
+        if (h.x) {                                                        /* (a pitched hit has one too) */
+            if (on && se_waits(&h)) se_cp(&pl.wait, &h);
+            else if (!pl_recs()) { if (on) pl_hit(&h); }
+            else if (on) pl_rec(r, &h);
+            else pl_recend(r);
+            return 0;
+        }
     }
     pl_post(r);
     return 0;

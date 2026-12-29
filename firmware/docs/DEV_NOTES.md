@@ -3665,7 +3665,7 @@ generator makes is never the same twice, so its checks compare the machine's rec
 ## Step pitch: the sound (2026-12-29, in the emulator only)
 
 A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones. The design and what is still to come:
-[`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md). Only the sound is there: nothing on the panel sets a pitch yet.
+[`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md). Nothing on the panel sets a pitch yet.
 
 - **The way of a pitch.** Byte 3 of the hit's record -> byte 4 of the note event (0x0C0BBC54: `movi20 #255,r3` becomes `movu.b @(3,r8),r3`;
   note offs keep their 255) -> `chr_ptnpad`, which makes it `chr_step` while Roland's note handler runs -> `chr_play`, which leaves it in the
@@ -3680,3 +3680,21 @@ A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones.
   `chr_ptnpad` and `chop_sum` there by hand, before `pan_channels` and `chr_rseek`. The audio path's functions are the baseline's, byte for byte.
 - **The readers.** Of the ten CSmplCharge tables, eight are a pad's: WAV or AIFF, mono or stereo, forward or reverse. The object has its table's
   address at +0xC058. `tests/step_pitch.rs` plays all eight and checks which were used.
+
+## Step pitch: the pattern (2026-12-29, in the emulator only)
+
+Step entry reads, keeps, plays and writes the pitches (`steps/steps.h`, `steps/steps.c`). The update file is the same as before this.
+
+- **In the list, nothing else changes.** A hit has its pitch in a byte that was spare (`se_hit.p`); `x` and `rv` say what they did. Only the
+  file has another form for a pitched hit: `se_dec` and `se_rec` go from one to the other, and an unpitched hit is written as before, to the byte.
+- **The plain hit of a pitched ratchet comes first in its step**, in the list too (`se_setodds`). Without a pitch it still comes after the
+  ratchet's hit on the same tick. So a step's pitch is set with `se_setpitch`, which does its odds again, never by writing `p` alone.
+- **The record of chances** (byte 3 = 116) is in the file only. The player holds the plain hit until the next record (`pl.wait`), which has the
+  same tick; when none comes, it plays at the next tick, always. 1.07 drops the record as a second hit on the tick: it never sounds,
+  before the features menu has opened either.
+- **Recording over a pattern** with the plugin loaded keeps every record. Without it, 1.07 keeps one hit a pad and tick: the chances are lost, and the
+  ratchet's first hit. What is left always plays. (An unpitched ratchet should lose its plain hit in the same way: not tried.)
+- **A note's end has bytes 3 and 5 of its hit.** `pl_key` finds by them the end of a hit left out of a recording: a pitched step's hits all have the same byte 3.
+- **Half of a ratchet cleared on a finer grid** can leave a first hit with a ratchet's probability and no plain hit. With a pitch there is no room for
+  both: the file gets their product, which plays as often.
+- **Room.** 12,240 of the 12,288 bytes of the plugin's place are used. The pitch view needs a larger place.

@@ -2,8 +2,8 @@
 
 Each step of one of the sampler's own patterns at its own pitch, so that one sample on one pad plays a melody or a bass line.
 
-**State, 2026-12-29:** stage 1 of 4, the sound, is built and tested on the computer and in the emulator. **Not tried on a sampler.** Nothing
-on the panel sets a pitch yet: the tests' patterns are written by hand.
+**State, 2026-12-29:** stages 1 and 2 of 4, the sound and the pattern, are built and tested on the computer and in the emulator. **Not tried
+on a sampler.** Nothing on the panel sets a pitch yet: the tests' patterns are written by hand.
 
 ## Decided by the owner
 
@@ -26,7 +26,15 @@ pattern is recorded over.
 | 242 to 253 | +13 to +24: the value less 229 |
 | Anything else | The pad's own: 0 is a plain hit, the rest is step entry's probabilities |
 
-A step at pitch 0 will be written as today, with 0. 116 will mark step entry's record of chances (stage 2).
+A step at pitch 0 is written as before, to the byte. With a pitch, what step entry had in byte 3 goes to byte 5:
+
+| Byte 5 of a pitched hit | Meaning |
+|---|---|
+| 0 to 100 | The step's first hit, and the probability that the step plays |
+| 101 | A later hit of the same step |
+| 103 | The plain hit of a ratchet that has a probability of its own. It comes first in the step, and the record of chances is next |
+
+**The record of chances** is on the plain hit's pad and tick: byte 3 is 116, byte 4 is 1 + the step's probability, byte 5 the ratchet's. It never sounds.
 
 **Byte 5 must stay under 128.** From 128 on the pattern's first tick, 1.07 stops playing, or strikes the pad over and over.
 
@@ -45,12 +53,18 @@ How it is built: [DEV_NOTES](../../firmware/docs/DEV_NOTES.md), "Step pitch".
 On the computer (`test_poly.c`, `test_chop.c`): all 256 values of the byte; a plain hit and a pad played by hand after a pitched one; a
 start that is refused; loops; varispeed; chromatic sources in `MON` and `POL`, and a bank turned on or off while its pad sounds.
 
+On the computer (`test_steps.c`): each kind of ratchet with each kind of probability at eight pitches, written, read back and written again; the draws from the
+list and from the file, hit for hit; the pitch kept by ratchet, volume, probability, swing, tie and a finer grid; a full list; damaged files.
+
 In the emulator (`crates/four0four-next-machine/tests/step_pitch.rs`), from the sound alone:
 
 - WAV and AIFF, mono and stereo, forward and reverse, short and read from the card, at -24, -12, 0, +7 and +24, from the first tick on:
   within 3 cents, and no cycle of the tone shorter or longer than the others.
 - With varispeed, fixed and `PTN`, Time Modify, pan and loops; on a slice; on a chromatic bank's source.
 - With step entry loaded, recorded over by 1.07, and rendered.
+- A pitched ratchet with a probability, and a step that never plays: every hit before the features menu has opened, then as drawn, in pattern
+  mode and in the editor, from the first tick on. Edited and saved, the other steps are the same to the byte. Recorded over, all is kept.
+- The same file on stock 1.07: on time, at the pad's own pitch. Recording over it there keeps the pitches and loses the ratchet's chances.
 - Patterns without pitches, and chromatic ones, are the same to the sample as on the build before (`a_pattern_without_pitches_plays_as_before`).
 
 ## The card's limit
@@ -73,8 +87,8 @@ slower than its delay alone: only the SP-404A can say where it stands. Short sam
 ## Stages
 
 1. **The sound.** Built. Left: the SP-404A.
-2. **The pattern.** Step entry reads, keeps and writes pitches, next to probabilities and ratchets; tests on the computer.
+2. **The pattern.** Built. Step entry reads, keeps, plays and writes pitches, next to probabilities and ratchets.
 3. **The page.** The pitch view. `STEPS.PLG` needs 4 KB more of the sampler's memory.
 4. **The rest.** The manual, the change log, a render compared with what plays, backups, the robot's test, the release.
 
-Until stage 2, saving a pitched pattern in step entry loses its pitches and keeps its hits.
+Step entry of 3.20 and before still loses the pitches of a pattern it saves, and keeps its hits.

@@ -12,7 +12,7 @@ use four0four_next_machine::card::{Card, DEFAULT_SIZE};
 use four0four_next_machine::clock::ms;
 use four0four_next_machine::operate::{format_card, power_on, stock_import, wait};
 use four0four_next_machine::wav;
-use four0four_next_pads::Audio;
+use four0four_next_pads::{Audio, Pads};
 use render_kit::*;
 
 const PAD_INFO: &str = "ROLAND/SP-404SX/SMPL/PAD_INFO.BIN";
@@ -32,7 +32,9 @@ fn byte(k: i32) -> u8 {
 /// A hit of pad `on` (from 1; 13 is B1) for `len` ticks, `gap` ticks before the next record. None: a plain one.
 fn hit(gap: u8, on: u8, k: Option<i32>, len: u16) -> [u8; 8] {
     let [hi, lo] = len.to_be_bytes();
-    [gap, 46 + on, 0x40, k.map_or(0, byte), 127, 64, hi, lo]
+    // (Byte 5: 1.07's own, or that a pitched hit always plays.)
+    let rv = if k.is_some() { 100 } else { 64 };
+    [gap, 46 + on, 0x40, k.map_or(0, byte), 127, rv, hi, lo]
 }
 fn end(bars: u8) -> [[u8; 8]; 2] {
     [[0, 0x8C, 0, 0, 0, 0, 0, 0], [0, bars, 0, 0, 0, 0, 0, 0]]
@@ -417,17 +419,8 @@ fn a_pitched_pattern_recorded_over_edited_and_rendered() {
     melody_heard("rendered", &r[first(&r, 0)..], &UP);
 
     // Step entry's plugin loaded, in the features menu, and left: it hears each note before 1.07 now.
-    m.bus.knob(0, 0);
-    holding(&mut m, "FUNC", &["SUB PAD"]);
-    wait(&mut m, ms(1500)).unwrap();
-    m.bus.knob(0, 400);
-    until(&mut m, "5tP", 1000);
-    press(&mut m, &["REC"]);
-    wait(&mut m, ms(800)).unwrap();
-    for _ in 0..3 {
-        press(&mut m, &["CANCEL"]);
-        wait(&mut m, ms(500)).unwrap();
-    }
+    step_entry(&mut m);
+    leave(&mut m);
     melody_heard("step entry loaded", &heard(&mut m, 4), &UP);
 
     // 1.07 records A2 over it: the pitches stay.
@@ -446,6 +439,272 @@ fn a_pitched_pattern_recorded_over_edited_and_rendered() {
     };
     assert_eq!(on(1), UP.map(byte), "the pitches kept: {file:?}");
     assert_eq!(on(2), [0], "one hit recorded: {file:?}");
+}
+
+/// Step entry's pattern pads, from the Play page.
+fn step_entry(m: &mut Machine) {
+    m.bus.knob(0, 0);
+    holding(m, "FUNC", &["SUB PAD"]);
+    wait(m, ms(1500)).unwrap();
+    m.bus.knob(0, 400);
+    until(m, "5tP", 1000);
+    press(m, &["REC"]);
+    wait(m, ms(800)).unwrap();
+}
+/// Out of it, saving the pattern open, and of the menu.
+fn leave(m: &mut Machine) {
+    for t in [2000, 500, 500] {
+        press(m, &["CANCEL"]);
+        wait(m, ms(t)).unwrap();
+    }
+}
+
+/// A1, the pitched pad, and A2, on the last beat of each bar.
+const BLIPS: [f64; 2] = [2000.0, 700.0];
+
+/// These patterns, from A1 on, and a blip on each of the two pads.
+fn blips(update: &Build, patterns: &[Vec<[u8; 8]>]) -> Machine {
+    let mut card =
+        format_card(&update.update, Card::formatted_on_pc(DEFAULT_SIZE).unwrap()).unwrap();
+    if !update.files.is_empty() {
+        update.install(&mut card);
+    }
+    let mut on = Pads::open(&mut card).unwrap();
+    for (name, hz) in ["A1", "A2"].into_iter().zip(BLIPS) {
+        let w = hz * std::f64::consts::TAU / 44_100.0;
+        let x: Vec<i16> = (0..2000)
+            .map(|i| match i {
+                0..529 => ((f64::from(i) * w).sin() * 9000.0) as i16,
+                _ => 0, // (so that it is silent again before its end)
+            })
+            .collect();
+        on.import(pad(name), &Audio::from_samples(44_100, 1, &x))
+            .unwrap();
+    }
+    drop(on);
+    for (n, p) in (1..).zip(patterns) {
+        put_records(&mut card, n, p);
+    }
+    power(update, card)
+}
+
+/// What each bar plays, the first one's first tick included: A1's hits, as their ticks (to the nearest two: 1.07 starts a
+/// pattern's first half a tick late) and semitones, up to A2's.
+fn bars(v: &[Frame]) -> Vec<Vec<(i64, i64)>> {
+    let (mut all, mut bar, mut at) = (vec![], vec![], 0);
+    while let Some(n) = v[at..].iter().position(|f| *f != [0, 0]) {
+        let from = at + n;
+        let quiet = v[from..]
+            .windows(176)
+            .position(|w| w.iter().all(|f| *f == [0, 0]));
+        let Some(n) = quiet else { break };
+        at = from + n;
+        let x: Vec<f64> = v[from..at].iter().map(|f| f64::from(f[0])).collect();
+        let rises: Vec<f64> = (1..x.len())
+            .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+            .map(|i| i as f64 - x[i] / (x[i] - x[i - 1]))
+            .collect();
+        let turns = rises.len() - 1;
+        let hz = 44_100.0 * turns as f64 / (rises[turns] - rises[0]);
+        if (hz / BLIPS[1] - 1.0).abs() < 0.03 {
+            let tick =
+                |f: usize| (144.0 - (from - f) as f64 * 48.0 / BEAT as f64).round() as i64 * 2;
+            all.push(bar.drain(..).map(|(f, k)| (tick(f), k)).collect());
+        } else {
+            bar.push((from, (12.0 * (hz / BLIPS[0]).log2()).round() as i64));
+        }
+    }
+    all
+}
+
+/// A bar of A1: on beat 1 a ratchet of four at +7 with these chances (that the step sounds, that its ratchet does), its
+/// plain hit first; on beat 2 a hit at -12 that never sounds; on beat 3 one at +5. A2 on beat 4.
+fn chances(sound: u8, ratchet: u8) -> Vec<[u8; 8]> {
+    let with = |gap, k, odds, len| {
+        let mut r = hit(gap, 1, Some(k), len);
+        r[5] = odds;
+        r
+    };
+    let mut p = vec![
+        with(0, 7, 103, 24),
+        [0, 47, 0x40, 116, 1 + sound, ratchet, 0, 24],
+    ];
+    p.extend([6, 6, 6, 78].map(|gap| with(gap, 7, 101, 6)));
+    p.extend([with(96, -12, 0, 24), hit(96, 1, Some(5), 24)]);
+    p.push(hit(96, 2, None, 24));
+    p.extend(end(1));
+    p
+}
+const RATCHET: [(i64, i64); 4] = [(0, 7), (6, 7), (12, 7), (18, 7)];
+/// All of it, as when nothing is drawn.
+fn every_hit() -> Vec<(i64, i64)> {
+    [&RATCHET[..], &[(96, -12), (192, 5)]].concat()
+}
+
+#[track_caller]
+fn each_bar(what: &str, v: &[Frame], at_least: usize, want: &[(i64, i64)]) {
+    let heard = bars(v);
+    assert!(heard.len() >= at_least, "{what}: {heard:?}");
+    for (i, bar) in heard.iter().enumerate() {
+        assert_eq!(bar, want, "{what}, bar {}", i + 1);
+    }
+}
+
+/// Pattern `n`'s notes on the card but for A2's, without the time to the next and the bit of a hit just recorded.
+fn notes(m: &mut Machine, n: u8) -> Vec<[u8; 7]> {
+    let file = contents(m)
+        .read_file(&format!("/ROLAND/SP-404SX/PTN/PTN{n:05}.BIN"))
+        .unwrap();
+    file.chunks(8)
+        .take_while(|r| r[1] != 0x8C)
+        .filter(|r| r[1] < 0x80 && r[1] != 48)
+        .map(|r| [r[1], r[2] & 0x3F, r[3], r[4], r[5], r[6], r[7]])
+        .collect()
+}
+
+/// 1.07 records a hit of A2 over pattern `n`, from the Play page and back.
+#[track_caller]
+fn record_over(m: &mut Machine, n: u8) {
+    let markers = |m: &mut Machine| {
+        let path = format!("/ROLAND/SP-404SX/PTN/PTN{n:05}.BIN");
+        let file = contents(m).read_file(&path).unwrap();
+        file.chunks(8).filter(|r| r[1] == 48).count()
+    };
+    let was = markers(m);
+    press(m, &["PATTERN SELECT", "REC", &n.to_string(), "REC"]);
+    wait(m, ms(5000)).unwrap();
+    press(m, &["2"]);
+    wait(m, ms(2500)).unwrap();
+    press(m, &["CANCEL"]);
+    wait(m, ms(3000)).unwrap();
+    press(m, &["PATTERN SELECT"]);
+    wait(m, ms(500)).unwrap();
+    assert_eq!(markers(m), was + 1, "not recorded");
+}
+
+#[test]
+fn a_pitched_ratchet_and_its_probabilities() {
+    let Some(build) = build() else { return };
+    let patterns = [chances(100, 0), chances(0, 50), chances(100, 50)];
+    let mut m = blips(build, &patterns);
+    // Before the features menu has opened: every hit, at its pitch.
+    each_bar("from power-on", &played(&mut m, 1, 4.2), 2, &every_hit());
+    step_entry(&mut m);
+    leave(&mut m);
+    let plain = [(0, 7), (192, 5)];
+    each_bar("the plain hit", &played(&mut m, 1, 4.2), 2, &plain);
+    each_bar("silent", &played(&mut m, 2, 4.2), 2, &[(192, 5)]);
+    let some = bars(&played(&mut m, 3, 9.8));
+    let full = [&RATCHET[..], &[(192, 5)]].concat();
+    let count = |of: &[(i64, i64)]| some.iter().filter(|b| *b == of).count();
+    println!(
+        "{} bars: {} full, {} plain",
+        some.len(),
+        count(&full),
+        count(&plain)
+    );
+    assert!(
+        some.len() >= 4 && count(&full) > 0 && count(&plain) > 0,
+        "{some:?}"
+    );
+    assert_eq!(count(&full) + count(&plain), some.len(), "{some:?}");
+}
+
+#[test]
+fn a_pitched_pattern_in_the_editor() {
+    let Some(build) = build() else { return };
+    let before = chances(100, 0);
+    let mut m = blips(build, std::slice::from_ref(&before));
+    step_entry(&mut m);
+    press(&mut m, &["1"]);
+    wait(&mut m, ms(1000)).unwrap();
+    let edited = |m: &mut Machine| {
+        m.bus.wsp.take_output();
+        press(m, &["REC"]);
+        wait(m, ms(4200)).unwrap();
+        let v = m.bus.wsp.take_output();
+        press(m, &["REC"]);
+        wait(m, ms(500)).unwrap();
+        v
+    };
+    each_bar("in the editor", &edited(&mut m), 2, &[(0, 7), (192, 5)]);
+    // Step 5's probability up to 100, and two hits instead of one.
+    m.bus.button(b("5"), true);
+    wait(&mut m, ms(150)).unwrap();
+    for (knob, to) in [(0, 1023), (1, 60)] {
+        m.bus.knob(knob, 500);
+        wait(&mut m, ms(200)).unwrap();
+        m.bus.knob(knob, to);
+        wait(&mut m, ms(300)).unwrap();
+    }
+    m.bus.button(b("5"), false);
+    wait(&mut m, ms(150)).unwrap();
+    let want = [(0, 7), (96, -12), (108, -12), (192, 5)];
+    each_bar("edited", &edited(&mut m), 2, &want);
+    leave(&mut m);
+    each_bar("saved", &played(&mut m, 1, 4.2), 2, &want);
+    // On the card: the rest as it was, to the byte.
+    let was: Vec<_> = before
+        .iter()
+        .filter(|r| r[1] == 47)
+        .map(|r| [r[1], r[2] & 0x3F, r[3], r[4], r[5], r[6], r[7]])
+        .collect();
+    let is = notes(&mut m, 1);
+    assert_eq!(is.len(), was.len() + 1, "{is:?}");
+    assert_eq!(is[..6], was[..6]);
+    assert_eq!(is[8], was[7]);
+    for r in &is[6..8] {
+        assert_eq!(*r, [47, 0, byte(-12), 127, 100, 0, 6]);
+    }
+}
+
+/// Recorded over by 1.07, with the features menu opened before: every record of the step is in the new file, the chances
+/// of its ratchet too, and it plays as before.
+#[test]
+fn recording_over_keeps_the_pitches_and_their_chances() {
+    let Some(build) = build() else { return };
+    let mut m = blips(build, &[chances(100, 0), chances(0, 50)]);
+    step_entry(&mut m);
+    leave(&mut m);
+    for n in [1, 2] {
+        let was = notes(&mut m, n);
+        record_over(&mut m, n);
+        let is = notes(&mut m, n);
+        assert_eq!(is, was, "pattern {n}");
+        // (The hit of A2 just recorded cuts a bar in two: only what is played is compared, not when.)
+        let heard: Vec<i64> = bars(&played(&mut m, n, 6.2))
+            .concat()
+            .iter()
+            .map(|(_, k)| *k)
+            .collect();
+        let count = |k: i64| heard.iter().filter(|x| **x == k).count();
+        assert!(count(5) >= 2, "{heard:?}");
+        let sevens = if n == 1 { count(5) } else { 0 };
+        assert!(count(7).abs_diff(sevens) <= 1, "{heard:?}");
+        assert_eq!(count(5) + count(7), heard.len(), "{heard:?}");
+    }
+}
+
+/// Stock 1.07 plays the same file on time, from its first tick on, each hit at the pad's own pitch; and may record over it.
+#[test]
+fn a_pitched_pattern_on_the_stock_sampler() {
+    let path = common::root().join("official/sp404sx_sys_v107/sp404sx_up.bin");
+    let Ok(update) = std::fs::read(path) else {
+        return;
+    };
+    let stock = Build {
+        update,
+        files: vec![],
+    };
+    let mut m = blips(&stock, &[chances(100, 0)]);
+    let want: Vec<_> = every_hit().iter().map(|(t, _)| (*t, 0)).collect();
+    each_bar("stock", &played(&mut m, 1, 4.2), 2, &want);
+    let was = notes(&mut m, 1);
+    record_over(&mut m, 1);
+    // Of two hits of a pad on one tick it keeps the first: the chances go, and the ratchet's first hit. What is left always
+    // plays, on 404Next too (`test_pitch_damaged` in test_steps.c).
+    let left: Vec<_> = [&was[..1], &was[3..]].concat();
+    assert_eq!(notes(&mut m, 1), left);
 }
 
 /// The sounds of a recording: what is between silences of 20 ms or more.
