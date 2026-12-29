@@ -12,7 +12,7 @@ still shows `3.20`.
 - **Step entry, pitch:** TIME/BPM, then hold a step and turn CTRL 3, for the pitch of each step, -24 to +24 semitones. Kept in the pattern, and heard in
   pattern mode, in a render and after a backup. An SP-404 without 404Next plays such a pattern at the pads' own pitch.
 - **Patterns, long samples made faster** (a step's pitch, varispeed): their hits no longer wait for the card. They came up to 25 ms late, two octaves up.
-  Tested in the emulator only so far.
+  Measured on an SP-404A for a step's pitch; for varispeed, in the emulator only.
 - **Drums:** a pad that plays while a pattern is put on a pad could have very short holes. It goes on without any.
 - **Drums:** with many pads playing, the heaviest patterns could leave no time for the buttons. The bass, then the drums, now give way, and the
   display shows `CPU`.

@@ -3710,7 +3710,7 @@ A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones.
 - **On the SP-404A** (2026-12-29, the robot): right to the cent. A long sample two octaves up started late, 9 ms in mono and 25 in stereo. In the
   emulator, 4 ms for each piece (`sdhi.latency`) gives this card's figures.
 
-## Step pitch: the late start (2026-12-29, in the emulator only)
+## Step pitch: the late start (2026-12-29)
 
 A pattern's hit that has to wait for the card is put on after its first block (`core/late.c`).
 
@@ -3725,6 +3725,8 @@ A pattern's hit that has to wait for the card is put on after its first block (`
   to 2, where two blocks made are 1. That may be the repeat heard in its notes, put down to the card then.
 - **Every hit of a pattern, not only pitched ones.** On a pad with varispeed, its plain hits would else come 10 ms after its pitched ones.
 - **Not in reverse, in full.** The first block itself is read from the card: 45 ms late became 19, in stereo at +24.
+- **On the SP-404A** (2026-12-29, the robot's second run): at +24, 1 ms after its place in stereo (25 before) and 2 ms ahead in mono (9 after, before). No
+  block lost, all 15 checks good. Reverse, varispeed and fast repeats: in the emulator only.
 - **Room.** 408 bytes, 380 of them in gaps before anchors (596 bytes, 216 now). 8 bytes of RAM, after all other. The audio path's functions are the baseline's,
   byte for byte: the hooks' two literals changed, nothing else.
 

@@ -4,7 +4,7 @@ Each step of one of the sampler's own patterns at its own pitch, so that one sam
 
 **State, 2026-12-29:** all is built, manual included, and tested on an SP-404A by [a robot](hardware-test-step-pitch.md): the pitches, the view and
 the files are right. For long samples there is a limit to [how many play high at once](#the-cards-limit). They also
-[started late two octaves up](#a-late-start): fixed since, in the emulator only. **Not judged by ear yet.**
+[started late two octaves up](#a-late-start): fixed, and confirmed by a second run. **Not judged by ear yet.**
 
 ## Decided by the owner
 
@@ -108,26 +108,27 @@ slower than its delay alone. Short samples, up to about 0.4 s stereo or 0.7 s mo
 
 ### A late start
 
-Fixed in the emulator (2026-12-29), **not tried on a sampler yet.**
+Fixed 2026-12-29, and measured on the SP-404A the same day, by the robot's second run.
 
 1.07's voice start makes two blocks of 4096 frames before the note sounds, and two more after. The higher the note, the more of the sample they take. The
 second one of a long sample then needs the card, several times. How late a note came on the SP-404A, after its place in the pattern, for a sample of two
-seconds, and with the change in the emulator, with a card that takes 4 ms for each piece (before the change it gave the SP-404A's figures, to 2 ms):
+seconds, before and after the change:
 
 | | -24 | -12 | 0 | +7 | +12 | +24 |
 |---|---|---|---|---|---|---|
 | Mono, SP-404A, before | 0 ms | -2 | -5 | 0 | 0 | 9 |
 | Stereo, SP-404A, before | -2 | -2 | -4 | 7 | 9 | **25** |
-| Mono, now | 0 | -3 | -5 | -2 | -1 | -3 |
-| Stereo, now | -3 | -3 | -4 | -3 | -3 | -2 |
+| Mono, SP-404A, now | 0 | -3 | -5 | 0 | 0 | -2 |
+| Stereo, SP-404A, now | -3 | -2 | -4 | -2 | -1 | **1** |
 
-The first note is the reference. Now a pattern's hit that has to wait for the card sounds after its first block, which lasts 93 ms and is in memory. The others are
+The first note is the reference. The emulator gives the same to 3 ms, with a card that takes 4 ms for each piece. Now a pattern's hit that has to wait for the card sounds after its first block, which lasts 93 ms and is in memory. The others are
 made while it plays. It goes for every hit of a pattern on a long sample made faster, by its step's pitch or by varispeed. The sound is the same to the
 sample. Not for a pad played by hand, nor a `POL` bank's notes: they start as before.
 
-- In reverse the first block needs the card too: 19 ms late in stereo at +24, 45 before.
+- In reverse the first block needs the card too (emulator only, as varispeed): 19 ms late in stereo at +24, 45 before.
 - Two pads on the same tick start one after the other, as before.
-- As many long pads play whole as before, and hits that follow each other fast hold as well or better, up to 5 ms for each piece. Beyond, the card is
+- As many long pads play whole as before: the limits above are the same in the SP-404A's two runs. Past them, 8 mono pads an octave up gave 4 whole in
+  the first run and 2 in the second: one run each, so it may be chance. In the emulator, hits that follow each other fast hold as well or better, up to 5 ms for each piece. Beyond, the card is
   too slow for them either way.
 
 How it is built: [DEV_NOTES](../../firmware/docs/DEV_NOTES.md), "Step pitch: the late start".
@@ -138,6 +139,6 @@ How it is built: [DEV_NOTES](../../firmware/docs/DEV_NOTES.md), "Step pitch: the
 2. **The pattern.** Built. Step entry reads, keeps, plays and writes pitches, next to probabilities and ratchets.
 3. **The page.** Built. The pitch view. `STEPS.PLG` has 4 KB more, from the sidechain's place: 1.07's heap is as it was.
 4. **The rest.** Built: the manual, the change log, a render compared with what plays, backups, the robot's test, done on the
-   SP-404A. Left: the late start's fix on the SP-404A, to listen, and the release, with the bass.
+   SP-404A. Left: to listen, and the release, with the bass.
 
 Step entry of 3.20 and before still loses the pitches of a pattern it saves, and keeps its hits.

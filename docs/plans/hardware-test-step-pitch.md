@@ -4,12 +4,12 @@ A robot does most of it: a file on the card that presses the buttons and turns t
 on the computer then reads the result, and measures the pitches. It is the robot of [the steps' test](hardware-test-steps.md), with
 another script.
 
-**Done on an SP-404A, 2026-12-29:** `End`. The pitches are right to the cent, the view, the changes while it plays and the recording over a pattern too, and
+**Done on an SP-404A, 2026-12-29, twice:** `End`. The second run, with the notes at +24 put on time: all 15 checks good. The first one: The pitches are right to the cent, the view, the changes while it plays and the recording over a pattern too, and
 no block of sound was lost. Parts 1 and 7 were `DIFFERENT`: the notes at +24 came late, 25 ms in stereo, and the check allows 15
 ([A late start](step-pitch-milestone.md#a-late-start)). Parts 5 and 6:
 [the card's limit](step-pitch-milestone.md#the-cards-limit).
 
-**Left:** the robot again with the build that puts them on time: all is good in the emulator, on both cards. Then section 3, by ear.
+**Left:** section 3, by ear.
 
 The machine gets an update: the pitch is played by the update file, not by a plugin. The version screen shows `3.20` with both: this
 build has no number of its own. Step pitch is released with the bass, so the build to test is the one with both of them, once
