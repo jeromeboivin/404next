@@ -4,7 +4,7 @@ A bass synthesizer in the drums plugin: a line of 16 steps for each of the drums
 [the manual](../manual/15-bass.md). This is how it is built, what was checked, and what was not.
 
 **State, 2026-12-29:** built, tested on the computer and in the emulator. **Not heard on a sampler, and not judged by ear yet.** The
-hardware test is [here](hardware-test-bass.md).
+[test on the machine](hardware-test-bass.md), with a robot, is ready.
 
 ## Where it is
 
@@ -82,6 +82,10 @@ the recording.
 - **In the emulator** (`crates/four0four-next-machine/tests/bass.rs`): the page, the file, the renders, the effect. The sampler's code makes the same sound as the
   computer's, 70 dB down or better.
 - **The drums without a bass line** give the same bytes as before.
+
+- **By the test robot, in the emulator:** the whole hardware test. It found that a pad that plays could have a hole of up to a block as a render
+  ended, with the drums alone too, but more often with a bass. Corrected in the host's import (`firmware/docs/DEV_NOTES.md`, "The generator's
+  test, and what it found").
 
 ## Not checked
 

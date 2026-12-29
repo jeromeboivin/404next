@@ -1,0 +1,291 @@
+# What the test robot does for the bass (docs/plans/hardware-test-bass.md): what the processor has left with the heaviest drums and
+# bass, what is heard as it plays, and what a render puts on a pad, dry and through an effect. Made into /404NEXT/ROBOT.IN by
+# robot-script.py, which has the words. The card's patterns: hardware_kit.rs, `bass`.
+
+wait 1000                       # out of the menu the robot was started from
+leave
+
+macro drums KEY SHOWS           # the drums' page, on this pattern
+  feature DRU
+  hold PTN: KEY
+  until SHOWS 3000
+macro side KEY SHOWS            # the same, on the bass's side
+  feature DRU
+  hold PTN: KEY
+  wait 1000
+  press LOFI
+  until SHOWS 3000
+macro heavy N KEY SHOWS         # two bars of it: the time each block takes, and those that are lost
+  hold PTN: KEY
+  until SHOWS 3000
+  press SUB
+  wait 500
+  clock
+  load
+  wait 4000
+  load N
+  clock N
+  press SUB
+  wait 1500
+macro play N                    # three seconds from the start, then stopped
+  wait 2500
+  rec 3000 mono
+  press SUB
+  wait 3200
+  press SUB
+  wait 2500
+  save N
+macro alone PAD SHOWS           # the bass line alone, one round, on this pad of bank B
+  hold EXT: RESAMPLE
+  wait 800
+  press B PAD
+  until SHOWS 2000
+  press REC
+  until don 60000
+  wait 2500
+macro both PAD SHOWS            # drums and bass
+  press RESAMPLE
+  wait 800
+  press B PAD
+  until SHOWS 2000
+  press REC
+  until don 60000
+  wait 2500
+
+part 1                          # a backup has the bass's file
+hold FUNC: 6
+press 1 REC
+wait 20000
+press CANCEL
+wait 500
+
+part 2                          # the processor: the heaviest drums alone, then with two waves, acid and a supersaw
+drums 6 P_6
+wait 4000
+heavy 1 6 P_6
+heavy 2 9 P_9
+heavy 3 10 P10
+heavy 4 11 P11
+leave
+else
+  leave
+  quiet
+end
+
+part 3                          # the same while twelve pads ring
+press B C 1 2 3 4 5 6 7 8 9 10 11 12
+wait 500
+drums 6 P_6
+heavy 5 6 P_6
+heavy 6 9 P_9
+heavy 7 10 P10
+heavy 8 11 P11
+leave
+press 1 2 3 4 5 6 7 8 9 10 11 12
+wait 1000
+peak 2 500
+press A
+else
+  leave
+  quiet
+  press 1 2 3 4 5 6 7 8 9 10 11 12
+  press A
+end
+
+part 4                          # the lines as they play, without drums
+drums A P13
+play 1
+hold PTN: B
+until P14 2000
+play 2
+hold PTN: C
+until P15 2000
+play 3
+leave
+else
+  leave
+  quiet
+end
+
+part 5                          # and as they are rendered
+side A b13
+alone 1 b_1
+hold PTN: B
+until b14 2000
+alone 2 b_2
+hold PTN: C
+until b15 2000
+alone 3 b_3
+hold PTN: 11
+until b11 2000
+clock
+both 4 b_4
+clock 9
+leave
+else
+  press CANCEL CANCEL
+  wait 1000
+  leave
+  quiet
+end
+
+part 6                          # a chance is drawn again for each of eight rounds
+side 12 b12
+hold EXT: RESAMPLE
+wait 800
+press B 5
+until b_5 2000
+turn 1 127
+until n_8 1000
+wait 1200
+press REC
+until don 90000
+wait 2500
+leave
+else
+  press CANCEL CANCEL
+  wait 1000
+  leave
+  quiet
+end
+
+part 7                          # a line written on the page
+side D b16
+press REC
+wait 500
+press 1 4 7 10
+hold 1: 3                       # held to step 3
+down 4
+wait 150
+turn 1 127
+until d.-3 1000
+turn 3 64
+until P50 1000
+up 4
+wait 150
+hold E: 4                       # an accent
+hold LENGTH: 7                  # a slide
+press 10                        # off again
+hold EXT: C                     # the acid sound
+until ACd 1000
+wait 1200
+turn 1 60
+turn 2 100
+press REC
+wait 2500
+leave
+else
+  leave
+  quiet
+end
+
+part 8                          # muted, then back
+side A b13
+hold LOFI: SUB
+until oFF 1000
+wait 1200
+both 6 b_6
+hold LOFI: SUB
+until on_ 1000
+wait 1200
+leave
+else
+  press CANCEL CANCEL
+  wait 1000
+  leave
+  quiet
+end
+
+part 9                          # a steady tone, read from the card, while a render is made
+press B A 1                     # B first: a bank's button pressed again goes to F to J
+wait 1000
+drums 11 P11
+clock
+rec 3000 mono
+both 7 b_7
+clock 10
+leave
+press 1
+wait 1000
+save 0
+else
+  leave
+  quiet
+  press 1
+end
+
+macro switch NAME               # an effect on or off: the button acts on the current pad, which a render changes, so A1 again
+  press B A 1
+  wait 300
+  press 1
+  wait 500
+  press NAME
+  wait 500
+macro effect NAME               # on, with its knobs in the middle
+  switch NAME
+  turn 1 64
+  turn 2 64
+  turn 3 64
+
+part 10                         # through the delay: the line alone, then the heaviest
+effect DELAY
+side A b13
+clock
+alone 8 b_8
+clock 11
+hold PTN: 11
+until b11 2000
+clock
+both 9 b_9
+clock 12
+leave
+switch DELAY
+else
+  press CANCEL CANCEL
+  wait 2000
+  leave
+  quiet
+  switch DELAY
+end
+
+part 11                         # through the filter
+effect FILTER
+side B b14
+clock
+alone 10 b10
+clock 13
+leave
+switch FILTER
+else
+  press CANCEL CANCEL
+  wait 2000
+  leave
+  quiet
+  switch FILTER
+end
+
+part 12                         # both effects off: dry again, with a sound part 7 left alone. Then the generator, which must leave the bass alone
+side B b14
+heap 1
+alone 11 b11
+press LOFI
+wait 500
+press MARK
+until P14 20000
+press SUB
+wait 3000
+press SUB
+wait 1000
+press CANCEL
+wait 1500
+heap 2
+leave
+wait 1000
+peak 1 500
+else
+  press CANCEL CANCEL
+  leave
+  quiet
+end
+
+finish

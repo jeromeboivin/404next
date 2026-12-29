@@ -27,8 +27,12 @@
                came, and how often 1.07 restarted its streams, into the results
      HEAP  15  a = a name: the largest piece of memory that 1.07 would give, into the results
      QUIET 16  stops the drums if they play: for what comes after a part that failed
+     LOAD  17  a = 0: starts; a = a name: how long 1.07's mixer and what is hooked to it took of the blocks since then, the
+               longest, all together, how many blocks, and how many took over 92 % of one, into the results. With the
+               plugin's page open already, or its part isn't counted
    ROBOT.OUT: "RBO1", then records of 8 bytes: the operation, a, the record's number, a word. PART; PEAK its level; UNTIL,
-   a failure, with what the display showed; LEAVE and SAVE, failures; CLOCK four times, ms, us and two counts; HEAP, bytes; END, the parts
+   a failure, with what the display showed; LEAVE and SAVE, failures; CLOCK four times, ms, us and two counts; LOAD four times, the clock's counts (3023.4 a block), twice, and two
+   numbers of blocks; HEAP, bytes; END, the parts
    that failed.
 
    Tasks: the records run in the UI task, from its knob scan every 10 ms, on every page; the card and the memory in the
@@ -52,7 +56,7 @@ typedef void (*streamfn)(void *stream);
 #define STREAM_FN (*(streamfn volatile *)0x0C179338)
 #define BLOCK     32
 
-enum { O_KEY = 1, O_KNOB, O_WAIT, O_UNTIL, O_REC, O_SAVE, O_PEAK, O_LEAVE, O_MASH, O_PART, O_ELSE, O_WATCH, O_END, O_CLOCK, O_HEAP, O_QUIET };
+enum { O_KEY = 1, O_KNOB, O_WAIT, O_UNTIL, O_REC, O_SAVE, O_PEAK, O_LEAVE, O_MASH, O_PART, O_ELSE, O_WATCH, O_END, O_CLOCK, O_HEAP, O_QUIET, O_LOAD };
 enum { R_IDLE, R_READY, R_RUN, R_OVER };
 enum { J_NONE, J_ROOM, J_WAV, J_LOG, J_HEAP };                       /* what the tick is asked for */
 
@@ -65,6 +69,7 @@ enum { J_NONE, J_ROOM, J_WAV, J_LOG, J_HEAP };                       /* what the
    a block, round every 15.7 ms. */
 #define CMT(o)    (*(volatile unsigned short *)(0xFFFEC000u + (o)))
 #define PER_BLOCK 3023u
+#define TOO_LONG  (PER_BLOCK * 92u / 100u)                   /* a block longer than this may be lost (docs/plans/drums-performance.md) */
 #define RESTARTS  (*(volatile unsigned *)0x0C137934)         /* 1.07's audio task adds 1 */
 
 struct op { unsigned char op, a; unsigned short b; unsigned c; };
@@ -99,6 +104,22 @@ static struct {
 } au;
 
 #define WAV_HEAD 44
+
+/* LOAD: around 1.07's mixer and every hook, first in their chain. In the audio interrupt. */
+static struct { volatile unsigned longest, sum, blocks, over; } ld;
+static struct mixhook ld_link;
+static __attribute__((used)) void ld_take(void *voices, int n) {
+    unsigned short t = CMT(0xA);
+    ld_link.next(voices, n);
+    t = (unsigned short)(CMT(0xA) - t);
+    if (t > ld.longest) ld.longest = t;
+    if (t > TOO_LONG) ld.over++;
+    ld.sum += t;
+    ld.blocks++;
+}
+ROM_STUB(ld_stub, ld_take);
+static struct mixhook ld_link = { (mixfn)ld_stub, (mixfn)MIXER };
+static void clock_on(void) { CMT(8) = 0; CMT(0xC) = 0xFFFF; CMT(0) |= 2; }
 
 /* The block 1.07 has just mixed, every hook's part in it: the four stereo buses together. */
 static __attribute__((used)) void au_take(void *stream) {
@@ -338,7 +359,7 @@ static int run(const struct op *o) {
     case O_ELSE: if (!r.bad) r.pc += o->b; return 1;
     case O_CLOCK:
         if (!o->a) {
-            CMT(8) = 0; CMT(0xC) = 0xFFFF; CMT(0) |= 2;
+            clock_on();
             au.counts = au.lost = au.worst = au.before = 0;
             au.restarts = RESTARTS;
             au.timing = 1;
@@ -361,6 +382,19 @@ static int run(const struct op *o) {
             const struct drums_api *d = PLG(PG_DRUMS)->api;
             if (d->playing()) d->play(0);
         }
+        return 1;
+    case O_LOAD:
+        if (!o->a) {
+            clock_on();
+            ld.longest = ld.sum = ld.blocks = ld.over = 0;
+            mix_link(&ld_link);
+            return 1;
+        }
+        mix_unlink(&ld_link);
+        note(O_LOAD, o->a, ld.longest);
+        note(O_LOAD, o->a, ld.sum);
+        note(O_LOAD, o->a, ld.blocks);
+        note(O_LOAD, o->a, ld.over);
         return 1;
     case O_WATCH: au.quiet = 0; au.watch = o->b; if (o->b) au_on(); else au_off(); return 1;
     }
