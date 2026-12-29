@@ -317,12 +317,15 @@ static int se_put(struct se *s, int p, unsigned t0, unsigned step, unsigned off,
     return se_setodds(s, p, t0, step, off, sound, ratchet);
 }
 /* The step at pitch q (-24..24): its odds again, as the plain hit's place depends on it. As se_put. */
-static inline int se_setpitch(struct se *s, int p, unsigned t0, unsigned step, unsigned off, int q) {
+static int se_setpitch(struct se *s, int p, unsigned t0, unsigned step, unsigned off, int q) {
     int sound, ratchet;
     se_odds(s, p, t0, step, &sound, &ratchet);
     se_set(s, p, t0, step, 0, q);
     return se_setodds(s, p, t0, step, off, sound, ratchet);
 }
+
+/* The pitch at a knob's place (0..127): -24..24, 0 in the middle with a margin. */
+static int se_turned(int v) { return v < 61 ? v * 24 / 61 - 24 : v < 67 ? 0 : (v - 67) * 24 / 61 + 1; }
 
 /* Whether a hit plays, from its bytes 3 and 5: d is what its pad's last step drew (bit 0 it sounds, bit 1 its
    ratchet), kept from one hit of the step to the next; a and b are two draws, 0..99. */

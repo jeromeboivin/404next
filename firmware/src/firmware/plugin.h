@@ -20,7 +20,8 @@
 
 #define PLG_VERSION 7u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
                                         after a Backup Load. 4: a fifth slot. 5: two more; one
-                                        plugin may open and use another. 6: a larger sixth slot. 7: a larger fourth */
+                                        plugin may open and use another. 6: a larger sixth slot. 7: a larger fourth, and
+                                        4 KB of the second's for the third */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
 enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_GENERATE, PG_CONVERT, PG_N };
@@ -142,6 +143,7 @@ typedef int (*evfn)(void *page, struct event *e);
 #define BTN_REC    32
 #define BTN_CANCEL 34
 #define BTN_LEVEL  39            /* START/END/LEVEL */
+#define BTN_BPM    40            /* TIME/BPM */
 #define KNOB_CTRL1 0
 #define KNOB_CTRL2 1
 #define KNOB_CTRL3 2
@@ -150,6 +152,7 @@ typedef int (*evfn)(void *page, struct event *e);
 #define LED_LENGTH 14
 #define LED_QTZ    15
 #define LED_PTN    16
+#define LED_BPM    21
 #define LED_LEVEL  22
 #define LED_HOLD   48
 #define LED_PAD    49            /* pads 1..12: LEDs 49..60 */

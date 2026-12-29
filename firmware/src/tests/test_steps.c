@@ -457,6 +457,19 @@ static void test_pitch(void) {
     }
 }
 
+/* CTRL 3 in the pitch view: every pitch, two places or more each, in order; 0 in the middle, with a margin. */
+static void test_pitch_knob(void) {
+    int v, k, was = -25, n = 2;
+    for (v = 0; v < 128; v++) {
+        k = se_turned(v);
+        CHECK(k == was || k == was + 1);
+        if (k == was) n++; else { CHECK(n >= 2); n = 1; }
+        was = k;
+        if (v >= 61 && v <= 66) CHECK(k == 0);
+    }
+    CHECK(was == 24 && n >= 2 && se_turned(0) == -24);
+}
+
 /* Everything else done to a step keeps its pitch. */
 static void test_pitch_kept(void) {
     struct se s = pat(1), r;
@@ -524,7 +537,7 @@ static void test_path(void) {
 }
 
 int main(void) {
-    test_div(); test_list(); test_steps(); test_swing(); test_file(); test_other_notes(); test_slices(); test_motifs(); test_volume(); test_odds(); test_odds_file(); test_pitch_bytes(); test_pitch(); test_pitch_kept(); test_pitch_damaged(); test_path();
+    test_div(); test_list(); test_steps(); test_swing(); test_file(); test_other_notes(); test_slices(); test_motifs(); test_volume(); test_odds(); test_odds_file(); test_pitch_bytes(); test_pitch(); test_pitch_knob(); test_pitch_kept(); test_pitch_damaged(); test_path();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

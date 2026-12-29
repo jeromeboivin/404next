@@ -12,6 +12,7 @@ use four0four_next_machine::card::{Card, DEFAULT_SIZE};
 use four0four_next_machine::clock::ms;
 use four0four_next_machine::operate::{format_card, power_on, stock_import, wait};
 use four0four_next_machine::wav;
+use four0four_next_pads::pattern::Pattern;
 use four0four_next_pads::{Audio, Pads};
 use render_kit::*;
 
@@ -705,6 +706,219 @@ fn a_pitched_pattern_on_the_stock_sampler() {
     // plays, on 404Next too (`test_pitch_damaged` in test_steps.c).
     let left: Vec<_> = [&was[..1], &was[3..]].concat();
     assert_eq!(notes(&mut m, 1), left);
+}
+
+/// Pattern A1 open in step entry, on the first page, with these pads.
+fn editing(build: &Build, sounds: &[Sound]) -> Machine {
+    let mut m = power(build, card(build, sounds, &[]));
+    step_entry(&mut m);
+    press(&mut m, &["1"]);
+    wait(&mut m, ms(1000)).unwrap();
+    m
+}
+
+/// A pad pressed and held.
+fn hold(m: &mut Machine, on: &str) {
+    m.bus.button(b(on), true);
+    wait(m, ms(250)).unwrap();
+}
+fn release(m: &mut Machine, on: &str) {
+    m.bus.button(b(on), false);
+    wait(m, ms(250)).unwrap();
+}
+
+/// CTRL 3 turned until the display shows `k` semitones: 1.07 smooths its knobs, so that one turned at once can stop a place or
+/// two beside.
+#[track_caller]
+fn turn(m: &mut Machine, k: i32) {
+    // (`se_turned` in steps.h)
+    let mut at = match k {
+        ..0 => (k * 2 + 49) * 61 * 8 / 48,
+        0 => 512,
+        _ => 67 * 8 + (k * 2 - 1) * 61 * 8 / 48,
+    };
+    for _ in 0..12 {
+        m.bus.knob(2, at.clamp(0, 1023) as u16);
+        wait(m, ms(350)).unwrap();
+        let d = four0four_next_machine::operate::display(m).to_string();
+        match d.replace(' ', "").parse::<i32>() {
+            Ok(shown) if shown == k => return,
+            Ok(shown) => at += 6 * (k - shown).signum(),
+            Err(_) => panic!("{d:?}"),
+        }
+    }
+    panic!("not {k:+}");
+}
+
+#[track_caller]
+fn reads(m: &mut Machine, text: &str) {
+    let d = four0four_next_machine::operate::display(m).to_string();
+    assert!(d.eq_ignore_ascii_case(text), "{d:?}, not {text:?}");
+}
+
+/// The steps lit, of the page's eight; and the lights of the two views.
+fn lights(m: &mut Machine) -> (Vec<u8>, bool, bool) {
+    wait(m, ms(300)).unwrap();
+    let on = |m: &mut Machine, n: &str| four0four_next_machine::operate::lit(m, b(n));
+    let steps = (1..=8).filter(|k| on(m, &k.to_string())).collect();
+    (steps, on(m, "TIME/BPM"), on(m, "START/END/LEVEL"))
+}
+
+/// The pitches of pattern A1's hits of pad A1, by tick.
+fn pitches(m: &mut Machine) -> Vec<(u32, i8)> {
+    let file = contents(m)
+        .read_file("/ROLAND/SP-404SX/PTN/PTN00001.BIN")
+        .unwrap();
+    let hits = Pattern::decode(&file).unwrap().hits;
+    let of = hits.iter().filter(|h| h.pad == pad("A1"));
+    of.map(|h| (h.tick, h.pitch)).collect()
+}
+
+#[test]
+fn the_pitch_view() {
+    let Some(build) = build() else { return };
+    let mut m = editing(build, &[tone("A1", 2.0, 2)]);
+    assert_eq!(lights(&mut m), (vec![], false, false));
+    press(&mut m, &["TIME/BPM"]);
+    assert_eq!(lights(&mut m), (vec![], true, false));
+
+    // A new step, at the pad's own pitch; then each one turned to.
+    hold(&mut m, "1");
+    reads(&mut m, "  0");
+    for (k, shows) in [
+        (24, " 24"),
+        (7, "  7"),
+        (0, "  0"),
+        (-5, " -5"),
+        (-12, "-12"),
+        (-24, "-24"),
+        (5, "  5"),
+    ] {
+        turn(&mut m, k);
+        reads(&mut m, shows);
+    }
+    // The other knobs as ever, and back to the pitch.
+    m.bus.knob(0, 900);
+    wait(&mut m, ms(200)).unwrap();
+    m.bus.knob(0, 1023);
+    wait(&mut m, ms(300)).unwrap();
+    reads(&mut m, "100");
+    wait(&mut m, ms(1200)).unwrap();
+    reads(&mut m, "  5");
+    release(&mut m, "1");
+    reads(&mut m, " 1.1");
+
+    // The next new step has the last pitch. Held for a while, one is looked at, and stays; tapped, it goes.
+    press(&mut m, &["3", "5", "7"]);
+    assert_eq!(lights(&mut m).0, [1, 3, 5, 7]);
+    hold(&mut m, "3");
+    turn(&mut m, -7);
+    release(&mut m, "3");
+    hold(&mut m, "1");
+    reads(&mut m, "  5");
+    wait(&mut m, ms(500)).unwrap();
+    release(&mut m, "1");
+    press(&mut m, &["7"]);
+    assert_eq!(lights(&mut m).0, [1, 3, 5]);
+    // The pitch looked at is the last one too.
+    press(&mut m, &["8"]);
+
+    // A tie, and the volume view: never both.
+    hold(&mut m, "5");
+    press(&mut m, &["6"]);
+    release(&mut m, "5");
+    press(&mut m, &["START/END/LEVEL"]);
+    let (_, pitch, volume) = lights(&mut m);
+    assert_eq!((pitch, volume), (false, true));
+    press(&mut m, &["TIME/BPM"]);
+    assert_eq!(lights(&mut m), (vec![1, 3, 5, 8], true, false));
+    // In the normal view a new step is at the pad's own pitch, and one held for long goes.
+    press(&mut m, &["TIME/BPM", "2", "4"]);
+    hold(&mut m, "4");
+    reads(&mut m, " 1.1");
+    wait(&mut m, ms(700)).unwrap();
+    release(&mut m, "4");
+    assert_eq!(lights(&mut m), (vec![1, 2, 3, 5, 8], false, false));
+
+    leave(&mut m);
+    let want = [(0, 5), (24, 0), (48, -7), (96, 5), (168, 5)];
+    assert_eq!(pitches(&mut m), want);
+}
+
+/// The whole travel of CTRL 3, as 1.07 reads it.
+#[test]
+fn the_knob_reaches_every_pitch() {
+    let Some(build) = build() else { return };
+    let mut m = editing(build, &[tone("A1", 0.1, 1)]);
+    press(&mut m, &["TIME/BPM"]);
+    hold(&mut m, "1");
+    let mut seen = Vec::new();
+    for at in 0..128 {
+        m.bus.knob(2, at * 8 + 4);
+        wait(&mut m, ms(160)).unwrap();
+        seen.push(four0four_next_machine::operate::display(&mut m).to_string());
+    }
+    for k in -24..=24 {
+        assert!(seen.contains(&format!("{k:3}")), "{k:+}: {seen:?}");
+    }
+}
+
+#[test]
+fn each_new_pitch_is_heard_while_stopped() {
+    let Some(build) = build() else { return };
+    let looped = Sound {
+        looped: true,
+        gate: false,
+        ..tone("A2", 0.5, 2)
+    };
+    let mut m = editing(build, &[tone("A1", 6.0, 2), looped]);
+    press(&mut m, &["TIME/BPM"]);
+    let heard = |m: &mut Machine, t: u64| {
+        m.bus.wsp.take_output();
+        wait(m, ms(t)).unwrap();
+        m.bus.wsp.take_output()
+    };
+    for on in ["A1", "A2"] {
+        if on == "A2" {
+            // (1.07 plays the pad chosen: a loop, until it is chosen again.)
+            holding(&mut m, "SUB PAD", &["2", "2"]);
+            wait(&mut m, ms(500)).unwrap();
+            heard(&mut m, 100);
+        }
+        m.bus.button(b("3"), true);
+        let quiet = heard(&mut m, 400);
+        assert!(
+            quiet.iter().all(|f| *f == [0, 0]),
+            "{on}: entered, not turned"
+        );
+        for k in [12, 7, -12, 0, 3] {
+            turn(&mut m, k);
+            let v = heard(&mut m, 300);
+            if on == "A1" {
+                at_pitch(&format!("{on}, {k:+}"), &v, 2, f64::from(k));
+            } else {
+                let up = peak(&v, HZ[0], f64::from(k), 1);
+                assert!(
+                    (up - f64::from(k)).abs() < 0.16,
+                    "{on}: {up:+.2}, not {k:+}"
+                );
+            }
+        }
+        // Let go: silent.
+        release(&mut m, "3");
+        let v = heard(&mut m, 300);
+        assert!(v.iter().all(|f| *f == [0, 0]), "{on}: still sounds");
+    }
+    // While the pattern plays, only the pattern is heard: the step, from its next time round.
+    press(&mut m, &["REC"]);
+    wait(&mut m, ms(300)).unwrap();
+    hold(&mut m, "3");
+    turn(&mut m, -12);
+    release(&mut m, "3");
+    press(&mut m, &["REC"]);
+    wait(&mut m, ms(500)).unwrap();
+    leave(&mut m);
+    assert_eq!(pitches(&mut m), [(48, 3)]);
 }
 
 /// The sounds of a recording: what is between silences of 20 ms or more.

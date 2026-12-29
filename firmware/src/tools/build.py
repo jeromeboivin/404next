@@ -380,8 +380,8 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
 # (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
 EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2F000, 0x4000
-PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
-           ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
+PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x1000),
+           ('steps', 'STEPS.PLG', 0x0CE39C54, 0x4000),
            ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x1A800),
            ('render', 'RENDER.PLG', 0x0CE58454, 0x3000),
            ('generator', 'GENERATE.PLG', 0x0CE5B454, 0x6800),

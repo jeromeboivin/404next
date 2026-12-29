@@ -2,8 +2,8 @@
 
 Each step of one of the sampler's own patterns at its own pitch, so that one sample on one pad plays a melody or a bass line.
 
-**State, 2026-12-29:** stages 1 and 2 of 4, the sound and the pattern, are built and tested on the computer and in the emulator. **Not tried
-on a sampler.** Nothing on the panel sets a pitch yet: the tests' patterns are written by hand.
+**State, 2026-12-29:** stages 1 to 3 of 4, the sound, the pattern and the page, are built and tested on the computer and in the emulator. **Not
+tried on a sampler.**
 
 ## Decided by the owner
 
@@ -13,6 +13,19 @@ on a sampler.** Nothing on the panel sets a pitch yet: the tests' patterns are w
 | Range | -24 to +24 semitones |
 | A new step | In the pitch view, the last pitch; in the others, the pad's own |
 | Release | Together with the bass |
+
+## The pitch view
+
+1. In step entry, press **TIME/BPM**. It lights. The steps look and work as in the normal view.
+2. Hold a step: the display shows its pitch, `  0`, `  7`, ` -5`, `-12`. An empty step gets a hit first.
+3. Turn **CTRL 3**, -24 to +24. The middle of the knob is 0.
+4. Press TIME/BPM again to go back. START/END/LEVEL goes to the volume view: the two are never on together.
+
+- A new step has the pitch last set or looked at in this view since the pattern was opened. In the other views it has the pad's own.
+- A step held for more than half a second stays when it is let go. A short press removes it, as in the normal view.
+- While the pattern is stopped, each new pitch is heard until the step is let go. A pad with GATE off plays on to its end, and a loop stops.
+- While it plays, the change is heard the next time round.
+- CTRL 1, CTRL 2, a tie and DEL work as in the normal view.
 
 ## In the pattern
 
@@ -64,6 +77,8 @@ In the emulator (`crates/four0four-next-machine/tests/step_pitch.rs`), from the 
 - With step entry loaded, recorded over by 1.07, and rendered.
 - A pitched ratchet with a probability, and a step that never plays: every hit before the features menu has opened, then as drawn, in pattern
   mode and in the editor, from the first tick on. Edited and saved, the other steps are the same to the byte. Recorded over, all is kept.
+- The pitch view, by its buttons, knobs, lights and display, and the file it saves; every pitch reached by the knob; each new pitch heard while stopped,
+  on a pad with GATE and on a loop without, and silence after.
 - The same file on stock 1.07: on time, at the pad's own pitch. Recording over it there keeps the pitches and loses the ratchet's chances.
 - Patterns without pitches, and chromatic ones, are the same to the sample as on the build before (`a_pattern_without_pitches_plays_as_before`).
 
@@ -88,7 +103,7 @@ slower than its delay alone: only the SP-404A can say where it stands. Short sam
 
 1. **The sound.** Built. Left: the SP-404A.
 2. **The pattern.** Built. Step entry reads, keeps, plays and writes pitches, next to probabilities and ratchets.
-3. **The page.** The pitch view. `STEPS.PLG` needs 4 KB more of the sampler's memory.
+3. **The page.** Built. The pitch view. `STEPS.PLG` has 4 KB more, from the sidechain's place: 1.07's heap is as it was.
 4. **The rest.** The manual, the change log, a render compared with what plays, backups, the robot's test, the release.
 
 Step entry of 3.20 and before still loses the pitches of a pattern it saves, and keeps its hits.

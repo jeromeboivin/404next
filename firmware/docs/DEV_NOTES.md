@@ -3665,7 +3665,7 @@ generator makes is never the same twice, so its checks compare the machine's rec
 ## Step pitch: the sound (2026-12-29, in the emulator only)
 
 A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones. The design and what is still to come:
-[`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md). Nothing on the panel sets a pitch yet.
+[`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md).
 
 - **The way of a pitch.** Byte 3 of the hit's record -> byte 4 of the note event (0x0C0BBC54: `movi20 #255,r3` becomes `movu.b @(3,r8),r3`;
   note offs keep their 255) -> `chr_ptnpad`, which makes it `chr_step` while Roland's note handler runs -> `chr_play`, which leaves it in the
@@ -3697,4 +3697,17 @@ Step entry reads, keeps, plays and writes the pitches (`steps/steps.h`, `steps/s
 - **A note's end has bytes 3 and 5 of its hit.** `pl_key` finds by them the end of a hit left out of a recording: a pitched step's hits all have the same byte 3.
 - **Half of a ratchet cleared on a finer grid** can leave a first hit with a ratchet's probability and no plain hit. With a pitch there is no room for
   both: the file gets their product, which plays as often.
-- **Room.** 12,240 of the 12,288 bytes of the plugin's place are used. The pitch view needs a larger place.
+- **Room.** 12,240 of the 12,288 bytes of the plugin's place were used: see the pitch view.
+
+## Step pitch: the pitch view (2026-12-29, in the emulator only)
+
+TIME/BPM in step entry (`steps/steps.c`): CTRL 3 on a held step is its pitch.
+
+- **Room.** The plugin's place grew from 12 to 16 KB, 13,156 bytes used. The 4 KB come from the sidechain's, just before it, which used 2,892 of its 8,192
+  bytes. So nothing else moves: only `BROWSER.BIN` and `STEPS.PLG` differ from the build before, and 1.07's heap is as it was.
+- **Hearing a pitch while stopped.** `0x0C0BBC28` turns a record into a note event for the sample task, with its pitch. The hook's
+  `0x0C0B8C0C` is of no use there: it drops a pad's second note in the same tick, and the tick stands still while nothing plays.
+- **A loop without GATE** takes a note as its stop while it sounds, in a pattern as from its pad. So a new pitch is two notes, and its end is one (`st_hear`, `st_hush`).
+- **The end of the note** is sent by the refresh, up to 100 ms after the step is let go: one place for all the ways to leave a step.
+- **The knob.** 49 pitches on 128 places, two or three each, six for 0 (`se_turned`). 1.07 smooths its knobs: turned at once, one can stop a place or two
+  beside. Turned slowly, it reaches every pitch in the emulator.
