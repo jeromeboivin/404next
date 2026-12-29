@@ -6,6 +6,9 @@ use std::sync::OnceLock;
 
 use four0four_next_machine::card::Card;
 
+#[allow(dead_code)]
+pub mod drums;
+
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -28,7 +31,9 @@ const FILES: [&str; 8] = [
 ];
 
 impl Build {
-    fn read(dir: &Path) -> Build {
+    /// The build in this folder.
+    #[allow(dead_code)]
+    pub fn from_dir(dir: &Path) -> Build {
         let read = |f: &str| std::fs::read(dir.join(f)).unwrap();
         Build {
             update: read("sp404sx_up.bin"),
@@ -54,7 +59,7 @@ pub fn build() -> Option<&'static Build> {
     BUILD
         .get_or_init(|| {
             if let Ok(dir) = std::env::var("FIRMWARE_BUILD") {
-                return Some(Build::read(Path::new(&dir)));
+                return Some(Build::from_dir(Path::new(&dir)));
             }
             let stock = root().join("official/sp404sx_sys_v107/sp404sx_up.bin");
             if !stock.exists() {
@@ -72,7 +77,7 @@ pub fn build() -> Option<&'static Build> {
                 .current_dir(root().join("firmware"))
                 .output();
             let build = match run {
-                Ok(o) if o.status.success() => Some(Build::read(&dir)),
+                Ok(o) if o.status.success() => Some(Build::from_dir(&dir)),
                 Ok(o) => {
                     eprintln!(
                         "skipped: build.py failed (is sh4-linux-gnu-gcc on PATH?): {}",

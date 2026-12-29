@@ -40,6 +40,18 @@ unsigned short chr_lit[10] SECT(".ledram");
 /* Where a drain inside a note's start ends: the queue's write index + 1 after its first block; 0: none yet (chr_fillbrk).
    Beside chr_lit, for the same reason. */
 short chr_blim SECT(".ledram");
+/* Step pitch: the pitch of the pattern's hit on its way through Roland's note handler (chr_note), on an ordinary pad, a
+   slice, or a bank's source as a pad: STEP + S0 + its semitones; 0: none. chr_play leaves it as the voice's tag's vel,
+   where no velocity is (1..127), so that chr_vratio knows it from a note's of a bank that was turned off since.
+   In the byte that was free between chr_tvel and chr_blim (GCC lays them out last first), so nothing moves. */
+#define STEP 128
+unsigned char chr_step SECT(".ledram");
+/* A pattern's hit that puts its voice on after one block (core/late.c): its feeder (0: none), how many blocks were asked
+   for, whether the second card buffer is still to load, and whether a pattern's hit is being started. After all other
+   RAM, so nothing moves. */
+struct late { void *fd; unsigned char n, load, go; };
+struct late chr_late SECT(".lateram");
+int step_go(int kind, int pad, int vel);            /* (core/late.c) */
 /* The velocity of the POL note chr_play is starting (0: not a POL note), taken by chr_vstart into chr_pv[v].vel with
    the rest of the tag. Here, at the end of the heap RAM block, so chr_st (image data, 52 B, no spare byte) and every
    table the audio path addresses stay where they are. */

@@ -184,11 +184,13 @@ fn the_whole_test_ends() {
         assert!(figure(line(name), "drums ") > least, "{t}");
     }
     assert!(figure(line("bounce:"), "bounce ") > 5.0, "{t}");
-    // Here a block is only lost once there is no time left; and it is one that was lost, not one left over.
+    // Here a block is only lost once there is no time left; and it is one that was lost, not one left over. Or 1.07
+    // starts its streams again first: which of the two ends the search hangs on a few blocks of its timing.
     for name in ["the limit:", "the limit, finer:"] {
         let l = line(name);
         assert!(
-            figure(l, "limit ") >= 97.0 && figure(l, "lost ") >= 1.0,
+            figure(l, "limit ") >= 97.0
+                && (figure(l, "lost ") >= 1.0 || figure(l, "restarts ") >= 1.0),
             "{t}"
         );
     }

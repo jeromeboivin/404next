@@ -3,13 +3,14 @@
 //!
 //! `cargo run --release -p four0four-next-machine --example hardware_kit -- card <folder>` makes the card's content;
 //! `… -- robot <card's folder> <folder> <microseconds>` runs the robot on it, on a card that takes this long to answer, and
-//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead, and `… -- generator <folder>` the
-//! generator's, but for its models. `FIRMWARE_BUILD` is the folder of the build.
+//! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead, `… -- pitch <folder>` that
+//! of step pitch's, `… -- generator <folder>` the generator's, but for its models, and `… -- bass <folder>` the bass's.
+//! `FIRMWARE_BUILD` is the folder of the build.
 
 use std::path::Path;
 
 use four0four_next_machine::Machine;
-use four0four_next_machine::card::{Card, DEFAULT_SIZE};
+use four0four_next_machine::card::Card;
 use four0four_next_machine::clock::ms;
 use four0four_next_machine::machine::Stop;
 use four0four_next_machine::operate::{display, lit, power_on, wait};
@@ -338,6 +339,192 @@ fn generator(build: &Build, out: &Path) {
     println!("the test card's content is in {}", out.display());
 }
 
+/// A bass note: its step, the note, how many steps long, 1 an accent and 2 a slide, its chance.
+type Note = (usize, u8, u8, u8, u8);
+
+/// The card of the bass's test (`docs/plans/hardware-test-bass.md`): A1 a long tone without a seam, to hear any hole in it; bank
+/// C twelve tones, to ring all at once. The drums: pattern 6, their heaviest, again as 9 to 11; 12 to 16 have no hits.
+/// The bass: a note on every step of 9 to 11, for two waves, acid and a supersaw; an acid line, the same with the two others
+/// on 13 to 15; on 12 a note that always plays and eight that play half of the time; 16 empty, for the robot to write.
+fn bass(build: &Build, out: &Path) {
+    let tone = |hz: f64, secs: u32, channels: u16, peak: f64| {
+        let v: Vec<i16> = (0..secs * 44_100)
+            .flat_map(|i| {
+                let w = f64::from(i) * hz * std::f64::consts::TAU / 44_100.0;
+                vec![(w.sin() * peak) as i16; usize::from(channels)]
+            })
+            .collect();
+        Audio::from_samples(44_100, channels, &v)
+    };
+    let looped = |pad, audio| Sound {
+        looped: true,
+        ..Sound::new(pad, audio)
+    };
+    let names: Vec<String> = (1..=12).map(|n| format!("C{n}")).collect();
+    let mut sounds = vec![
+        looped("A1", tone(220.0, 12, 2, 6000.0)),
+        Sound::new("A2", tone(440.0, 1, 1, 900.0)), // short, to be the current pad
+    ];
+    for (i, name) in names.iter().enumerate() {
+        sounds.push(looped(name, tone(110.0 + 55.0 * i as f64, 4, 1, 900.0)));
+    }
+    let mut m = on(build, card(build, &sounds, &[]));
+    feature(&mut m, 716, "drU");
+    until(&mut m, "P 1", 3000);
+    turn(&mut m, 2, 900); // their level: the drums are saved
+    pause(&mut m, 500);
+    press(&mut m, &["LO-FI"]);
+    until(&mut m, "b 1", 2000);
+    turn(&mut m, 2, 800); // the bass's
+    pause(&mut m, 2500);
+    leave(&mut m);
+    save(&mut m, out);
+
+    let path = out.join("404NEXT/DRUMS.BIN");
+    let mut bank = std::fs::read(&path).unwrap();
+    let pattern = |n: usize| 4 + 16 * 84 + (n - 1) * 226..4 + 16 * 84 + n * 226;
+    // 9 to 16 have no hits in the first bank.
+    for n in 9..=11 {
+        bank.copy_within(pattern(6), pattern(n).start);
+    }
+    std::fs::write(path, bank).unwrap();
+
+    let path = out.join("404NEXT/BASS.BIN");
+    let mut file = std::fs::read(&path).unwrap();
+    assert_eq!(file.len(), 1288, "BASS.BIN");
+    file[4 + 9 * 12] = 4; // sound 10 a supersaw
+    let full: Vec<Note> = (0..16).map(|s| (s, 48, 1, 0, 100)).collect();
+    let line: Vec<Note> = vec![
+        (0, 33, 1, 1, 100),
+        (1, 33, 1, 0, 100),
+        (2, 45, 1, 2, 100),
+        (3, 33, 1, 0, 100),
+        (5, 36, 1, 3, 100),
+        (6, 45, 1, 1, 100),
+        (7, 33, 1, 0, 100),
+        (8, 33, 1, 0, 100),
+        (10, 45, 1, 3, 100),
+        (11, 43, 1, 2, 100),
+        (12, 36, 1, 0, 100),
+        (13, 33, 1, 1, 100),
+        (14, 45, 1, 1, 100),
+        (15, 34, 1, 2, 100),
+    ];
+    let draws: Vec<Note> = (0..9)
+        .map(|i| {
+            (
+                if i == 0 { 0 } else { 2 * i - 1 },
+                45,
+                1,
+                0,
+                if i == 0 { 100 } else { 50 },
+            )
+        })
+        .collect();
+    for (n, sound, notes) in [
+        (9, 8, &full),
+        (10, 14, &full),
+        (11, 9, &full),
+        (12, 4, &draws),
+        (13, 14, &line),
+        (14, 8, &line),
+        (15, 9, &line),
+    ] {
+        let to = &mut file[4 + 16 * 12 + (n - 1) * 68..][..68];
+        to.fill(0);
+        for (s, note, len, flags, chance) in notes {
+            to[s * 4..][..4].copy_from_slice(&[*note, *len, *flags, *chance]);
+        }
+        to[64] = sound;
+    }
+    std::fs::write(path, file).unwrap();
+    println!("the test card's content is in {}", out.display());
+}
+
+/// The card of step pitch's test (`docs/plans/hardware-test-step-pitch.md`): two tones of 440 Hz read from the card, in mono and in
+/// stereo, a blip, and long tones, six in stereo and twelve in mono, each at a frequency of its own
+/// (`scripts/step-pitch-test-card.py` has them too). Pattern A1: both tones at six pitches. A3: four beats of one. A7 to A10: the
+/// long ones, more in each bar, an octave up and two.
+fn pitch(build: &Build, out: &Path) {
+    let tone = |pad, hz: f64, seconds: f64, channels: u16, peak: f64| {
+        let v: Vec<i16> = (0..(seconds * 44_100.0) as usize)
+            .flat_map(|i| {
+                let w = i as f64 * hz * std::f64::consts::TAU / 44_100.0;
+                std::iter::repeat_n((w.sin() * peak) as i16, channels.into())
+            })
+            .collect();
+        Sound {
+            gate: true,
+            ..Sound::new(pad, Audio::from_samples(44_100, channels, &v))
+        }
+    };
+    let mut sounds = vec![
+        tone("A1", 440.0, 2.0, 1, 9000.0),
+        tone("A2", 440.0, 2.0, 2, 9000.0),
+        tone("A3", 3000.0, 0.05, 1, 9000.0),
+    ];
+    let own = |i: usize| 200.0 + 35.0 * i as f64;
+    let stereo = ["B1", "B2", "B3", "B4", "B5", "B6"];
+    let mono = [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12",
+    ];
+    for (i, pad) in stereo.into_iter().enumerate() {
+        sounds.push(tone(pad, own(i), 10.0, 2, 2300.0));
+    }
+    for (i, pad) in mono.into_iter().enumerate() {
+        sounds.push(tone(pad, own(i), 10.0, 1, 2300.0));
+    }
+    let mut card = card(build, &sounds, &[]);
+    // A pattern's record: byte 3 is the pitch, but for a plain hit (docs/plans/step-pitch-milestone.md).
+    let hit = |gap: u8, on: u8, k: i32, len: u16| {
+        let up = match k {
+            0 => 0,
+            ..-12 => k + 254,
+            -12..=12 => k + 116,
+            _ => k + 229,
+        };
+        let [hi, lo] = len.to_be_bytes();
+        [
+            gap,
+            46 + on,
+            0x40,
+            up as u8,
+            127,
+            if k == 0 { 64 } else { 100 },
+            hi,
+            lo,
+        ]
+    };
+    let end = |bars| [[0, 0x8C, 0, 0, 0, 0, 0, 0], [0, bars, 0, 0, 0, 0, 0, 0]];
+    let mut melody = Vec::new();
+    for on in [1, 2] {
+        melody.extend([-24, -12, 0, 7, 12, 24].map(|k| hit(48, on, k, 30)));
+    }
+    melody.push([192, 0x80, 0, 0, 0, 0, 0, 0]);
+    melody.extend(end(2));
+    put_records(&mut card, 1, &melody);
+    let mut beats = [hit(96, 1, 0, 40); 4].to_vec();
+    beats.extend(end(1));
+    put_records(&mut card, 3, &beats);
+    let groups: [(u8, [u8; 3]); 2] = [(13, [2, 4, 6]), (25, [4, 8, 12])];
+    for (n, (from, pads, k)) in (7..).zip(
+        groups
+            .iter()
+            .flat_map(|(from, pads)| [12, 24].map(|k| (*from, *pads, k))),
+    ) {
+        let mut p = Vec::new();
+        for count in pads {
+            p.extend((0..count).map(|i| hit(0, from + i, k, 350)));
+            p.extend([[192, 0x80, 0, 0, 0, 0, 0, 0]; 2]);
+        }
+        p.extend(end(3));
+        put_records(&mut card, n, &p);
+    }
+    let mut m = on(build, card);
+    save(&mut m, out);
+    println!("the test card's content is in {}", out.display());
+}
+
 /// Time passes, and 1.07's Auto Off is watched: the UI task keeps its address in MACL, across calls that reach our code.
 /// With another number there, 1.07 takes what it reads for its count, and may switch the machine off.
 fn watched(m: &mut Machine, millis: u64) {
@@ -354,18 +541,25 @@ fn watched(m: &mut Machine, millis: u64) {
 }
 
 /// The test robot (`firmware/src/firmware/robot/robot.c`) on this card, opened as its owner does, until it says it is over:
-/// what it showed, and the card's content afterwards. The effects are on only while DELAY is lit: they are slow here.
+/// what it showed, and the card's content afterwards. The effects are on only while FILTER+DRIVE or DELAY is lit: they are slow here.
 fn robot(build: &Build, from: &Path, out: &Path, latency: u64) {
-    let mut m = on(build, Card::from_dir(from, DEFAULT_SIZE).unwrap());
+    // 16 GB: 1.07 keeps some 4 KB of memory more for each GB.
+    let mut m = on(build, Card::from_dir(from, 16 << 30).unwrap());
     m.bus.sdhi.latency = ms(1) * latency / 1000;
     let m = &mut m;
     let start = m.bus.now;
     holding(m, "FUNC", &["SUB PAD"]);
     let (mut last, mut still, mut started) = (String::new(), 0, false);
+    let mut on = [false; 5];
     while m.bus.now - start < ms(1_500_000) {
         watched(m, 50);
-        let effects = lit(m, b("FX 3"));
-        m.bus.wsp.set_effects(effects);
+        let effects = ["FX 1", "FX 2", "FX 3", "FX 4", "FX 5"].map(|name| lit(m, b(name)));
+        m.bus.wsp.set_effects(effects[0] || effects[2]);
+        if effects != on {
+            let t = (m.bus.now - start) as f64 / ms(1000) as f64;
+            println!("{t:7.1} s  effects lit: {effects:?}");
+            on = effects;
+        }
         let now = display(m).to_string();
         still = if now == last { still + 1 } else { 0 };
         if now != last {
@@ -389,7 +583,9 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["card", out] => make(build, Path::new(out)),
         ["steps", out] => steps(build, Path::new(out)),
+        ["pitch", out] => pitch(build, Path::new(out)),
         ["generator", out] => generator(build, Path::new(out)),
+        ["bass", out] => bass(build, Path::new(out)),
         ["robot", from, out, latency] => robot(
             build,
             Path::new(from),
@@ -398,7 +594,7 @@ fn main() {
         ),
         _ => {
             eprintln!(
-                "hardware_kit card <folder> | steps <folder> | generator <folder> | robot <card's folder> <folder> <microseconds>"
+                "hardware_kit card <folder> | steps <folder> | pitch <folder> | generator <folder> | bass <folder> | robot <card's folder> <folder> <microseconds>"
             )
         }
     }

@@ -220,12 +220,13 @@ SEGMENTS = {0: " ", 0x3F: "0", 0x06: "1", 0x5B: "2", 0x4F: "3", 0x66: "4", 0x6D:
 
 
 class Notes:
-    """ROBOT.OUT: the parts begun, the failures, the levels measured, the clocks, the memory left, and whether the robot reached its end."""
+    """ROBOT.OUT: the parts begun, the failures, the levels measured, the clocks, the processor's load, the memory left, and whether the robot reached its end."""
 
     def __init__(self, path):
         data = path.read_bytes() if path.is_file() else b""
         self.there = data[:4] == b"RBO1" and len(data) > 8
-        self.parts, self.failed, self.levels, self.clocks, self.heap, self.ended, self.stopped = [], {}, {}, {}, {}, False, False
+        self.parts, self.failed, self.levels, self.clocks, self.loads, self.heap, self.ended, self.stopped = [], {}, {}, {}, {}, {}, False, False
+        self.tasks = {}
         for i in range(8, len(data) - 7, 8):
             op, a, n, v = struct.unpack(">BBHI", data[i:i + 8])
             if op == 10:
@@ -234,6 +235,10 @@ class Notes:
                 self.levels.setdefault(a, []).append(v)
             elif op == 14:
                 self.clocks.setdefault(a, []).append(v)
+            elif op == 17:
+                self.loads.setdefault(a, []).append(v)
+            elif op == 18:
+                self.tasks.setdefault(a, []).append(v)
             elif op == 15:
                 self.heap[a] = v
             elif op == 13 and a:

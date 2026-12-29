@@ -194,6 +194,19 @@ pub struct Machine {
     /// Run the passes of known busy-wait loops at once (on by default). The result is the same
     /// either way, except for the trace hash and the trace's lines; off, every pass is executed.
     pub fast_forward: bool,
+    /// Per cent of the time an instruction takes here, 100 at first: more is a slower CPU, as the chip's is with its
+    /// caches and its SDRAM.
+    pub slowness: u64,
+}
+
+/// The cycles from instruction `from` to instruction `to`. Counted from the first one, so that nothing is lost by rounding.
+#[inline(always)]
+fn time(from: u64, to: u64, slowness: u64) -> u64 {
+    if slowness == 100 {
+        (to - from) * CYCLES_PER_INSTRUCTION
+    } else {
+        to * slowness / 100 - from * slowness / 100
+    }
 }
 
 /// A copy of the whole machine, for trying something from the same state. The copy writes no
@@ -207,6 +220,7 @@ impl Clone for Machine {
             interrupts: self.interrupts.clone(),
             watch: self.watch.clone(),
             fast_forward: self.fast_forward,
+            slowness: self.slowness,
         }
     }
 }
@@ -220,6 +234,7 @@ impl Machine {
             interrupts: BTreeMap::new(),
             watch: Vec::new(),
             fast_forward: true,
+            slowness: 100,
         }
     }
 
@@ -367,7 +382,7 @@ impl Machine {
             Some(e) => self.cpu.step_decoded(&mut self.bus, e.insn, e.len as u32),
             None => self.cpu.step(&mut self.bus),
         };
-        self.bus.now += (self.cpu.instructions - n) * CYCLES_PER_INSTRUCTION;
+        self.bus.now += time(n, self.cpu.instructions, self.slowness);
         if self.trace.is_some() {
             self.write_trace(n, pc, None);
         }
@@ -415,6 +430,12 @@ impl Machine {
         const { assert!(CYCLES_PER_INSTRUCTION == 1) };
         let to_event = self.bus.next_event.saturating_sub(self.bus.now);
         // A step is at least one instruction, so this also keeps to `steps`.
+        let slowness = self.slowness;
+        let to_event = if slowness == 100 {
+            to_event
+        } else {
+            to_event * 100 / slowness + 1
+        };
         let left = to_event.min(steps - self.bus.record.seq);
         let end = end.min(self.cpu.instructions.saturating_add(left));
         // Kept here, not in the CPU and the bus, while nothing else needs them. Time goes with the
@@ -444,7 +465,7 @@ impl Machine {
                 }
                 continue;
             }
-            self.bus.now = now0 + (n - n0);
+            self.bus.now = now0 + time(n0, n, slowness);
             if kind == Kind::MayLoop {
                 if pc & 1 != 0 {
                     break;
@@ -476,7 +497,7 @@ impl Machine {
             }
         }
         (self.cpu.instructions, self.cpu.pc) = (n, pc);
-        self.bus.now = now0 + (n - n0);
+        self.bus.now = now0 + time(n0, n, slowness);
         self.bus.record.seq += taken;
         if n == n0 {
             return (false, None);
@@ -609,7 +630,7 @@ impl Machine {
             BusyLoop::TickWait if r3 == 0 && flag_clear() => u32::MAX as u64,
             _ => 0,
         };
-        let cycles = pass * CYCLES_PER_INSTRUCTION;
+        let cycles = (pass * CYCLES_PER_INSTRUCTION * self.slowness).div_ceil(100);
         let before_event = self.bus.next_event.saturating_sub(self.bus.now + 1) / cycles;
         let k = passes.min(before_event);
         if k == 0 {
@@ -630,7 +651,7 @@ impl Machine {
         self.cpu.set_t(true);
         let first = self.cpu.instructions;
         self.cpu.instructions += pass * k;
-        self.bus.now += cycles * k;
+        self.bus.now += time(first, self.cpu.instructions, self.slowness);
         self.bus.record.mix(pc | 1);
         self.bus.record.mix(k as u32);
         self.bus.record.seq += 1;

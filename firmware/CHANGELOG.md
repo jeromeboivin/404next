@@ -1,5 +1,24 @@
 # Changelog
 
+## Not released yet
+
+Tested on the computer and in the emulator. The new functions also by a robot on an SP-404A. The version screen
+still shows `3.20`.
+
+- **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
+  accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
+  resonant filter, drive and glide. Saved in `/404NEXT/BASS.BIN`, and in the backups.
+- **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
+- **Step entry, pitch:** TIME/BPM, then hold a step and turn CTRL 3, for the pitch of each step, -24 to +24 semitones. Kept in the pattern, and heard in
+  pattern mode, in a render and after a backup. An SP-404 without 404Next plays such a pattern at the pads' own pitch.
+- **Patterns, long samples made faster** (a step's pitch, varispeed): their hits no longer wait for the card. They came up to 25 ms late, two octaves up.
+  Measured on an SP-404A for a step's pitch; for varispeed, in the emulator only.
+- **Drums:** a pad that plays while a pattern is put on a pad could have very short holes. It goes on without any.
+- **Drums:** with many pads playing, the heaviest patterns could leave no time for the buttons. The bass, then the drums, now give way, and the
+  display shows `CPU`.
+- The files on the card use 188 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
+  build.
+
 ## v3.20
 
 The version screen shows `3.20`. Output `sp404sx_up.bin` SHA-256 `6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16`; the card's files

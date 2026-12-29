@@ -38,8 +38,8 @@ static void chrb(int src, int mode) { chr_tab.b[2].src = src + 1; chr_tab.b[2].c
 static unsigned char prec_ev[8]; static int prec_calls; static int prec_orig(unsigned char *ev) { prec_calls++; memcpy(prec_ev, ev, 8); return 5; }
 static void prec(int n, int ch, int v) { unsigned char ev[8] = { 0, (unsigned char)n, (unsigned char)ch, 0, (unsigned char)v, 64, 0, 0 }; prec_calls = 0; chr_ptnrec(ev, prec_orig); }
 static int pmap_orig(int ch, int n) { return ch == 0 && n >= 47 && n < 107 ? n - 47 : ch == 1 && n >= 47 && n < 107 ? n + 13 : -1; }
-static int pnotes; static unsigned char pnote_ev[4]; static int pnote_orig(unsigned char *ev) { pnotes++; memcpy(pnote_ev, ev, 4); return 7; }
-static int pplay(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 2, (unsigned char)ch, (unsigned char)vel }; pnotes = 0; return chr_note(ev, pnote_orig); }
+static int pnotes; static unsigned char pnote_ev[4], pnote_x, pnote_step; static int pnote_orig(unsigned char *ev) { pnotes++; pnote_step = chr_step; memcpy(pnote_ev, ev, 4); return 7; }
+static int pplay(int ch, int n, int vel) { unsigned char ev[8] = { (unsigned char)n, 2, (unsigned char)ch, (unsigned char)vel, pnote_x }; pnotes = 0; return chr_note(ev, pnote_orig); }
 static void ptn_tests(void) {
   new_card(); chop(26, 3); work(20);
   CHECK(sliced(26, 3), "(patterns: bank C chopped, 3 slices)");
@@ -52,6 +52,8 @@ static void ptn_tests(void) {
   CHECK(chr_ptnmap(12, 47 + 25, pmap_orig) == 25 && chr_ptnmap(13, 47 + 3, pmap_orig) == 63, "recorder's filter: a slice's note counts as its pad");
   CHECK(chr_ptnmap(12, 20, pmap_orig) == -1 && chr_ptnmap(14, 47 + 25, pmap_orig) == -1, "  no pad there, or another channel: none");
   { int r = pplay(12, 47 + 25, 100); CHECK(r == 7 && pnotes == 1 && pnote_ev[0] == 47 + 25 && pnote_ev[1] == 2 && pnote_ev[2] == 0 && pnote_ev[3] == 100, "a pattern's slice note, the bank chopped: Roland plays the pad"); }
+  pnote_x = 116 + 7; pplay(12, 47 + 25, 100); CHECK(pnotes == 1 && pnote_step == STEP + S0 + 7 && !chr_step, "  with a step's pitch: the slice at that pitch, and nothing left after it");
+  pnote_x = 0; pplay(12, 47 + 25, 100); CHECK(!pnote_step, "  without: none");
   pplay(12, 47 + 25, 255); CHECK(pnotes == 1 && pnote_ev[2] == 0 && pnote_ev[3] == 255, "  its note off: Roland's too");
   pplay(12, 47 + 27, 100); CHECK(!pnotes, "  a slice note for a pad that is no slice now (re-chopped to fewer): not played");
   pplay(0, 47 + 25, 100); CHECK(pnotes == 1 && pnote_ev[2] == 0, "  an old pattern's pad note: Roland's, as before");

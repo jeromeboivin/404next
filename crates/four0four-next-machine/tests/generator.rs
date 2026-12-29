@@ -557,7 +557,7 @@ fn it_works_in_the_background() {
     tap(&mut m, b("SUB PAD")).unwrap();
     wait(&mut m, ms(300)).unwrap();
     let mut alone = m.clone();
-    let slot = 0x0CE5_8454..0x0CE5_EC54u32;
+    let slot = 0x0CE5_B454..0x0CE6_1C54u32;
     m.bus.wsp.take_output();
     alone.bus.wsp.take_output();
     let began = m.bus.now;
@@ -611,4 +611,43 @@ fn without_its_files_it_says_so() {
     until(&mut m, "Err", 1000);
     tap(&mut m, b("CANCEL")).unwrap();
     until(&mut m, "P 1", 1000);
+}
+
+/// The generator plays its drums alone: the bass's line of that pattern is heard on the drums' page only.
+#[test]
+fn the_bass_is_silent_in_it() {
+    let Some(mut m) = machine(&MODELS) else {
+        return;
+    };
+    // The file as the page first writes it, then a line of low notes on pattern 1.
+    drums(&mut m);
+    tap(&mut m, b("LO-FI")).unwrap();
+    m.bus.knob(2, 100);
+    wait(&mut m, ms(300)).unwrap();
+    m.bus.knob(2, 1023);
+    wait(&mut m, ms(1500)).unwrap();
+    let mut card = m.bus.sdhi.remove().unwrap();
+    let mut file = card.read_file("/404NEXT/BASS.BIN").unwrap();
+    let sounds = |card: Card| {
+        let update = &build().unwrap().update;
+        let mut m = power_on(update, Some(card), &[]).unwrap();
+        m.bus.wsp.set_effects(false);
+        wait(&mut m, ms(3200)).unwrap();
+        open(&mut m);
+        let inside = play(&mut m);
+        tap(&mut m, b("CANCEL")).unwrap();
+        wait(&mut m, ms(1500)).unwrap();
+        assert!(display(&mut m).reads("P 1"), "{}", display(&mut m));
+        (inside, play(&mut m))
+    };
+    let (inside, page) = sounds(card.clone());
+    for s in 0..16 {
+        file[4 + 16 * 12 + s * 4..][..4].copy_from_slice(&[33, 1, 0, 100]);
+    }
+    card.write_file("/404NEXT/BASS.BIN", &file).unwrap();
+    let (inside_bass, page_bass) = sounds(card);
+    let (quiet, heard) = (apart(&inside, &inside_bass), apart(&page, &page_bass));
+    println!("apart: {quiet:.3} in the generator, {heard:.3} on the page");
+    assert!(quiet < 0.05, "{quiet}");
+    assert!(heard > 0.15, "{heard}");
 }

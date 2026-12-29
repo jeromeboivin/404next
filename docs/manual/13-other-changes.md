@@ -22,6 +22,7 @@
 | Pans | `/ROLAND/SP-404SX/SMPL/PAN.BIN` |
 | Sidechain | `/ROLAND/SP-404SX/SMPL/SIDECHN.BIN` |
 | Drums | `/404NEXT/DRUMS.BIN` |
+| Bass (not released yet) | `/404NEXT/BASS.BIN` |
 
 The settings go with the card. They are saved about a second after you change them.
 

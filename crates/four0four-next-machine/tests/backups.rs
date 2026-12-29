@@ -19,6 +19,7 @@ use common::{Build, build, root};
 const SIDECHAIN: &str = "/ROLAND/SP-404SX/SMPL/SIDECHN.BIN";
 const OLD_SIDECHAIN: &str = "/404NEXT/SIDECHN.BIN";
 const DRUMS: &str = "/404NEXT/DRUMS.BIN";
+const BASS: &str = "/404NEXT/BASS.BIN";
 const SOUND: &str = "/ROLAND/SP-404SX/SMPL/A0000001.WAV";
 const SLOT: &str = "/BKUP/BKUP1";
 
@@ -193,6 +194,41 @@ fn a_backup_holds_the_sidechain_and_the_drums() {
     wait(&mut m, ms(2000)).unwrap();
     assert_eq!(read(&mut m, SIDECHAIN).unwrap(), settings(&[1]));
     assert!(read(&mut m, DRUMS).unwrap() == bank);
+}
+
+/// CTRL 3 on the drums' bass side: the bass's level, for something to save.
+fn bass_level(m: &mut Machine, to: u16) {
+    open(m, "drU");
+    press(m, &["LO-FI"]);
+    for v in [512, to] {
+        m.bus.knob(2, v);
+        wait(m, ms(300)).unwrap();
+    }
+    wait(m, ms(1200)).unwrap();
+    press(m, &["CANCEL"]); // back to the drums' side
+    close(m);
+}
+
+/// The bass's lines too, once there are any; loaded, they are what the drums go on with.
+#[test]
+fn a_backup_holds_the_bass() {
+    let Some(build) = build() else { return };
+    let mut m = start(&build.update, card(build));
+    bass_level(&mut m, 200);
+    let bank = read(&mut m, BASS).expect("the lines are written");
+    backup(&mut m, SAVE);
+    assert!(packed(&mut m, BASS), "no bass in the backup");
+    bass_level(&mut m, 900);
+    let other = read(&mut m, BASS).unwrap();
+    assert!(other != bank);
+    backup(&mut m, LOAD);
+    wait(&mut m, ms(2000)).unwrap();
+    assert!(read(&mut m, BASS).unwrap() == bank);
+    bass_level(&mut m, 900);
+    // The level alone, near the end of the file, is another: the rest is what was loaded.
+    let last = read(&mut m, BASS).unwrap();
+    assert!(last[last.len() - 4].abs_diff(other[other.len() - 4]) <= 2);
+    assert!(last[..last.len() - 4] == bank[..bank.len() - 4]);
 }
 
 /// The extension never opened since power-on: a Save and a Load are as complete.

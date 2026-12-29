@@ -100,7 +100,7 @@ dump_ok:
         .balign 4
 .Lc_disp:        .long vari_display
 .Lc_ev:          .long pan_event     /* the pan menu, then vari_ev */
-.Lc_fill:        .long pol_fill      /* vari_fill, then the pad's pan, then a POL note's velocity */
+.Lc_fill:        .long step_fill     /* pol_fill: vari_fill, then the pad's pan, then a POL note's velocity */
 .Ldisp_back:     .long 0x0C0CB5E0
 .Lev_orig:       .long 0x0C0CC078
 .Lfill_fwd_orig: .long 0x0C0914B8
@@ -237,7 +237,7 @@ pan_refresh_stub:
         mov.l   .Lc_pan_led,r0
 7:      CALL_R0
 /* ---- voice start (Roland's 0x0C0963AC through its three literals): player r4, channels r5, pad r6, feeder r7,
-   one more argument on the stack. r5 = chr_vstart(r5, r6, r7, return address): chromatic poly's tag for a fresh start,
+   one more argument on the stack. r5 = step_start(r5, r6, r7, return address): chromatic poly's tag for a fresh start,
    then pan's channels (a panned mono pad: 2); everything else as it came, then Roland's start. */
         .balign 2
 vstart_stub:
@@ -265,7 +265,7 @@ pan_lits:
 .Lc_pan_led:        .long pan_led
 .Lpan_enter_orig:   .long 0x0C0CBF58
 .Lpan_refresh_orig: .long 0x0C0CC0D8
-.Lc_pan_ch:         .long chr_vstart
+.Lc_pan_ch:         .long step_start    /* chr_vstart, then: does the note start on its first block? */
 .Lvstart_orig:      .long 0x0C0963AC
 pan_lits_end:
         .global pan_enter_stub, pan_refresh_stub, vstart_stub, pan_lits, pan_lits_end

@@ -93,6 +93,14 @@ _Avoid_: launcher, home page
 The plugin with a drum synth and sequencer of its own, after the PO-32's. Its **keys** are the 12 pads and BANK A to D.
 _Avoid_: PO-32, Tonic (Teenage Engineering's product)
 
+**Bass**:
+The drums' second synth, one voice, with a **line** of 16 steps for each of their patterns: notes, lengths, accents, slides and a chance per step. It plays with the drums and is rendered with them.
+_Avoid_: TB-303, acid (one of its sounds)
+
+**Side**:
+Half of the drums' page: the drums', or the bass's, which LO-FI goes to. The same buttons do the same for one or the other.
+_Avoid_: page, mode
+
 **Generator**:
 Makes new sounds and sets of 12 patterns for the drums on the sampler itself, from two small trained models on the card. What it makes becomes the drums' own sounds and patterns once kept (REC).
 _Avoid_: AI, randomizer (its draws follow what the models learned)
@@ -102,7 +110,7 @@ A pattern of the drums, or their chain, made into a sample for each sound and a 
 _Avoid_: bounce (one sample of the whole pattern), export
 
 **Bounce**:
-A pattern of the drums rendered straight to a pad, without being played.
+A pattern of the drums, with its bass line, rendered straight to a pad, without being played; or played and recorded, through the sampler's effect that is on.
 _Avoid_: resample (that is Roland's own, which records what plays)
 
 **Transfer**:

@@ -23,6 +23,8 @@ The card needs `BROWSER.BIN` and `DRUMS.PLG` in `/404NEXT`.
 
    ![The drums screen](images/drums-page.png)
 
+[LO-FI] opens the other side of this screen, the [bass](15-bass.md) (not released yet).
+
 [CANCEL] goes back to the menu. The drums keep playing. To stop them, open this screen again and press [SUB PAD].
 
 ## The 16 keys
@@ -147,6 +149,8 @@ Hold **[SELECT]** and press a key to choose a pattern. Press more keys, one afte
 - A pad that already has a sample asks `rEP` first. [CANCEL] goes back.
 - Hold [EXT SOURCE] + [RESAMPLE] to put only the chosen sound on a pad. You get a single hit, recorded until it goes
   silent, not the sound's part of the pattern.
+- Not released yet: with one of the sampler's effects on, the pattern goes through it. It then plays as it records, and
+  the pad is in stereo. [CANCEL] stops it.
 - **MEMO:** To record the drums with your pads and effects, press [CANCEL] twice while they play, then use the
   sampler's own resampling.
 

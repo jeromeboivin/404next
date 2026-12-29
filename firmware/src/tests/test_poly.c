@@ -61,14 +61,17 @@ static unsigned attack[12];                              /* speed of each voice'
 static int vstops[12], led[120], ledoffs[120], refused;
 /* Roland's player objects (voice object +8): +1 voice index, +12 the sample ended, +120 rendered blocks not yet played,
    +125 the block the next queued fill renders, +82116 blocks in the ring (4; 5 while sampling). The voice start
-   0x0C0963AC renders blocks 1..2, then 3..4 (5) unless the sample ended; the queued fill 0x0C096F2C renders block +125.
-   Each block 4096 frames, made by the fill wrapper (pol_fill -> pan_fill -> vari_fill) from a feeder whose source is a
-   counter. */
+   0x0C0963AC renders blocks 1..2, puts the voice on, then renders 3..4 (5) unless the sample ended; it counts a block in
+   +120 before it asks for it, all but the first. The queued fill 0x0C096F2C renders block +125 and counts it after.
+   Each block 4096 frames, made by the fill wrapper (step_fill -> pol_fill -> pan_fill -> vari_fill) from a feeder whose
+   source is a counter. */
 static unsigned char players[12][82128];
 #define P_I(v, o) (*(int *)(players[v] + (o)))
 static int nblocks = 4, srclen = 1 << 22, bq[4096], nbq, blkcur[12][8];
 static short blk[12][8][4096], blkR[4096];
-int pol_fill(void *obj, short *L, short *R, int *flag, int *frames, int (*orig)(void *, short *, short *, int *, int *));
+int step_fill(void *obj, short *L, short *R, int *flag, int *frames, int (*orig)(void *, short *, short *, int *, int *));
+static char steps[64];                                   /* a start's steps: 1..5 a block made, o the voice on, r the second card buffer loaded, q a block queued */
+static void m_step(char c) { int n = strlen(steps); if (n < 62) { steps[n] = c; steps[n + 1] = 0; } }
 static int m_src(void *o, short *L, short *R, int *flag, int *frames) {   /* Roland's fill: the next frames of the source */
   int *f = o, n = *frames, i;
   for (i = 0; i < n && f[16 / 4] < srclen; i++) { L[i] = R[i] = (short)(f[16 / 4] * 7 + 3); f[16 / 4]++; }
@@ -77,27 +80,39 @@ static int m_src(void *o, short *L, short *R, int *flag, int *frames) {   /* Rol
 }
 static void m_block(int v, int b) {                      /* render block b of voice v */
   int fl = 0, fr = 4096;
-  if (!pol_fill(feeder[v], blk[v][b], blkR, &fl, &fr, m_src)) P_I(v, 12) = 1;   /* the fill stubs' (pan_fill inside) */
+  int at = feeder[v][16 / 4];
+  if (!step_fill(feeder[v], blk[v][b], blkR, &fl, &fr, m_src)) P_I(v, 12) = 1;   /* the fill stubs' */
+  if (feeder[v][16 / 4] != at) m_step((char)('1' + b));
   blkcur[v][b] = feeder[v][16 / 4];
 }
 static void m_start(int v) {                             /* 0x0C0963AC */
   P_I(v, 12) = 0; P_I(v, 120) = 0; players[v][125] = 0; P_I(v, 82116) = nblocks; players[v][1] = (unsigned char)v;
   feeder[v][16 / 4] = 0; memset(blk[v], 0, sizeof blk[v]);
+  P_I(v, 84) = 0; steps[0] = 0;
   for (int b = 0; b < nblocks; b++) {
-    if (b >= 2 && P_I(v, 12) == 1) break;               /* blocks 3.. only while the sample goes on */
-    P_I(v, 120)++; m_block(v, b);
+    if (b == 2) { P_I(v, 84) = 1; m_step('o'); }         /* the voice is on */
+    if (b && P_I(v, 12) == 1) { if (b < 2) continue; break; }   /* the next ones only while the sample goes on */
+    if (b) P_I(v, 120)++;
+    m_block(v, b);
   }
   players[v][125] = 0;
 }
-static void m_bqueue(int v) { bq[nbq++] = v; }           /* 0x0C094B3C: a block fill for the voice, event 2048 */
+static void m_bqueue(int v) { bq[nbq++] = v; m_step('q'); }           /* 0x0C094B3C: a block fill for the voice, event 2048 */
 static void m_runq(void);
+static void m_mkblock(void *pl) {                        /* 0x0C096F2C */
+  int v = (int)(((unsigned char (*)[82128])pl) - players), b = players[v][125];
+  if (P_I(v, 12) == 1) return;
+  m_block(v, b); P_I(v, 120)++; players[v][125] = (unsigned char)((b + 1) % P_I(v, 82116));
+}
 static void m_runq(void) {                               /* the sample task's next pass: 0x0C094DF4 -> 0x0C096F2C */
-  for (int i = 0; i < nbq; i++) { int v = bq[i];
-    if (P_I(v, 12) == 1) continue;
-    int b = players[v][125]; m_block(v, b); P_I(v, 120)++; players[v][125] = (unsigned char)((b + 1) % P_I(v, 82116)); }
+  for (int i = 0; i < nbq; i++) m_mkblock(players[bq[i]]);
   nbq = 0;
 }
-int chr_vstart(int ch, int pad, void *fd, unsigned ret);
+static int refills; static int m_refill(void *f) { refills++; m_step('r'); return 1; }
+#define R_REFILL  m_refill
+#define R_MKBLOCK m_mkblock
+#define R_QBLOCK  m_bqueue
+int step_start(int ch, int pad, void *fd, unsigned ret);
 static unsigned chr_vratio(int pad, int v, unsigned r);
 unsigned pad_ratio(int pad);
 static void m_lmove(void *s, int list) { ((unsigned char *)s)[15] = (unsigned char)list; }
@@ -131,6 +146,8 @@ static int steal(int n) {                                /* 0x0C0846E0: the olde
     m_stopvoice(v, 1); n -= k; }
   return 1;
 }
+static int chunks[120];                                  /* each pad's card pieces after its head (feeder +8); above 2 the second
+                                                            card buffer is still to load at a start (+48) */
 static int lastpad = -1;                                 /* Roland's last pad 0x0C131B4C: play_pad's panel starts */
 /* While the sampler runs its mode word 0x0CC1CB6C is non-zero: play_pad (0x0C084A20) reads it through its literal
    0x0C084A44 (Roland's getter 0x0C08F4F4, hooked: smpmode_stub -> chr_smpmode) and then refuses a pad that has a
@@ -151,7 +168,8 @@ static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C08
   for (int c = 0; c < ch; c++) for (int i = 0; i < 12; i++) if (slots[i][15] == 0) { unsigned char *s = slots[i];
       if (v < 0) v = i; s[14] = (unsigned char)i; s[15] = 3; s[16] = (unsigned char)kind; s[17] = 2; S_PAD(s) = (short)pad; s[20] = (unsigned char)vel; s[22] = (unsigned char)c; s[23] = (unsigned char)v; S_SEQ(s) = (short)seq; break; }
   feeder[v][24 / 4] = v; feeder[v][28 / 4] = pad; curv = (signed char)v; headvel[pad] = vel;
-  chr_vstart(ch, pad, feeder[v], 0x0C094050u);           /* voice start: vstart_stub's hook, then the first blocks */
+  feeder[v][8 / 4] = chunks[pad]; feeder[v][48 / 4] = chunks[pad] > 2;
+  step_start(ch, pad, feeder[v], 0x0C094050u);           /* voice start: vstart_stub's hook, then the first blocks */
   m_start(v);
   attack[v] = chr_vratio(pad, v, pad_ratio(pad));
   chr_padled(pad, 1, m_led);
@@ -178,7 +196,7 @@ static void m_kstop(int kind) {
 }
 static unsigned m_pmask(int b) { unsigned m = 0; for (int i = 0; i < 12; i++) { int p = S_PAD(slots[i]); if (slots[i][15] == 3 && p >= 12 * b && p < 12 * b + 12) m |= 1u << (p - 12 * b); } return m; }
 static void m_restart(int v, unsigned ret) {             /* a loop restart (0x0C094130 / 0x0C0941F4): the same voice starts again */
-  int pad = feeder[v][28 / 4]; chr_vstart(padinfo[pad * 32 + 22], pad, feeder[v], ret); attack[v] = chr_vratio(pad, v, pad_ratio(pad)); }
+  int pad = feeder[v][28 / 4]; step_start(padinfo[pad * 32 + 22], pad, feeder[v], ret); attack[v] = chr_vratio(pad, v, pad_ratio(pad)); }
 static int seeks, seek_h, seek_off, fcur[100];          /* the card: each handle's file position */
 static int m_seek(int h, int off, int a, int w) { seeks++; seek_h = h; seek_off = off; fcur[h] = off; return 0; }
 #undef R_PLAYPAD
@@ -245,9 +263,19 @@ static int orig_notes; static int orig_note(unsigned char *ev) {   /* Roland's n
   orig_notes++;
   if (ev[1] == 6 && ev[0] == 45 && lastpad >= 0) {     /* SUB PAD: the last pad again (0x0C0892AC), its release */
     if (ev[3] == 255) chr_release(lastpad); else chr_request(REQOBJ, K_PANEL, lastpad, ev[3]); }
+  if (ev[1] == K_PTN && ev[2] < 2 && ev[0] >= 47 && ev[0] < 107) {   /* a pattern's pad: played, or let go */
+    int pad = ev[0] - 47 + 60 * ev[2];
+    if (ev[3] == 255) chr_release(pad); else chr_request(REQOBJ, K_PTN, pad, ev[3]); }
   return 0; }
 static void subpad(int on) { unsigned char ev[4] = { 45, 6, 0, (unsigned char)(on ? 100 : 255) }; m_runq(); chr_note(ev, orig_note); }
 static void midi(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 3, (unsigned char)ch, (unsigned char)vel }; m_runq(); chr_note(ev, orig_note); }
+/* A pattern's note on pad, its record's byte 3 (x) in the event's byte 4 (the patch at 0x0C0BBC54). */
+static int at0(int v) { return v < 0 ? 0 : v; }
+static void ptn(int pad, int vel, int x) { unsigned char ev[16] = { (unsigned char)(47 + pad % 60), K_PTN, (unsigned char)(pad / 60), (unsigned char)vel, (unsigned char)x }; m_runq(); chr_note(ev, orig_note); }
+/* The semitones byte 3 stands for (.scratch/step-pitch: 104..128, 230..241, 242..253); 99: no pitch. */
+static int semis_of(int x) { return x >= 104 && x <= 128 ? x - 116 : x >= 230 && x <= 241 ? x - 254 : x >= 242 && x <= 253 ? x - 229 : 99; }
+static int byte_of(int k) { return k < -12 ? k + 254 : k > 12 ? k + 229 : k + 116; }
+static void step_pitch_tests(void);
 static unsigned lit_keys(void) { unsigned m = 0; for (int k = 0; k < 12; k++) if (led[24 + k]) m |= 1u << k; return m; }   /* bank C's */
 static unsigned want_keys(void) {                        /* of each voice of the source playing: its note's key, if one of the 12 shown */
   unsigned m = 0;
@@ -289,7 +317,7 @@ int main(void) {
   midi(chr_tab.b[2].ch, 60 + 24, 100); CHECK(nvoices(26) == 1 && lit_keys() == 0 && !led[26], "a MIDI note two octaves up: sounds, no pad lit (outside the octave shown)");
   midi(chr_tab.b[2].ch, 60 + 24, 0);
   midi(chr_tab.b[2].ch, 65, 100); CHECK(lit_keys() == 1u << 5, "a MIDI note inside it: its key lit"); midi(chr_tab.b[2].ch, 65, 0); CHECK(lit_keys() == 0, "  and dark at its note off");
-  { unsigned char on[4] = { 67, 2, 4, 100 }, off[4] = { 67, 2, 4, 255 };
+  { unsigned char on[8] = { 67, 2, 4, 100 }, off[4] = { 67, 2, 4, 255 };
     chr_note(on, orig_note); CHECK(lit_keys() == 1u << 7, "a pattern's chromatic note: its key lit");
     chr_note(off, orig_note); CHECK(lit_keys() == 0, "  dark at its note off");
     press(24); press(28); m_stop(26, 0); CHECK(nvoices(26) == 0 && lit_keys() == 0, "Roland stops the source (all its voices): every key dark");
@@ -510,7 +538,7 @@ int main(void) {
   /* ---- every start renders its blocks itself (Roland's start, as stock); only a POL key's start carries its key */
   silence(); set_mode(127); set_oct(64); nbq = 0; press(28);
   { int v = voice_at(26, 4);
-    CHECK(v >= 0 && P_I(v, 120) == 4 && nbq == 0 && chr_pv[v].key == 29, "a POL key's start: its 4 blocks inside it, nothing queued, its key on the voice");
+    CHECK(v >= 0 && P_I(v, 120) == 3 && nbq == 0 && chr_pv[v].key == 29, "a POL key's start: its 4 blocks inside it, nothing queued, its key on the voice");
     short keep[4][4096]; memcpy(keep, blk[v], sizeof keep); int kc = feeder[v][16 / 4];
     silence(); set_mode(64); press(28); int w = voice_at(26, 4);
     int same = w >= 0 && feeder[w][16 / 4] == kc;
@@ -518,9 +546,9 @@ int main(void) {
     CHECK(same, "  the same 4 blocks as a MON bank's note x 100 / 127, sample for sample (the POL note's own velocity; Roland's\n"
                 "        mixer applies 127 to it, 100 to the MON note: the same loudness)"); }
   silence(); set_mode(127); press(24); chr_play(2, 26, 100);
-  { int v = voice_at(26, 0); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "pattern playback of a POL source: no key on its voice"); }
+  { int v = voice_at(26, 0); CHECK(v >= 0 && P_I(v, 120) == 3 && !chr_pv[v].key, "pattern playback of a POL source: no key on its voice"); }
   silence(); press(24); press(31); chr_play(K_PANEL, 26, 100);
-  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 4 && chr_pv[v].key == 32 && !chr_pv[v].vel, "Roland's restart (MARK): the newest note's key on its voice"); }
+  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 3 && chr_pv[v].key == 32 && !chr_pv[v].vel, "Roland's restart (MARK): the newest note's key on its voice"); }
   silence(); set_mode(64);
 
   /* ---- two notes of one long sample share the pad's file handle (Roland's forward feeder methods, as traced: init
@@ -654,7 +682,7 @@ int main(void) {
         "sampling: a POL chord from three keys plays all three notes (Roland's busy-pad refusal not applied to POL notes)");
   midi(chr_tab.b[2].ch, 62, 100);
   CHECK(nvoices(26) == 4 && sounding(26, 2) && !refused, "  a MIDI note on top: a fourth voice");
-  { unsigned char on[4] = { 65, 2, 4, 100 }; chr_note(on, orig_note);
+  { unsigned char on[8] = { 65, 2, 4, 100 }; chr_note(on, orig_note);
     CHECK(nvoices(26) == 5 && sounding(26, 5) && !refused, "  a pattern's chromatic note on top: a fifth voice"); }
   CHECK(!chr_st.polst, "  the flag is only up during a POL start");
   smp_gets = 0;
@@ -726,7 +754,7 @@ int main(void) {
   /* ---- a pattern's stop (v2.41): Roland posts command 8 with kind 2 to the sample task, which stops the pads a pattern
      started (0x0C083F3C, through its only literal 0x0C088D70: chr_kstop). A one-shot note ends only there. */
   set_mode(127); set_oct(64); silence(); sample(26, 1, 0, 0);    /* the source one-shot: GATE off, LOOP off */
-  { unsigned char on0[4] = { 60, 2, 4, 100 }, on7[4] = { 67, 2, 4, 100 }, off7[4] = { 67, 2, 4, 255 };
+  { unsigned char on0[8] = { 60, 2, 4, 100 }, on7[8] = { 67, 2, 4, 100 }, off7[8] = { 67, 2, 4, 255 };
     int ch = chr_tab.b[2].ch;
     chr_note(on7, orig_note); press(24); midi(ch, 65, 100); release(24);
     chr_play(K_PTN, 50, 100); chr_play(K_PANEL, 70, 100);       /* a pattern's plain pad, a pad played by hand */
@@ -753,6 +781,104 @@ int main(void) {
     CHECK(nvoices(26) == 1 && kind_of(26, 4) == K_PANEL, "  a key played over it: the hand's note now");
     chr_kstop(K_PTN, m_kstop); CHECK(nvoices(26) == 1 && sounding(26, 4), "  the pattern stops: the hand's note plays on");
     silence(); set_mode(127); sample(26, 1, 1, 0); }
+  step_pitch_tests();
   printf("%d failures\n", fails);
   return fails != 0;
+}
+/* ---- core/late.c: a pattern's hit that would wait for the card before it sounds is put on after its first block */
+static short whole[8][4096];
+static int start_of(int pad, double semis, const char *want, int ready) {   /* the start's steps, and the blocks counted */
+  int v = voice_at(pad, semis);
+  if (v < 0 || strcmp(steps, want) || P_I(v, 120) != ready || P_I(v, 12) || chr_late.fd || chr_late.go) {
+    printf("  (voice %d, steps %s, %d ready, ended %d)\n", v, steps, v < 0 ? -1 : P_I(v, 120), v < 0 ? -1 : P_I(v, 12)); return 0; }
+  return 1;
+}
+static void high_start_tests(void) {
+  int v, ok;
+  for (int n = 4; n <= 5; n++) {
+    nblocks = n; silence(); m_runq(); chunks[50] = 0;
+    ptn(50, 100, byte_of(24)); v = voice_at(50, 24); ok = start_of(50, 24, n == 4 ? "12o34" : "12o345", n - 1);
+    memcpy(whole, blk[v], sizeof whole); silence(); m_runq(); chunks[50] = 9;
+    ptn(50, 100, byte_of(24)); v = voice_at(50, 24);
+    ok &= start_of(50, 24, n == 4 ? "1or23q" : "1or23qq", 2) && P_I(v, 84) == 1 && !feeder[v][48 / 4];
+    m_runq(); ok &= P_I(v, 120) == n - 1 && players[v][125] == 0 && !memcmp(whole, blk[v], sizeof whole[0] * n);
+    CHECK(ok, n == 4 ? "a high hit of a long sample: on after one block, then the card; the four blocks as ever, and counted as ever"
+                     : "  five blocks, while it samples: the same");
+  }
+  nblocks = 4;
+  silence(); ptn(50, 100, 0); ok = start_of(50, 0, "12o34", 3); silence(); ptn(50, 100, byte_of(-12)); ok &= start_of(50, -12, "12o34", 3);
+  CHECK(ok, "  at its own pitch or lower: Roland's start");
+  chunks[40] = 9; silence(); ptn(40, 100, byte_of(12)); ok = start_of(40, 12, "12o34", 3); silence(); ptn(40, 100, byte_of(14)); ok &= start_of(40, 14, "1or23q", 2);
+  CHECK(ok, "  mono: from a bit more than an octave up"); m_runq();
+  vari_tab.e[50].pos = 20; { double own = 12 * log2(pad_ratio(50) / 65536.0); refills = 0;
+    silence(); ptn(50, 100, 0); ok = start_of(50, own, "1or23q", 2) && refills == 1; m_runq();
+    CHECK(ok, "  a plain hit of a pad made faster: too"); refills = 0;
+    silence(); chr_request(REQOBJ, K_PANEL, 50, 100); ok = start_of(50, own, "r12o34", 3);
+    CHECK(ok, "  that pad played by hand: Roland's start, with vari_fill's early load"); }
+  vari_tab.e[50].pos = 0;
+  silence(); smp_mode = 0; chr_late.n = 2; mock_loaded[50] = 0; { int q = nbq; ptn(50, 100, byte_of(24)); CHECK(nbq == q && !chr_late.fd, "  a hit on a pad without a sample: nothing made"); } mock_loaded[50] = 1;
+  srclen = 9000; silence(); ptn(50, 100, byte_of(24)); v = at0(voice_at(50, 24)); ok = P_I(v, 12) == 1 && !strcmp(steps, "1o") && !chr_late.fd; srclen = 1 << 22;
+  CHECK(ok, "  a sample that ends in its first block: ended");
+  silence(); m_runq(); chunks[50] = chunks[40] = 0;
+}
+/* ---- step pitch: a pattern's hit at a pitch of its own, on an ordinary pad and on a chromatic bank's source */
+static void step_pitch_tests(void) {
+  int ok = 1, seen = 0, v;
+  sample(26, 1, 1, 0); sample(50, 2, 1, 0); sample(70, 2, 1, 0); sample(40, 1, 1, 1);
+  silence(); m_runq();
+  CHECK(chr_srcbank(50) < 0 && chr_srcbank(70) < 0 && chr_srcbank(40) < 0, "(pads 40, 50, 70 are ordinary pads)");
+  for (int x = 0; x < 256; x++) { int k = semis_of(x);
+    ptn(50, 100, x); ok &= nvoices(50) == 1 && sounding(50, k == 99 ? 0 : k); if (k != 99) seen |= 1 << (k & 7), ok &= byte_of(k) == x;
+    ptn(50, 255, 255); ok &= nvoices(50) == 0; }
+  CHECK(ok && seen == 255, "step pitch: every value of a hit's byte 3: -24..+24 semitones, any other value the pad's own pitch");
+  ptn(50, 100, byte_of(0)); v = voice_at(50, 0);
+  CHECK(v >= 0 && chr_vratio(50, v, pad_ratio(50)) == UNITY, "  pitch 0: exactly normal speed (stock's path)");
+  ptn(50, 60, byte_of(7)); v = voice_at(50, 7); ok = v >= 0 && nvoices(50) == 1 && headvel[50] == 60;
+  CHECK(ok, "  a later hit of the pad cuts the last one; Roland's velocity");
+  CHECK(ok && attack[at0(v)] == chr_vratio(50, v, UNITY) && near(attack[v], 7), "  its first blocks are at its pitch");
+  ptn(70, 100, byte_of(-12)); CHECK(sounding(50, 7) && sounding(70, -12), "  two pads, each at its own");
+  chr_request(REQOBJ, K_PANEL, 50, 100); CHECK(sounding(50, 0) && nvoices(50) == 1 && sounding(70, -12), "  the pad played by hand after it: its own pitch");
+  ptn(50, 100, byte_of(5)); ptn(50, 100, 0); CHECK(sounding(50, 0), "  a hit without a pitch after one with: the pad's own");
+  { int e = mock_loaded[50]; mock_loaded[50] = 0; ptn(50, 100, byte_of(9)); mock_loaded[50] = e;
+    chr_request(REQOBJ, K_PANEL, 50, 100); CHECK(sounding(50, 0), "  a hit on a pad without a sample: its pitch is not left for the next start"); }
+  silence(); smp_mode = 1; ptn(50, 100, 0); ptn(70, 100, 0);
+  slots[0][17] = 2; refused = 0; { unsigned char keep[12][32]; memcpy(keep, slots, sizeof keep);
+    for (int i = 0; i < 12; i++) if (slots[i][15] == 0) { slots[i][15] = 3; slots[i][22] = 1; S_PAD(slots[i]) = 99; }
+    for (int i = 0; i < 12; i++) slots[i][22] = 1;                /* nothing to steal: Roland refuses the start */
+    ptn(40, 100, byte_of(9)); ok = refused == 1; memcpy(slots, keep, sizeof keep); }
+  smp_mode = 0; chr_request(REQOBJ, K_PANEL, 40, 100);
+  CHECK(ok && sounding(40, 0), "  a start Roland refuses: its pitch is not left for the next one either");
+  silence(); ptn(40, 100, byte_of(-24)); v = at0(voice_at(40, -24)); m_restart(v, 0x0C094130u);
+  CHECK(near(attack[v], -24), "  LOOP: each turn keeps the pitch");
+  silence(); pan_tab.v[40] = 10; vari_tab.e[40].pos = 20;
+  { double own = 12 * log2(pad_ratio(40) / 65536.0); ptn(40, 100, byte_of(24)); ptn(50, 100, byte_of(24));
+    v = voice_at(40, own + 24); CHECK(v >= 0 && own > 0.5 && sounding(50, 24), "  varispeed: multiplied"); }
+  pan_tab.v[40] = 0; vari_tab.e[40].pos = 0;
+  { unsigned m = chr_vratio(50, voice_at(50, 24), 0x3FFFFu); CHECK(m == V_MAX, "  at most just under 8x"); }
+  silence(); ptn(50, 100, byte_of(12)); v = at0(voice_at(50, 12)); ok = sounding(50, 12);
+  P_I(v, 4) = 2; feeder[v][16 / 4] = 0; vari_vs[v].nxt = 0; chr_pblk = 0; m_block(v, 0);
+  CHECK(!chr_pblk, "  not a POL note's block (chr_fillbrk)");
+  for (int n = 8; n < 64; n++) ok &= abs(blk[v][0][n] - (2 * n * 7 + 3)) <= 14;
+  CHECK(ok, "  an octave up: every other frame of the source, at the source's level");
+  high_start_tests();
+  /* an ordinary pad that becomes a POL bank's source while it sounds */
+  set_mode(127); silence(); press(31); release(31); chr_tab.b[2].src = 0; silence();      /* (a key's pitch was the last tag) */
+  chr_request(REQOBJ, K_PANEL, 26, 100); v = at0(voice_at(26, 0)); ok = sounding(26, 0); chr_tab.b[2].src = 27;
+  CHECK(ok && chr_vratio(26, v, UNITY) == UNITY, "  a pad made a POL source while it sounds: still its own pitch");
+  chr_tab.b[2].src = 0; silence(); ptn(26, 100, byte_of(5)); v = at0(voice_at(26, 5)); ok = sounding(26, 5); chr_tab.b[2].src = 27;
+  CHECK(ok && near(chr_vratio(26, v, UNITY), 5), "    or its step's");
+  /* a chromatic bank's source, by its pad note in a pattern */
+  for (int pol = 0; pol < 2; pol++) {
+    set_mode(pol ? 127 : 64); set_oct(100); silence();
+    ptn(26, 100, byte_of(-5)); ok = nvoices(26) == 1 && sounding(26, -5);
+    ptn(26, 100, byte_of(3)); ok &= nvoices(26) == 1 && sounding(26, 3);
+    CHECK(ok, pol ? "  the source of a POL bank: from the sample's own pitch, one voice" : "  the source of a MON bank: from the sample's own pitch, not the octave's; one voice");
+    ptn(26, 100, 0); CHECK(nvoices(26) == 1 && sounding(26, 0), "    without a pitch: its own");
+    press(24); CHECK(sounding(26, 12), "    a key by hand: the key's"); release(24);
+    silence(); ptn(26, 100, byte_of(3)); v = voice_at(26, 3); chr_tab.b[2].src = 0;
+    CHECK(near(chr_vratio(26, v, UNITY), 3), "    the bank turned off meanwhile: the step's pitch stays");
+    chr_tab.b[2].src = 27; silence(); set_mode(pol ? 127 : 64); press(28); v = voice_at(26, 16); chr_tab.b[2].src = 0;
+    CHECK(v >= 0 && chr_vratio(26, v, UNITY) == UNITY, "    turned off under a key's note: the pad's own pitch, as before");
+    chr_tab.b[2].src = 27; release(28); }
+  silence();
 }

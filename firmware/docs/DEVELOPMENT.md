@@ -20,6 +20,7 @@ SP-404SX's own updater copies it to flash. 404Next (EXTRAfirmware v2.41 and our 
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
 | CPagePlay event / enter / refresh slots | Chromatic mode: SHIFT + TIME/BPM gesture, `C.ON` on the play page |
 | Note handler literal, MIDI gate literals | Chromatic MIDI channels; MIDI notes play and start resampling at `RDY` / `REC` |
+| Pattern note event (`0x0C0BBC54`, one instruction) | Step pitch: byte 3 of a pattern's record goes with its note, and the hit's voice starts at that pitch |
 | HOLD's GATE lookup literal | HOLD latches every key of a chromatic bank |
 | TIME/BPM LED (`0x0C0CBF12`) | TIME/BPM blinks in the chromatic menu |
 | CPagePlay event / refresh stubs (retargeted) | Mute groups: SHIFT + MARK menu on the play page, MARK blinking |
@@ -74,7 +75,7 @@ The areas our code takes are `AREAS` there.
 | version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
 | version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7032` | core | digits of a text: no code of ours runs |
 | version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7032` | core | digits of a text: no code of ours runs |
-| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce60c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
+| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce63c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
 | TIME/BPM LED range | insn | `0x0c0cbf0c` | `e406 3346 8b09` | `0xe407` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | TIME/BPM refresh range | insn | `0x0c0cc0e6` | `5381 e402 73fb 3346 890e` | `0xe403` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | pad copy worker | literal | `0x0c088bf8` | `0x0c087a64` | `xcopy_stub` | vari | file task, on a copy the UI starts |
@@ -90,6 +91,8 @@ The areas our code takes are `AREAS` there.
 | HOLD release-all GATE lookup | literal | `0x0c0f1fec` | `0x0c082b34` | `hold_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | HOLD release-all playing pads | literal | `0x0c0f1fe0` | `0x0c085074` | `chr_playmask` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | TIME/BPM LED blink | insn | `0x0c0cbf12` | `e500 480b e415` | `0xe502` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| pattern note event (1) | insn | `0x0c0bbc54` | `3f31 0003 0300 00ff a006 0009 0300 00ff` | `0x3381` | chroma | an instruction for one of the same kind: no code of ours runs |
+| pattern note event (2) | insn | `0x0c0bbc56` | `3f31 0003 0300 00ff a006 0009 0300 00ff` | `0x8003` | chroma | an instruction for one of the same kind: no code of ours runs |
 | play page enter | slot | `0x0c12e050` | `0x0c0c5250` | `pen_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | play page refresh | slot | `0x0c12e078` | `0x0c0c53f4` | `pref_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | TIME/BPM page enter | slot | `0x0c12f404` | `0x0c0cbf58` | `pan_enter_stub` | pan | UI task (page methods): started by the start task only after the update check (event 0x8000) |

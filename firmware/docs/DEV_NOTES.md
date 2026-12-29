@@ -3643,6 +3643,33 @@ generator makes is never the same twice, so its checks compare the machine's rec
   is followed by the next at once: two looks with nothing between them, and 1.07 takes the streams for stopped. `h_tick`
   (`browser/host.c`) now sleeps 3 ms, four blocks, after the plugins' ticks. The restarts are counted at `0x0C137934`;
   `the_streams_are_not_restarted` (`tests/generator.rs`) watches it. The conversion still has some, while nothing plays.
+  - **The same at the end of a render** (2026-12-29, in the emulator, by the bass's test robot): with the inputs off (0x0C138F40 is 0), as
+    during an import, the timer task leaves the ticks out, and `h_tick`'s wait with them, but still has the audio task look. The tick due
+    during the render then gave two looks in a row: a hole in a pad that plays, in 1 render of 6 with the drums alone and most of them with a
+    bass, which takes longer. `h_import` now lets that tick pass first, 20 ms. None in 24 renders since;
+    `a_render_leaves_the_sound_alone` (`tests/bass.rs`) watches it.
+
+## The bass's test, three runs (SP-404A, 2026-12-29)
+
+Figures and corrections: [`docs/plans/bass-milestone.md`](../../docs/plans/bass-milestone.md), "The processor's time". What it taught about 1.07:
+
+- **The task that runs:** its priority is the byte at `0x0CDB06E8` (1 samples, 3 card, 8 timer, 10 panel, 11 nobody). Read in the audio interrupt
+  it tells who has the time: 11 in 95 blocks of 100 when all is well, 1 in all of them when the buttons are dead.
+- **The buttons can be dead without the lower tasks being so.** The timer's task (8) also holds the panel's (10) up, with the plugins' ticks, and
+  on the SP-404A the panel was still scanned once in 0.4 to 1.3 s: a guard that took any task from 8 down for a sign of life never acted.
+  1.07 sets bit 2 of the panel task's flags every 10 ms to have it scan; the bit still set, block after block, tells. When the sample task holds
+  everything, what sets the flag is held up too, so both signs are needed. The robot's clock now writes down whose time it was:
+  with 12 pads and the heaviest drums, once the bass is silent, the sample task has 57 to 59 blocks in 100, the panel or nobody 40, and the flag waits
+  in 21. Without pads: 0, 99 and at most 1.
+- **Each pad with a sample keeps some 600 bytes of 1.07's heap, from the moment it is loaded or made.** Made while something large is there, it can
+  land under it and leave the heap in two pieces. The robot did that: it had a pad made while its own recording took 132 KB, and the
+  generator, which needs 723 KB in one piece, said `FUL`. A render gives its memory back before its pad is opened, so by hand it doesn't happen. (The
+  looped pad blamed after the first run had nothing to do with it.) The drums' loops of noise are kept as well, made in the first seconds
+  after their page opens.
+- **1.07 keeps more memory for a larger card**, in the emulator: 1,217 KB free on 4 GB, 1,172 on 16, 1,113 on 32. With 32 GB and nearly all the 120
+  pads full, the generator could lack room: not tried.
+- **The emulator forgives late blocks:** it keeps the WSP's requests, where the chip loses them. So a test must look at how late a block is, not only
+  whether one is lost. `Machine::slowness` makes its processor slower: at 130 a render's lost blocks appear, from 165 the dead buttons.
 - **A converted sound that is cut at full scale** was counted as loud as before the cut, so its plain hits came out too soft
   (`bounce_block`, `drums/drums.c`). What goes past full scale is still lost: loud generated drums convert up to about 4 dB softer.
 - **New sounds heard on their accents alone.** The model puts a plain hit (velocity 64) as far under an accent as down to nothing: one new
@@ -3661,3 +3688,75 @@ generator makes is never the same twice, so its checks compare the machine's rec
 - **The robot** has a clock (`clock`, `clock n`): the time, the longest wait between two blocks, the blocks that never came and the
   restarts. `rec n mono` records the left side at 22,050 Hz, for less time if the memory is short. `heap n` writes down the largest
   piece of memory left, `quiet` stops the drums.
+
+## Step pitch: the sound (2026-12-29)
+
+A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones. The design and what is still to come:
+[`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md).
+
+- **The way of a pitch.** Byte 3 of the hit's record -> byte 4 of the note event (0x0C0BBC54: `movi20 #255,r3` becomes `movu.b @(3,r8),r3`;
+  note offs keep their 255) -> `chr_ptnpad`, which makes it `chr_step` while Roland's note handler runs -> `chr_play`, which leaves it in the
+  tag of the voice it starts -> `chr_vratio`. The whole event goes through the sample task's queue, so a note that waits keeps its own pitch.
+- **In the tag** it is `vel` from 128 up: a velocity ends at 127, and `pol_fill` leaves the sound alone from there on. So the tag's
+  size and `chr_vstart`'s assembly are as they were. It also tells a step's pitch from a chromatic note's: a source whose bank is turned off
+  while it sounds goes back to its own pitch, as before.
+- **Every start of every pad writes the tag now**, a pitch or none. Else a start Roland refuses would leave its pitch to the pad's next one.
+- **`chr_step` lies in the byte that was free** between `chr_tvel` and `chr_blim`. GCC lays a section's variables out last first: declared
+  after `chr_tvel` it took that one's place, and the build stopped at `.text.polstart` (audio path not as in the baseline).
+- **Room.** 156 bytes. The packer only adds at the end of a section, never in the gaps before the anchors (764 bytes, 596 now). PLACEMENT puts
+  `chr_ptnpad` and `chop_sum` there by hand, before `pan_channels` and `chr_rseek`. The audio path's functions are the baseline's, byte for byte.
+- **The readers.** Of the ten CSmplCharge tables, eight are a pad's: WAV or AIFF, mono or stereo, forward or reverse. The object has its table's
+  address at +0xC058. `tests/step_pitch.rs` plays all eight and checks which were used.
+- **On the SP-404A** (2026-12-29, the robot): right to the cent. A long sample two octaves up started late, 9 ms in mono and 25 in stereo. In the
+  emulator, 4 ms for each piece (`sdhi.latency`) gives this card's figures.
+
+## Step pitch: the late start (2026-12-29)
+
+A pattern's hit that has to wait for the card is put on after its first block (`core/late.c`).
+
+- **Why it was late.** Roland's voice start (0x0C0963AC) makes blocks 1 and 2, puts the voice on (0x0C08EE9C, player +84), then makes 3 and 4. At +24 in
+  stereo two blocks are 32,768 frames: the head has 16,384, the feeder's set-up reads 6,144 more, and three reads are left, plus `vari_fill`'s early load.
+- **What it does now.** `step_start` (in the voice start's hook, after `chr_vstart`) sees such a start: from a pattern, and fast enough for that early load.
+  It holds the load back. `step_fill` refuses block 2: to Roland the sample has ended, so it puts the voice on and makes no more. When `play_pad` is back,
+  `step_go` loads the second buffer, makes blocks 2 and 3 with Roland's own block maker (0x0C096F2C), and queues the rest (0x0C094B3C). So as much is made in
+  one go after the voice is on as before.
+- **The count of blocks, player +120.** Roland counts a block *before* it asks for it, all but the first. After a refusal the count is one too many, and must go
+  back: left as it was, a voice short of data plays a block that was never made. Chromatic poly's test build B3 had it: it refused block 3 and set +120
+  to 2, where two blocks made are 1. That may be the repeat heard in its notes, put down to the card then.
+- **Every hit of a pattern, not only pitched ones.** On a pad with varispeed, its plain hits would else come 10 ms after its pitched ones.
+- **Not in reverse, in full.** The first block itself is read from the card: 45 ms late became 19, in stereo at +24.
+- **On the SP-404A** (2026-12-29, the robot's second run): at +24, 1 ms after its place in stereo (25 before) and 2 ms ahead in mono (9 after, before). No
+  block lost, all 15 checks good. Reverse, varispeed and fast repeats: in the emulator only.
+- **Room.** 408 bytes, 380 of them in gaps before anchors (596 bytes, 216 now). 8 bytes of RAM, after all other. The audio path's functions are the baseline's,
+  byte for byte: the hooks' two literals changed, nothing else.
+
+## Step pitch: the pattern (2026-12-29)
+
+Step entry reads, keeps, plays and writes the pitches (`steps/steps.h`, `steps/steps.c`). The update file is the same as before this.
+
+- **In the list, nothing else changes.** A hit has its pitch in a byte that was spare (`se_hit.p`); `x` and `rv` say what they did. Only the
+  file has another form for a pitched hit: `se_dec` and `se_rec` go from one to the other, and an unpitched hit is written as before, to the byte.
+- **The plain hit of a pitched ratchet comes first in its step**, in the list too (`se_setodds`). Without a pitch it still comes after the
+  ratchet's hit on the same tick. So a step's pitch is set with `se_setpitch`, which does its odds again, never by writing `p` alone.
+- **The record of chances** (byte 3 = 116) is in the file only. The player holds the plain hit until the next record (`pl.wait`), which has the
+  same tick; when none comes, it plays at the next tick, always. 1.07 drops the record as a second hit on the tick: it never sounds,
+  before the features menu has opened either.
+- **Recording over a pattern** with the plugin loaded keeps every record. Without it, 1.07 keeps one hit a pad and tick: the chances are lost, and the
+  ratchet's first hit. What is left always plays. (An unpitched ratchet should lose its plain hit in the same way: not tried.)
+- **A note's end has bytes 3 and 5 of its hit.** `pl_key` finds by them the end of a hit left out of a recording: a pitched step's hits all have the same byte 3.
+- **Half of a ratchet cleared on a finer grid** can leave a first hit with a ratchet's probability and no plain hit. With a pitch there is no room for
+  both: the file gets their product, which plays as often.
+- **Room.** 12,240 of the 12,288 bytes of the plugin's place were used: see the pitch view.
+
+## Step pitch: the pitch view (2026-12-29)
+
+TIME/BPM in step entry (`steps/steps.c`): CTRL 3 on a held step is its pitch.
+
+- **Room.** The plugin's place grew from 12 to 16 KB, 13,156 bytes used. The 4 KB come from the sidechain's, just before it, which used 2,892 of its 8,192
+  bytes. So nothing else moves: only `BROWSER.BIN` and `STEPS.PLG` differ from the build before, and 1.07's heap is as it was.
+- **Hearing a pitch while stopped.** `0x0C0BBC28` turns a record into a note event for the sample task, with its pitch. The hook's
+  `0x0C0B8C0C` is of no use there: it drops a pad's second note in the same tick, and the tick stands still while nothing plays.
+- **A loop without GATE** takes a note as its stop while it sounds, in a pattern as from its pad. So a new pitch is two notes, and its end is one (`st_hear`, `st_hush`).
+- **The end of the note** is sent by the refresh, up to 100 ms after the step is let go: one place for all the ways to leave a step.
+- **The knob.** 49 pitches on 128 places, two or three each, six for 0 (`se_turned`). 1.07 smooths its knobs: turned at once, one can stop a place or two
+  beside. Turned slowly, it reaches every pitch in the emulator.

@@ -109,6 +109,8 @@ It has two cores, with their registers at +0x000 and +0x200.
     it plays, at the output gain, in place of the line input.
   - Before the memories were kept, the read-backs returned the last halfword written, and the step at 0x19DC
     seemed to hold 0x9F00 for resampling and the input level for line-in sampling.
+  - The routine that chooses is 1.07's 0x0C0AAED4(4, v): v 0 for the input, 1 for line-in sampling, 2 for what is played. 0x0C0A9E5C(1) tells
+    whether an effect is on. The drums' render through an effect calls both (`firmware/src/firmware/drums/capture.h`), on the SP-404A too.
 
   Evidence: the trace of both flows on 1.07, and the owner's resample on the SP-404A,
   whose clean tones came out at 1999 of 2000 (the stand-in's gain gives about 1985).
