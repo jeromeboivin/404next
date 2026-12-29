@@ -45,3 +45,5 @@ path and one address, which was ADR 0007's reason against a second file.
 - The drums' bass took 12 KB more from the heap: the reserved RAM is 188 KB, 106 KB of them the drums', and both interfaces went to
   version 7. The bass is part of the drums' file, not a plugin: it runs on their sequencer and shares their page and their time in the
   audio interrupt.
+- Step entry's pitch view took 4 KB from the sidechain's place, which used 2.8 of its 8 KB: 4 KB and 16 KB now. Nothing else moves, and the reserved
+  RAM and the versions stay as they are.

@@ -27,8 +27,8 @@ static const char p_convert[] = "/404NEXT/CONVERT.PLG";
 /* The slots, by page: PLUGINS in src/tools/build.py. */
 static const struct { const char *path; unsigned base, len; } slots[PG_N] = {
     { 0, 0, 0 },
-    { p_sidechain, 0x0CE38C54u, 0x2000 },
-    { p_steps,     0x0CE3AC54u, 0x3000 },
+    { p_sidechain, 0x0CE38C54u, 0x1000 },
+    { p_steps,     0x0CE39C54u, 0x4000 },
     { p_drums,     0x0CE3DC54u, 0x1a800 },
     { p_render,    0x0CE58454u, 0x3000 },
     { p_generate,  0x0CE5B454u, 0x6800 },

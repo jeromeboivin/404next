@@ -355,6 +355,22 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
    B6; note off releases it if that note is the one sounding. Everything else goes to Roland. Like Roland's handler,
    every event first lets an armed sampler start (a note starts the resample at RDY). */
 typedef int (*notefn)(unsigned char *ev);
+/* A pattern's note that is no chromatic one: a pad's, or a chop slice's (channel 12 / 13), which plays while its pad is a
+   slice. With its step's pitch: byte 3 of its record, in byte 4 of the event (build.py, STEP_EV; 255 there on stock,
+   and at a note off). 104..128: -12..+12 semitones, 230..241: -24..-13, 242..253: +13..+24; anything else (0: a plain
+   hit; step entry's probabilities, steps.h): none. */
+NOINLINE static int chr_ptnpad(unsigned char *ev, notefn orig) {
+    int c = ev[2] - 12, x = ev[4];
+    if ((unsigned)c < 2) {
+        if (chop_slot(ev[0] - 47 + 60 * c) < 0) return 0;
+        ev[2] = (unsigned char)c;
+    }
+    x -= x < 230 ? 116 : x < 242 ? 254 : 229;
+    if ((unsigned)(ev[4] - 104) <= 24 || (unsigned)(ev[4] - 230) < 24) chr_step = (unsigned char)(STEP + S0 + x);
+    x = orig(ev);
+    chr_step = 0;
+    return x;
+}
 NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     int b, note = ev[0], kind = ev[1], vel = ev[3], src, v, k, ch = ev[2];
     if (kind == K_PANEL && note == BTN_SUBNOTE) {   /* SUB PAD (and its release): Roland's; chr_request / chr_release
@@ -364,14 +380,9 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     }
     if (note > 127) return orig(ev);
     if (kind == K_PTN) {                            /* a pattern's chromatic note (chr_ptnrec): channel 2 + bank; its
-                                                       pad notes are Roland's */
+                                                       pad notes are Roland's (chr_ptnpad) */
         b = ch - 2;
-        if ((unsigned)(ch - 12) < 2) {              /* a chop slice's note: its pad's, while the pad is a slice */
-            if (chop_slot(note - 47 + 60 * (ch - 12)) < 0) return 0;
-            ev[2] = (unsigned char)(ch - 12);
-            return orig(ev);
-        }
-        if ((unsigned)b >= 10 || !chr_tab.b[b].src) return orig(ev);
+        if ((unsigned)b >= 10 || !chr_tab.b[b].src) return chr_ptnpad(ev, orig);
         if (vel != 0 && vel != 255 && !R_KINDOK(K_PTN)) return 0;   /* as Roland's handler asks before a note on */
     } else {
         if (kind != K_MIDI) return orig(ev);
@@ -466,7 +477,8 @@ NOINLINE static int chr_owner(int b) {
 /* A key or a MIDI note of a POL bank gets a voice of its own, the bank's other notes keep playing:
    Roland's play_pad without its stop of the pad's voices (playns_stub). The note already sounding (same pitch)
    restarts, or on a loop source (GATE off, LOOP on) only stops, as a pad pressed twice. Every start of a source leaves
-   the tag for its voice (chr_vstart): the note's pitch (cur: in a POL bank the newest note), the key. */
+   the tag for its voice (chr_vstart): the note's pitch (cur: in a POL bank the newest note), the key. So does every
+   other pad's: its step's pitch, or none (always: a start Roland refuses must not leave its pitch to the pad's next). */
 NOINLINE int chr_play(int kind, int pad, int vel) {
     int b, p, v, pol = 0, key = 0;
     if (!chr_st.ram) return 0;                      /* before the first tick past the UI guard: no voice starts */
@@ -485,13 +497,15 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
                 if (p != chr_st.cur[b] && R_PLAYING(pad)) chr_stop(pad);
             }
             chr_st.cur[b] = (unsigned char)p;
-        } else if (kind != K_PANEL || !chr_ok()) chr_st.cur[b] = 0;   /* pattern, other pages: its own pitch */
+        } else if (kind != K_PANEL || !chr_ok()) chr_st.cur[b] = chr_step & (STEP - 1);   /* pattern, other pages: its
+                                                                                   own pitch, or its step's */
         else key = chr_owner(b);
         /* (a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
            replays it from the new mark), so it keeps the note it is playing (POL: the newest one, chr_owner)) */
-        chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = (unsigned char)key;
-        chr_tvel = (unsigned char)(pol ? (vel > 127 ? 127 : vel) : 0);   /* a POL note's own velocity (pol_fill) */
     }
+    chr_st.tpitch = b >= 0 ? chr_st.cur[b] : chr_step & (STEP - 1);   /* (an ordinary pad's: read if it becomes a source) */
+    chr_st.tpad = (unsigned char)(pad + 1); chr_st.tkey = (unsigned char)key;
+    chr_tvel = (unsigned char)(pol ? (vel > 127 ? 127 : vel) : chr_step);   /* a POL note's own velocity (pol_fill) */
     mute_choke(pad);
     if (!pol) return R_PLAYPAD(kind, pad, vel);
     chr_st.polst = 1;
@@ -525,16 +539,18 @@ NOINLINE void chr_release(int pad) {
     }
     if (on < 0) R_RELPAD(pad);
 }
-/* Audio: speed of a source's voice v = the pad's speed x 2^(semitones/12) (octaves as exact shifts), at most just
-   under 8x; exactly r for its own pitch and every other pad. MON: the bank's note; POL: voice v's own (a voice not
-   tagged for this pad: its own pitch). Any stored byte gives a safe speed. */
+/* Audio: speed of a pad's voice v = the pad's speed x 2^(semitones/12) (octaves as exact shifts), at most just under
+   8x; exactly r for its own pitch. A chromatic source, MON: the bank's note; POL: voice v's own (a voice not tagged for
+   this pad: its own pitch). Any other pad: its step's pitch, if voice v has one. Any stored byte gives a safe speed. */
 #define chr_ratio(pad, r) chr_vratio(pad, -1, r)
 NOINLINE static u32 chr_vratio(int pad, int v, u32 r) {
-    int b = chr_srcbank(pad), k, o = 0;
-    if (b < 0) return r;
-    k = chr_st.cur[b];
-    if (POL(b)) k = (unsigned)v < MAXV && chr_pv[v].pad == pad + 1 ? chr_pv[v].pitch : 0;
-    if (!k || k > S0 + S_MAX) return r;
+    int b = chr_srcbank(pad), k = 0, o = 0;
+    if (b >= 0 && !POL(b)) k = chr_st.cur[b];
+    else if ((unsigned)v < MAXV && chr_pv[v].pad == pad + 1) {
+        k = chr_pv[v].pitch;
+        if (b < 0) k = chr_pv[v].vel - STEP;
+    }
+    if (k <= 0 || k > S0 + S_MAX) return r;
     k -= S0;                                                    /* semitones: -64..+35 */
     while (k < 0) { k += 12; o--; }
     while (k >= 12) { k -= 12; o++; }

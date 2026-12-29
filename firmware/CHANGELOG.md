@@ -2,12 +2,15 @@
 
 ## Not released yet
 
-Tested on the computer, in the emulator and by a robot on an SP-404A. The version screen still shows `3.20`.
+Tested on the computer and in the emulator. The bass and the drums also by a robot on an SP-404A; the pitch in step entry not yet. The
+version screen still shows `3.20`.
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
   resonant filter, drive and glide. Saved in `/404NEXT/BASS.BIN`, and in the backups.
 - **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
+- **Step entry, pitch:** TIME/BPM, then hold a step and turn CTRL 3, for the pitch of each step, -24 to +24 semitones. Kept in the pattern, and heard in
+  pattern mode, in a render and after a backup. An SP-404 without 404Next plays such a pattern at the pads' own pitch.
 - **Drums:** a pad that plays while a pattern is put on a pad could have very short holes. It goes on without any.
 - **Drums:** with many pads playing, the heaviest patterns could leave no time for the buttons. The bass, then the drums, now give way, and the
   display shows `CPU`.

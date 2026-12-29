@@ -2,7 +2,8 @@
 
 [Contents](README.md)
 
-> **New in 3.10.** The volume view, the ratchet patterns and the probabilities are new in 3.20.
+> **New in 3.10.** The volume view, the ratchet patterns and the probabilities are new in 3.20. The [pitch view](#pitch) is not in a
+> release yet.
 
 Write a pattern one step at a time: choose a sample, then light the steps where it plays. The result is a normal
 pattern that you can play, keep and record over in real time.
@@ -120,6 +121,32 @@ highest lit pad, the volume does not change until you turn the knob.
 - Notes that you recorded in real time keep their exact volume until you change it here.
 - [CTRL 1] and [CTRL 2] on a held pad work as in the normal view (see below).
 
+## Pitch
+
+Each step can play its sample higher or lower, from 24 semitones down to 24 up. One sample is enough for a bass line or a melody.
+
+1. Press **[TIME/BPM]**. The button lights. The steps look and work as in the normal view.
+2. Hold the pad of a step. The display shows its pitch: `0` is the pad's own. An empty step gets a hit.
+
+   ![A step seven semitones up](images/step-pitch.png)
+
+3. Keep holding it and turn **[CTRL 3]**, from `-24` to `24`. The middle of the knob is `0`.
+4. Let go. The step stays lit.
+5. Press [TIME/BPM] again to go back to the normal view.
+
+- While the pattern is stopped, you hear each new pitch as you turn. While it plays, you hear the change the next time round.
+- A new step gets the pitch that you last set or looked at in this view. In the other views, a new step is at `0`.
+- To look at a pitch, hold the step for more than half a second: it stays when you let go. A short press removes it.
+- The sample is played faster or slower, as with [varispeed](01-varispeed.md): an octave up is half as long. Varispeed, the
+  pattern's tempo and the pitch add up.
+- A [ratchet](#ratchets) plays at the pitch of its step. A [slice](#slices) can have a pitch too.
+- The pitch is for the chosen sample only.
+
+**NOTE:** Long samples are read from the card while they play. Many of them at once, one or two octaves up, can break up.
+
+**NOTE:** Pitches are kept in the pattern, in backups and when you record over it. On an SP-404 without 404Next, the pattern plays without
+them. In step entry of version 3.20 and older, saving the pattern removes them.
+
 ## Holding a step
 
 Hold the pad of a step, then:
@@ -127,7 +154,8 @@ Hold the pad of a step, then:
 - press a later step: the sample is held to the end of that step (for pads with gate on);
 - turn **[CTRL 1]**: the [probability](#probability) that the step plays;
 - turn **[CTRL 2]**: the step's [ratchet](#ratchets);
-- turn **[CTRL 3]**: the probability that the ratchet plays (in the volume view: the [volume](#volume));
+- turn **[CTRL 3]**: the probability that the ratchet plays (in the volume view: the [volume](#volume); in the pitch view: the
+  [pitch](#pitch));
 - press **[DEL]**: the step is cleared for every sample.
 
 All of this is for the chosen sample only, except [DEL].
@@ -170,7 +198,7 @@ Each time the pattern comes round, a step can play or stay silent by chance.
 
 While the pattern is stopped, a step below 100 **blinks**.
 
-If the step has a ratchet, turn **[CTRL 3]** to choose how often the ratchet plays, from `r 0` to `r99`, then `100`. The
+If the step has a ratchet, turn **[CTRL 3]** in the normal view to choose how often the ratchet plays, from `r 0` to `r99`, then `100`. The
 other times you hear one normal hit, at the start of the step. The display shows `---` if the step has no ratchet.
 
 Example: with `P50` and `r25`, the step is silent half of the time. When it plays, it is a ratchet one time out of four.

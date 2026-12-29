@@ -274,7 +274,7 @@ static void test_odds_file(void) {
     for (i = 0; i < flen && !res; i += 8) res = se_read(&r, &d, file + i);
     CHECK(res == 1 && r.n == s.n);
     for (i = 0; i < r.n; i++) CHECK(r.h[i].x == s.h[i].x && r.h[i].rv == s.h[i].rv && r.h[i].t == s.h[i].t);
-    r.n = 0; d.t = 0; d.end = 0; file[3] = 200 + 40;
+    r.n = 0; d.t = 0; d.end = 0; file[3] = 254;
     se_read(&r, &d, file);
     CHECK(r.n == 1 && r.h[0].x == 0);
 }
@@ -339,6 +339,196 @@ static void test_slices(void) {
     sorted(&s);
 }
 
+/* ---- pitches ---- */
+/* What the pattern in `file` plays in a pass, as step.c does from 1.07's records: the tick, note and pitch of each hit. */
+struct heard { int t, note, q; };
+static int from_file(unsigned char *d, unsigned *rnd, struct heard *o) {
+    struct se_hit h, w;
+    int i, t = 0, n = 0, waits = 0;
+    for (i = 0; i < flen; i += 8) {
+        const unsigned char *r = file + i;
+        if (waits) {
+            waits = 0;
+            se_chances(&w, r);
+            if (se_plays(d, w.x, w.rv, se_d100(rnd), se_d100(rnd))) { o[n].t = t; o[n].note = w.note; o[n++].q = w.p; }
+        }
+        if (r[1] == SE_END) break;
+        if (r[1] < SE_REST && r[3] != SE_ODDS) {
+            se_dec(&h, r);
+            if (se_waits(&h)) { w = h; waits = 1; }
+            else if (se_plays(d, h.x, h.rv, se_d100(rnd), se_d100(rnd))) { o[n].t = t; o[n].note = h.note; o[n++].q = h.p; }
+        }
+        t += r[0];
+    }
+    return n;
+}
+/* And what the editor plays, from the list. */
+static int from_list(const struct se *s, unsigned char *d, unsigned *rnd, struct heard *o) {
+    int i, n = 0;
+    for (i = 0; i < s->n; i++)
+        if (se_plays(d, s->h[i].x, s->h[i].rv, se_d100(rnd), se_d100(rnd))) { o[n].t = s->h[i].t; o[n].note = s->h[i].note; o[n++].q = s->h[i].p; }
+    return n;
+}
+static void save(const struct se *s) { flen = 0; se_write(s, put, 0); }
+static struct se_hit buf2[64];
+static struct se load(void) {
+    struct se r = { buf2, 0, 64, 0 };
+    struct se_rd d = { 0, 0 };
+    int i, res = 0;
+    for (i = 0; i < flen && !res; i += 8) res = se_read(&r, &d, file + i);
+    CHECK(res == 1);
+    return r;
+}
+
+static void test_pitch_bytes(void) {
+    static unsigned char seen[256];
+    struct se_hit h;
+    int q, b, k;
+    for (q = -24; q <= 24; q++) {
+        b = se_code(q);
+        CHECK(q ? b == (q < -12 ? q + 254 : q <= 12 ? q + 116 : q + 229) : b == 0);
+        CHECK(!seen[b] && !se_known(b) && b != SE_ODDS);
+        seen[b] = 1;
+    }
+    for (b = 0; b < 256; b++) for (k = 0; k < 256; k++) {     /* every record: a pitch only for its own bytes */
+        unsigned char r[8] = { 0, 47, 0x40, (unsigned char)b, 90, (unsigned char)k, 1, 2 };
+        se_dec(&h, r);
+        CHECK(h.note == 47 && h.ch == 0x40 && h.v == 90 && h.len == 258);
+        CHECK(seen[b] ? se_code(h.p) == b : h.p == 0);
+        if (!h.p) CHECK(h.rv == k && h.x == (se_known(b) ? b : 0));
+        else CHECK(h.rv < 128 && se_known(h.x) && (k > 100 || (h.x == k + 1 && h.rv == SE_NORATCH)));
+    }
+}
+
+static void test_pitch(void) {
+    static const int odds[] = { 100, 50, 0 }, pitch[] = { -24, -13, -12, -1, 1, 12, 13, 24 };
+    static unsigned char plain[4096];
+    struct heard a[64], b[64];
+    int m, i, j, k, q, off, plen, sound, ratchet;
+    for (m = 0; m < SE_MOTIFS; m++) for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) for (k = 0; k < 8; k++) for (off = 0; off < 8; off += 7) {
+        struct se s = pat(1), r;
+        unsigned t0 = off ? 24 : 0, ra = 7, rb = 7;
+        unsigned char da[1] = { 0 }, db[1] = { 0 };
+        int pass, want = m ? odds[j] : 100, n, seen116 = 0;
+        se_put(&s, 9, t0, 24, off, 0, 100, 100);                    /* another pad on the same tick, before */
+        CHECK(se_put(&s, 3, t0, 24, off, m, odds[i], odds[j]) == 0);
+        se_put(&s, 8, t0, 24, off, 0, 100, 100);                    /* and after */
+        se_setvol(&s, 3, t0, 24, 77);
+        save(&s); memcpy(plain, file, flen); plen = flen;
+        CHECK(se_semis(&s, 3, t0, 24) == 0);
+        q = pitch[k];
+        CHECK(se_setpitch(&s, 3, t0, 24, off, q) == 0);
+        sorted(&s);
+        for (n = 0; n < s.n; n++) CHECK(s.h[n].p == (se_pad(&s.h[n]) == 3 ? q : 0));
+        CHECK(se_motif(&s, 3, t0, 24, off) == m && se_vol(&s, 3, t0, 24) == 77);
+        se_odds(&s, 3, t0, 24, &sound, &ratchet);
+        CHECK(sound == odds[i] && ratchet == want);
+        save(&s);
+        for (n = 0; n < flen - 16; n += 8) {
+            const unsigned char *x = file + n;
+            if (x[1] >= SE_REST) continue;
+            CHECK(x[5] < 128 && x[4] && x[4] < 128);
+            if (x[1] != SE_NOTE + 3) { CHECK(!x[3] && x[5] == 64); continue; }
+            CHECK(x[3] == SE_ODDS || x[3] == se_code(q));
+            if (x[3] != SE_ODDS) continue;
+            seen116++;                                              /* right after its plain hit, on the same tick */
+            CHECK(x[4] == 1 + odds[i] && x[5] == want && x[-8] == 0 && x[-7] == x[1] && x[-6] == x[2] && x[-5] == se_code(q) && x[-3] == SE_INSTEAD);
+            CHECK(x[6] == x[-2] && x[7] == x[-1]);
+        }
+        CHECK(seen116 == (want < 100));
+        r = load();                                                 /* read back: the same step, and the same file again */
+        CHECK(r.n == s.n && se_motif(&r, 3, t0, 24, off) == m && se_semis(&r, 3, t0, 24) == q && se_vol(&r, 3, t0, 24) == 77);
+        se_odds(&r, 3, t0, 24, &sound, &ratchet);
+        CHECK(sound == odds[i] && ratchet == want);
+        { static unsigned char was[4096]; int l = flen; memcpy(was, file, l); save(&r); CHECK(flen == l && !memcmp(was, file, l)); }
+        for (pass = 0; pass < 20; pass++) {                         /* and heard alike, from the list and from the file */
+            int x = from_list(&s, da, &ra, a), y = from_file(db, &rb, b), z;
+            CHECK(x == y);
+            for (z = 0; z < x && z < y; z++) CHECK(a[z].t == b[z].t && a[z].note == b[z].note && a[z].q == b[z].q);
+        }
+        CHECK(se_setpitch(&r, 3, t0, 24, off, 0) == 0);             /* back at its own pitch: the bytes it had */
+        save(&r);
+        CHECK(flen == plen);
+        if (want == 100) CHECK(!memcmp(plain, file, plen));
+        else {                                                      /* (the other pads' hits may have changed places in a tick) */
+            struct se t = load();
+            CHECK(se_motif(&t, 3, t0, 24, off) == m && se_semis(&t, 3, t0, 24) == 0);
+        }
+    }
+}
+
+/* CTRL 3 in the pitch view: every pitch, two places or more each, in order; 0 in the middle, with a margin. */
+static void test_pitch_knob(void) {
+    int v, k, was = -25, n = 2;
+    for (v = 0; v < 128; v++) {
+        k = se_turned(v);
+        CHECK(k == was || k == was + 1);
+        if (k == was) n++; else { CHECK(n >= 2); n = 1; }
+        was = k;
+        if (v >= 61 && v <= 66) CHECK(k == 0);
+    }
+    CHECK(was == 24 && n >= 2 && se_turned(0) == -24);
+}
+
+/* Everything else done to a step keeps its pitch. */
+static void test_pitch_kept(void) {
+    struct se s = pat(1), r;
+    int m, sound, ratchet, i;
+    se_put(&s, 0, 24, 24, 0, 0, 100, 100); se_put(&s, 1, 24, 24, 0, 0, 100, 100);
+    se_setpitch(&s, 0, 24, 24, 0, 7);
+    for (m = SE_MOTIFS - 1; m >= 0; m--) {
+        CHECK(se_put(&s, 0, 24, 24, 0, m, 40, 60) == 0 && se_motif(&s, 0, 24, 24, 0) == m);
+        for (i = 0; i < s.n; i++) CHECK(s.h[i].p == (se_pad(&s.h[i]) ? 0 : 7));
+        CHECK(se_setodds(&s, 0, 24, 24, 0, 100, 30) == 0 && se_setodds(&s, 0, 24, 24, 0, 100, 100) == 0);
+        for (i = 0; i < s.n; i++) CHECK(s.h[i].p == (se_pad(&s.h[i]) ? 0 : 7));
+    }
+    se_setvol(&s, 0, 24, 24, 30); se_tie(&s, 0, 24, 24, 96); se_swing(&s, 50, 63);
+    CHECK(se_semis(&s, 0, 24, 24) == 7 && se_semis(&s, 1, 24, 24) == 0 && se_count(&s, 0, 30, 31) == 1);
+    se_clear(&s, 0, 24, 48);
+    CHECK(se_put(&s, 0, 24, 24, 0, 0, 100, 100) == 0 && se_semis(&s, 0, 24, 24) == 0);      /* a new step: its own */
+    /* a slice's, with the plain note in its step */
+    s = pat(1);
+    se_add(&s, 4, 2, 10); se_add(&s, 0, SE_SLICE + 2, 10);
+    se_setpitch(&s, SE_SLICE + 2, 0, 24, 0, -20);
+    save(&s); r = load();
+    CHECK(r.n == 2 && r.h[0].p == -20 && r.h[1].p == -20 && se_pad(&r.h[0]) == SE_SLICE + 2 && se_pad(&r.h[1]) == 2);
+    /* half of a ratchet cleared on a finer grid: what is left plays as often, and at its pitch */
+    s = pat(1);
+    se_put(&s, 0, 0, 24, 0, 3, 50, 50); se_setpitch(&s, 0, 0, 24, 0, 5);
+    se_clear(&s, 0, 0, 12);
+    CHECK(s.n == 2 && s.h[0].p == 5 && s.h[1].p == 5);
+    save(&s); r = load();
+    se_odds(&r, 0, 12, 12, &sound, &ratchet);
+    CHECK(r.n == 2 && sound == 25 && ratchet == 100 && r.h[1].x == SE_WITH && r.h[0].p == 5 && r.h[1].p == 5);
+    /* a full list keeps the ratchet, without the plain hit */
+    s = pat(1); s.max = 4;
+    se_put(&s, 0, 0, 24, 0, 3, 100, 100); se_setpitch(&s, 0, 0, 24, 0, 24);
+    CHECK(se_setodds(&s, 0, 0, 24, 0, 100, 50) == -1 && s.n == 4 && se_motif(&s, 0, 0, 24, 0) == 3 && se_semis(&s, 0, 0, 24) == 24);
+}
+
+/* Files that aren't as we write them. */
+static void test_pitch_damaged(void) {
+    static const unsigned char in[][8] = {
+        { 0, 47, 0x40, 123, 90, 103, 0, 24 },       /* A1's plain hit, its record of chances gone */
+        { 0, 48, 0x40, SE_ODDS, 51, 50, 0, 24 },    /* one of another pad: nobody's */
+        { 0, 47, 0x40, 123, 90, 101, 0, 6 },
+        { 24, 47, 0x40, 123, 90, 101, 0, 6 },
+        { 24, 47, 0x40, 123, 90, 103, 0, 24 },      /* the same at the end */
+        { 0, SE_END, 0, 0, 0, 0, 0, 0 },
+        { 0, 1, 0, 0, 0, 0, 0, 0 },
+    };
+    struct heard o[64];
+    struct se r;
+    unsigned rnd = 3;
+    unsigned char d[1] = { 0 };
+    int i;
+    memcpy(file, in, sizeof in); flen = sizeof in;
+    r = load();
+    CHECK(r.n == 4);                                /* all of it plays, always; the stray record is dropped */
+    for (i = 0; i < r.n; i++) CHECK(r.h[i].p == 7);
+    for (i = 0; i < 50; i++) { d[0] = 0; CHECK(from_list(&r, d, &rnd, o) == 4); d[0] = 0; CHECK(from_file(d, &rnd, o) == 4); }
+}
+
 static void test_path(void) {
     char p[40];
     se_path(p, 0);   CHECK(!strcmp(p, "/ROLAND/SP-404SX/PTN/PTN00001.BIN"));
@@ -347,7 +537,7 @@ static void test_path(void) {
 }
 
 int main(void) {
-    test_div(); test_list(); test_steps(); test_swing(); test_file(); test_other_notes(); test_slices(); test_motifs(); test_volume(); test_odds(); test_odds_file(); test_path();
+    test_div(); test_list(); test_steps(); test_swing(); test_file(); test_other_notes(); test_slices(); test_motifs(); test_volume(); test_odds(); test_odds_file(); test_pitch_bytes(); test_pitch(); test_pitch_knob(); test_pitch_kept(); test_pitch_damaged(); test_path();
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

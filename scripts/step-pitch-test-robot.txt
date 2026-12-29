@@ -1,0 +1,161 @@
+# What the test robot does for step pitch (docs/plans/hardware-test-step-pitch.md): pitched patterns, the pitch view, and long samples
+# read from the card one and two octaves up. Made into /404NEXT/ROBOT.IN by robot-script.py, which has the words. The card:
+# step-pitch-test-kit.sh.
+
+wait 1000                       # out of the menu the robot was started from
+leave
+
+macro held BUTTON                # 1.07 hands a knob's move over before a button's of the same instant
+  down BUTTON
+  wait 150
+macro free BUTTON
+  up BUTTON
+  wait 150
+macro open PATTERN
+  feature STP
+  press PATTERN
+  until _1.1 3000
+macro save_pattern
+  press CANCEL
+  wait 2000
+  leave
+macro play PATTERN MS
+  press PTN
+  wait 500
+  rec MS mono
+  press PATTERN
+  wait MS
+  press PATTERN
+  wait 300
+  press PTN
+macro long PATTERN TAKE
+  press PTN
+  wait 500
+  clock
+  rec 7100 mono
+  press PATTERN
+  wait 7100
+  clock PATTERN
+  press PATTERN
+  wait 1000
+  press PTN
+  save TAKE
+
+part 1                          # a tone in mono and in stereo, each at -24, -12, 0, +7, +12 and +24
+play 1 4000
+save 1
+
+part 2                          # the pitch view, stopped: each new pitch is heard until the step is let go
+open 2
+press BPM
+rec 5000 mono
+held 1
+turn 3 84
+until __7 500
+wait 400
+turn 3 31
+until -12 500
+wait 400
+turn 3 127
+until _24 500
+wait 400
+free 1
+wait 1500
+save 2
+press 3                         # a new step has the last pitch
+held 3
+wait 800                        # looked at: it stays
+until _24 500
+free 3
+held 5
+turn 3 64
+until __0 500
+free 5
+held 7
+turn 3 1
+until -24 500
+free 7
+save_pattern
+else
+  leave
+end
+
+part 3                          # changed while it plays: heard the next time round
+open 3
+press BPM
+rec 7100 mono
+press REC
+wait 400
+held 1
+turn 3 97
+until _12 500
+free 1
+wait 1900                       # its beat of the second round has played
+held 5
+turn 3 31
+until -12 500
+free 5
+wait 3300
+press REC
+wait 500
+save 3
+save_pattern
+else
+  leave
+end
+
+part 4                          # with a ratchet and probabilities, then recorded over by 1.07
+open 4
+press BPM
+held 1
+turn 3 84
+until __7 500
+motif oooo
+free 1
+held 7
+turn 3 31
+until -12 500
+turn 1 0
+until P_0 500
+free 7
+press BPM
+press 5
+held 1
+turn 3 0
+until r_0 500
+free 1
+save_pattern
+play 4 5000
+save 4
+press PTN REC 4 REC
+wait 3500
+press 3
+wait 3000
+press CANCEL
+wait 4000
+until Ptn 3000
+press PTN
+wait 500
+else
+  press CANCEL
+  wait 3000
+  press PTN
+  leave
+end
+
+part 5                          # long samples in stereo: 2, then 4, then 6 together, an octave up, then two
+long 7 7
+long 8 8
+
+part 6                          # in mono: 4, 8, 12
+long 9 9
+long 10 6            # (the takes go to 9)
+
+part 7                          # after all that: as at first, then silence
+play 1 4000
+save 5
+wait 1000
+peak 1 500
+peak 2 500
+
+finish

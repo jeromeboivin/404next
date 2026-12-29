@@ -10,7 +10,7 @@ import sys
 KEY, KNOB, WAIT, UNTIL, REC, SAVE, PEAK, LEAVE, MASH, PART, ELSE, WATCH, END, CLOCK, HEAP, QUIET, LOAD = range(1, 18)
 BUTTONS = {str(n): n for n in range(1, 13)} | {
     "SUB": 0, "EXT": 13, "HOLD": 14, "A": 15, "B": 16, "C": 17, "D": 18, "E": 19, "FUNC": 20, "PTN": 22, "LENGTH": 23, "QTZ": 24, "FILTER": 25, "DELAY": 27, "DEL": 31, "REC": 32, "RESAMPLE": 33,
-    "CANCEL": 34, "MARK": 36, "LOFI": 37, "LEVEL": 39}
+    "CANCEL": 34, "MARK": 36, "LOFI": 37, "LEVEL": 39, "BPM": 40}
 # The place of CTRL 1 in the menu, by five features, and what the display says there.
 FEATURES = {"LIB": (12, "Lib"), "STP": (38, "StP"), "SDC": (64, "SdC"), "DRU": (89, "drU"), "RND": (120, "rnd")}
 # 1.07's font (crates/four0four-next-machine/src/panel.rs), as far as the scripts need it.
