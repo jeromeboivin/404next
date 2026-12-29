@@ -26,7 +26,7 @@ use common::build;
 /// Cycles from one block of 32 frames to the next: 200 MHz × 32 / 44,100.
 const BLOCK: f64 = 200e6 * 32.0 / 44_100.0;
 /// The drums' slot of the extension's memory (browser/host.c).
-const SLOT: std::ops::Range<u32> = 0x0CE3_DC54..0x0CE5_8454;
+const SLOT: std::ops::Range<u32> = 0x0CE3_DC54..0x0CE5_9854;
 /// What drums.ld puts in the on-chip RAM.
 const FAST: std::ops::Range<u32> = 0xFFF8_4000..0xFFF9_0000;
 const DMA1_END: u32 = 0x0C08_985C;

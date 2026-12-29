@@ -5,7 +5,9 @@
 //!   power-on combinations).
 //! - Drag a knob up or down; double-click it to centre it. VOLUME sets the host output level.
 //! - The back panel: POWER switches the unit off and on (the flash and the card keep their
-//!   contents), MIDI IN picks a host MIDI port, LINE IN and LINE OUT show what is connected.
+//!   contents), LINE IN shows what is connected, MIDI IN, LINE OUT and PHONES open the settings.
+//! - Settings (the button at the bottom, or Ctrl or ⌘ and a comma): the host's audio output and
+//!   MIDI port ([`SettingsWindow`]).
 //! - The front edge: the SD slot pulls the card out or puts it back. With the card out, WAV or
 //!   AIFF files dropped on a pad go on the card as a computer would put them there: on that pad
 //!   of the bank that was lit when the card came out, or the one chosen with the bank buttons
@@ -34,10 +36,12 @@ use four0four_next_machine::panel::{BUTTONS, Button, KNOBS};
 use four0four_next_machine::{Machine, Options, Stop, midi};
 use four0four_next_pads::{PADS_PER_BANK, PadId, Pads};
 
-use crate::audio_out::{AudioFeed, AudioOut, Device};
+use crate::audio_out::AudioFeed;
 use crate::debugger::{Capture, Inputs, boot};
-use crate::midi_port::{self, MidiPort};
+use crate::midi_port;
 use crate::panel_art::{Art, button_id};
+use crate::settings::Settings;
+use crate::settings_window::{Counters, SettingsWindow};
 
 /// Instructions per run between two chances for the window to take the machine (a few ms of
 /// host time).
@@ -108,6 +112,7 @@ fn runner(shared: Arc<Shared>, midi_in: Receiver<Vec<u8>>) {
             anchor = None;
             measure = None;
             drop(guard);
+            while midi_in.try_recv().is_ok() {} // nobody hears it
             thread::sleep(Duration::from_millis(10));
             continue;
         };
@@ -278,18 +283,11 @@ impl Control {
             Control::MicLevel => "MIC LEVEL: no microphone is emulated".into(),
             Control::Power => "POWER: switch off or on".into(),
             Control::CardSlot => "SD card: pull it out or put it back".into(),
-            Control::MidiIn => "MIDI IN: connect a host MIDI port".into(),
+            Control::MidiIn => "MIDI IN: the host MIDI port that plays into it".into(),
             Control::LineIn => "LINE IN: what plays into the input".into(),
             Control::LineOut | Control::Phones => "Output: the host audio device".into(),
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Popup {
-    Midi,
-    LineIn,
-    Output,
 }
 
 pub struct Player {
@@ -316,12 +314,10 @@ pub struct Player {
     /// Held by the mouse or the keyboard now.
     pressed: Vec<&'static str>,
     dragging: Option<Control>,
-    volume: f32,
     mic_level: f32,
-    popup: Option<Popup>,
-    midi_port: MidiPort,
-    device: Device,
-    muted: bool,
+    /// Whether what LINE IN plays is shown.
+    line_in_shown: bool,
+    settings: SettingsWindow,
     /// What the status line shows, so it changes calmly: the speed, refreshed twice a second, and whether the
     /// sound has gaps, on below 95 % and off again only above 98 %.
     shown_speed: f64,
@@ -362,7 +358,7 @@ impl Player {
             controls.push((c, r));
         }
         let machine = boot(&file, false, &inputs)?;
-        let AudioOut { device, feed } = AudioOut::open();
+        let (settings, feed, midi_in) = SettingsWindow::new(Settings::load());
         let shared = Arc::new(Shared {
             engine: Mutex::new(Engine {
                 machine: Some(machine),
@@ -376,7 +372,6 @@ impl Player {
             waiting: AtomicBool::new(false),
             quit: AtomicBool::new(false),
         });
-        let (midi_port, midi_in) = MidiPort::new();
         let runner = {
             let shared = shared.clone();
             thread::Builder::new()
@@ -403,12 +398,9 @@ impl Player {
             sticky: vec![],
             pressed: vec![],
             dragging: None,
-            volume: 0.8,
             mic_level: 0.5,
-            popup: None,
-            midi_port,
-            device,
-            muted: false,
+            line_in_shown: false,
+            settings,
             shown_speed: 0.0,
             shown_at: None,
             slow: false,
@@ -439,8 +431,8 @@ impl Player {
             e.stopped
                 .get_or_insert_with(|| "the machine's thread ended".into());
         }
-        e.audio.volume = self.volume;
-        e.audio.muted = self.muted;
+        e.audio.volume = self.settings.settings.volume;
+        e.audio.muted = self.settings.settings.muted;
         let powered = e.powered;
         let m = e.machine.as_mut().expect("a machine");
         for (k, v) in self.knob_moves.drain(..) {
@@ -638,7 +630,7 @@ impl Player {
     fn knob_value(&self, c: Control) -> f32 {
         match c {
             Control::Ctrl(k) => self.view.knobs.get(k).copied().unwrap_or(0.5),
-            Control::Volume => self.volume,
+            Control::Volume => self.settings.settings.volume,
             Control::MicLevel => self.mic_level,
             _ => 0.0,
         }
@@ -653,7 +645,7 @@ impl Player {
                 }
                 self.knob_moves.push((k, (v * 1023.0).round() as u16));
             }
-            Control::Volume => self.volume = v,
+            Control::Volume => self.settings.settings.volume = v,
             Control::MicLevel => self.mic_level = v,
             _ => {}
         }
@@ -711,9 +703,10 @@ impl Player {
             match target {
                 Some(Control::Power) => self.power_clicked = true,
                 Some(Control::CardSlot) => self.card_clicked = true,
-                Some(Control::MidiIn) => self.popup = Some(Popup::Midi),
-                Some(Control::LineIn) => self.popup = Some(Popup::LineIn),
-                Some(Control::LineOut | Control::Phones) => self.popup = Some(Popup::Output),
+                Some(Control::LineIn) => self.line_in_shown = true,
+                Some(Control::MidiIn | Control::LineOut | Control::Phones) => {
+                    self.settings.open = true;
+                }
                 _ => {}
             }
         }
@@ -848,50 +841,42 @@ impl Player {
         }
     }
 
-    fn popups(&mut self, ctx: &egui::Context) {
-        let Some(which) = self.popup else { return };
-        let mut open = true;
-        let title = match which {
-            Popup::Midi => "MIDI IN",
-            Popup::LineIn => "LINE IN",
-            Popup::Output => "LINE OUT and PHONES",
+    fn windows(&mut self, ctx: &egui::Context) {
+        let counters = Counters {
+            midi: &self.view.midi,
+            dropouts: &self.view.dropouts,
         };
-        egui::Window::new(title)
+        if let Some(feed) = self.settings.show(ctx, counters) {
+            self.shared.lock().audio = feed;
+        }
+        let mut open = self.line_in_shown;
+        egui::Window::new("LINE IN")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_TOP, [0.0, 60.0])
-            .show(ctx, |ui| match which {
-                Popup::Midi => {
-                    self.midi_port.ui(ui);
-                    ui.label(&self.view.midi);
-                }
-                Popup::LineIn => {
-                    match &self.line_in_name {
-                        Some(n) => ui.label(format!(
-                            "{n}: plays into the input at each power-on (--line-in)"
-                        )),
-                        None => {
-                            ui.label("Nothing: start with --line-in <file.wav> to sample a file.")
-                        }
-                    };
-                    ui.label(&self.view.line_in);
-                }
-                Popup::Output => {
-                    ui.label(&self.device.description);
-                    ui.checkbox(&mut self.muted, "mute");
-                    ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).text("VOLUME"));
-                    ui.label(&self.view.dropouts);
-                }
+            .show(ctx, |ui| {
+                match &self.line_in_name {
+                    Some(n) => ui.label(format!(
+                        "{n}: plays into the input at each power-on (--line-in)"
+                    )),
+                    None => ui.label("Nothing: start with --line-in <file.wav> to sample a file."),
+                };
+                ui.label(&self.view.line_in);
             });
-        if !open {
-            self.popup = None;
-        }
+        self.line_in_shown = open;
     }
 
-    fn status(&self, ui: &mut egui::Ui) {
+    fn status(&mut self, ui: &mut egui::Ui) {
         // One line that doesn't wrap, so the panel above keeps its size whatever the text says.
         ui.horizontal(|ui| {
+            if ui
+                .small_button(egui::RichText::new("⚙ Settings").small())
+                .on_hover_text("audio output and MIDI input")
+                .clicked()
+            {
+                self.settings.open = !self.settings.open;
+            }
             let small = |t: String| egui::RichText::new(t).small();
             if !self.view.powered {
                 ui.label(small("power off".into()));
@@ -922,7 +907,10 @@ impl Player {
             {
                 ui.colored_label(Color32::LIGHT_BLUE, small(text.clone()));
             }
-            ui.label(small(format!("MIDI {} messages", self.midi_port.count())));
+            ui.label(small(format!(
+                "MIDI {} messages",
+                self.settings.midi.count()
+            )));
             if !self.sticky.is_empty() {
                 ui.label(small(format!("held: {}", self.sticky.join(", "))));
             }
@@ -934,12 +922,16 @@ impl Player {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.update_status();
+        let comma = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Comma);
+        if ui.input_mut(|i| i.consume_shortcut(&comma)) {
+            self.settings.open = !self.settings.open;
+        }
         ui.ctx().request_repaint_after(FRAME_INTERVAL);
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::from_gray(12)))
             .show(ui, |ui| self.panel(ui));
-        self.popups(ui.ctx());
+        self.windows(ui.ctx());
     }
 }
 

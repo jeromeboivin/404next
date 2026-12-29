@@ -97,6 +97,10 @@ _Avoid_: PO-32, Tonic (Teenage Engineering's product)
 The drums' second synth, one voice, with a **line** of 16 steps for each of their patterns: notes, lengths, accents, slides and a chance per step. It plays with the drums and is rendered with them.
 _Avoid_: TB-303, acid (one of its sounds)
 
+**MIDI channels**:
+The drums' and the bass's own, 10 and 11 at first, on which they are played while their page is open. The other channels stay 1.07's, for the pads.
+_Avoid_: base channel (1.07's own setting)
+
 **Side**:
 Half of the drums' page: the drums', or the bass's, which LO-FI goes to. The same buttons do the same for one or the other.
 _Avoid_: page, mode

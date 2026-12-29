@@ -60,8 +60,14 @@ sh scripts/flash-gate.sh                                                        
 The play window shows the SP-404A as drawn from the unit (`crates/four0four-next-emu/assets/`): the back panel,
 the top panel and the front edge, with the red and blue light around the display. It formats a card with the build, then runs at once. Click or drag the
 controls; a right-click keeps a button held, through a power cycle too. Turn the unit off and on with POWER,
-pull the card out or put it back at the SD slot, pick a host MIDI port at MIDI IN. VOLUME sets the host
-output level. `--card-out official/card.img` keeps the card when the window closes (a sparse file: a 4 GB card
+pull the card out or put it back at the SD slot. VOLUME sets the host output level. **Settings** (the button at the
+bottom, Ctrl or ⌘ and a comma, or a click on MIDI IN or LINE OUT) chooses the host's audio output, its sample rate and
+buffer, the latency (the sound kept in hand, 100 ms at first: less answers sooner, more has fewer gaps), and the host MIDI
+port that plays into MIDI IN, with the last message it sent. A port that is unplugged is connected again when it is back.
+The choices are kept in `404next-emu/settings.toml` in your configuration folder (`~/.config` on Linux, `~/Library/Application
+Support` on macOS, `%APPDATA%` on Windows); the debugger starts with them too. On Linux each sound card is listed twice:
+*direct* takes only what the card itself does, and is refused while another program uses the card; *converted* takes any
+rate. `--card-out official/card.img` keeps the card when the window closes (a sparse file: a 4 GB card
 takes only what is on it), and `--card official/card.img` brings it back.
 
 Samples go on pads as a computer puts them on a real card, with no import on the SP-404 (the pad format in
@@ -86,10 +92,10 @@ through ⟲ Reset too: hold MARK and reset to see the version, or CANCEL to turn
 to turn it, and double-click it to centre it. Keys: pads on Q W E R / A S D F / Z X C V, effects on 1–5,
 banks on 6–0. The MIDI IN list under the panel connects a host MIDI port (a keyboard, or a sequencer's virtual port): notes on
 channel 1 play banks A–E from note 47, and channel 2 plays banks F–J. Card actions such as FUNC + pad 3 need a
-card the SP-404 formatted. The sound goes to the host's default output (needs the ALSA development
+card the SP-404 formatted. The sound goes to the output kept in the play window's settings, or the host's default (needs the ALSA development
 package on Linux to build). With audio running, the emulator needs about 80% of a 2015 desktop CPU core to
 keep real time, and all of one while the drums play a full pattern: `--no-effects` leaves it a little more room.
-The window keeps 0.1 s of sound in hand, so a pad sounds 0.1 s after it is pressed; on a
+The window keeps 0.1 s of sound in hand (the settings' latency), so a pad sounds 0.1 s after it is pressed; on a
 slower host, or while the sample browser previews a file, the sound pauses now and then, and `--audio-out`
 still captures it whole. Press a bank
 button, then

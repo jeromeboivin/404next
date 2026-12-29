@@ -159,11 +159,11 @@ static void test_slide(void) {
 /* Keys: the last one wins, a note of the line takes over, and letting go is silence. */
 static void test_hand(void) {
     reset();
-    bl_hand(&line, 40, 0);
+    bl_hand(&line, 40, 0, 0);
     CHECK(line.now == 40, "%d", line.now);
     sound(2000);
     CHECK(rms(out, 8000) > 0.02, "no sound");
-    bl_hand(&line, 0, 0);
+    bl_hand(&line, 0, 0, 0);
     CHECK(!line.now, "%d", line.now);
     sound(SEC);
     CHECK(!bv_active(&line.v), "it never ends");
@@ -255,7 +255,7 @@ static void test_kit(void) {
         float p = 0;
         reset();
         bank.line[0].sound = (u8)k;
-        bl_hand(&line, 33, 1);
+        bl_hand(&line, 33, 1, 0);
         sound(SEC / 4);
         for (i = 0; i < SEC; i++) if (fabsf(out[i]) > p) p = fabsf(out[i]);
         r = rms(out, SEC / 2);

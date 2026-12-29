@@ -2,12 +2,17 @@
 
 ## Not released yet
 
-Tested on the computer and in the emulator. The new functions also by a robot on an SP-404A. The version screen
+Tested on the computer and in the emulator. The new functions also by a robot on an SP-404A, except MIDI. The version screen
 still shows `3.20`.
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
   resonant filter, drive and glide. Saved in `/404NEXT/BASS.BIN`, and in the backups.
+- **Drums and bass by MIDI,** while their page is open. Notes (drums on channel 10, notes 36 to 51; bass on channel 11, with slides and
+  accents), recorded too in write mode; Program Change for the pattern; Control Changes for the knobs, pitch bend and modulation for the
+  bass. They follow the MIDI clock, Start, Stop, Continue and Song Position, as the MIDI SYNC setting says. QUANTIZE + CTRL 3 sets the
+  channels. In the emulator only so far, not tried on a real unit.
+- **Drums:** a sound recorded with an accent (SHIFT + BANK E/J + a key while playing) keeps the accent in the pattern.
 - **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
 - **Step entry, pitch:** TIME/BPM, then hold a step and turn CTRL 3, for the pitch of each step, -24 to +24 semitones. Kept in the pattern, and heard in
   pattern mode, in a render and after a backup. An SP-404 without 404Next plays such a pattern at the pads' own pitch.

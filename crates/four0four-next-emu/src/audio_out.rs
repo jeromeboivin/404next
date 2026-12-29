@@ -1,28 +1,32 @@
-//! What the SP-404 plays, to the host's default audio output (through cpal: ALSA on Linux,
-//! CoreAudio on macOS, WASAPI on Windows).
+//! What the SP-404 plays, to the host's audio output the settings name, or its default one (through
+//! cpal: ALSA on Linux, CoreAudio on macOS, WASAPI on Windows).
 //!
 //! The window hands over the WSP's frames once per frame of its own; they are brought to the
 //! device's rate (linear interpolation) and wait in a queue that the device's thread drains.
 //!
 //! The emulator runs close to real time, in bursts of one window frame, so the queue keeps a
-//! cushion: the device starts playing once [`CUSHION`] of sound waits, and when the emulator
+//! cushion: the device starts playing once the settings' latency of sound waits, and when the emulator
 //! falls behind and the queue runs dry, it plays silence until the cushion is back. Without
 //! it, every short hold-up would cut a few milliseconds out of the sound, and many small cuts
 //! sound like distortion; with it, falling behind gives a few clean pauses. A queue longer than
-//! [`MAX_LATENCY`] loses its oldest frames, so the sound never lags far behind the panel.
+//! that and [`SPARE`] loses its oldest frames, so the sound never lags far behind the panel.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{
+    BufferSize, FromSample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedBufferSize,
+    SupportedStreamConfig, SupportedStreamConfigRange,
+};
 
-/// The most audio kept waiting for the device, in seconds.
-const MAX_LATENCY: f64 = 0.25;
-/// The audio that must wait before the device plays it, at the start and after the queue ran
-/// dry, in seconds.
-const CUSHION: f64 = 0.1;
+use crate::settings::AudioSettings;
+
+/// The most audio kept waiting for the device beyond the cushion, in seconds.
+const SPARE: f64 = 0.15;
+/// The sample formats the output can fill, the best first.
+const FORMATS: [SampleFormat; 3] = [SampleFormat::F32, SampleFormat::I32, SampleFormat::I16];
 
 /// Errors of the device closer together than this are one hold-up, reported once.
 const HOLD_UP: Duration = Duration::from_secs(1);
@@ -47,8 +51,11 @@ struct Queue {
     frames: VecDeque<[f32; 2]>,
     /// Whether the device is playing from the queue (false: waiting for the cushion).
     playing: bool,
-    /// Frames needed before playing (the cushion, in device frames).
+    /// Frames needed before playing, at the start and after the queue ran dry (the cushion, in
+    /// device frames).
     cushion: usize,
+    /// The most frames kept.
+    max: usize,
 }
 
 impl Queue {
@@ -76,6 +83,94 @@ pub struct AudioOut {
 pub struct Device {
     stream: Option<Stream>,
     pub description: String,
+    /// Why there is no sound, or not on the device asked for.
+    pub error: Option<String>,
+}
+
+impl Device {
+    /// No device: closes the one it replaces.
+    pub fn none() -> Device {
+        Device {
+            stream: None,
+            description: String::new(),
+            error: None,
+        }
+    }
+}
+
+/// An output the host has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    /// What the settings keep.
+    pub id: String,
+    pub name: String,
+}
+
+/// The host's outputs, but for its default one.
+pub fn outputs() -> Result<Vec<Output>, String> {
+    let devices = cpal::default_host()
+        .output_devices()
+        .map_err(|e| e.to_string())?;
+    let mut all: Vec<Output> = Vec::new();
+    for d in devices {
+        let (Ok(id), Ok(description)) = (d.id(), d.description()) else {
+            continue;
+        };
+        let id = id.to_string();
+        let Some(name) = shown(&id, description.name()) else {
+            continue;
+        };
+        if all.iter().all(|o| o.id != id) {
+            all.push(Output { id, name });
+        }
+    }
+    Ok(all)
+}
+
+/// How the output `id` is listed; `None` for what is no output of its own. ALSA lists its converters
+/// and several ways to each card: of those, only the sound servers and the two ways to a card that
+/// differ are kept.
+fn shown(id: &str, name: &str) -> Option<String> {
+    let Some(pcm) = id.strip_prefix("alsa:") else {
+        return Some(name.to_string());
+    };
+    let way = match pcm {
+        "pipewire" | "pulse" | "jack" => return Some(name.to_string()),
+        _ if pcm.starts_with("plughw:") => "converted",
+        _ if pcm.starts_with("hw:") => "direct",
+        _ => return None,
+    };
+    Some(format!("{name} ({way})"))
+}
+
+/// The stream the settings ask for, of those the device takes: its own (`default`) where they say
+/// nothing, or in the closest form the output can fill.
+fn choose(
+    default: SupportedStreamConfig,
+    all: &[SupportedStreamConfigRange],
+    rate: Option<u32>,
+) -> Result<SupportedStreamConfig, String> {
+    let want = rate.unwrap_or(default.sample_rate());
+    if FORMATS.contains(&default.sample_format()) && want == default.sample_rate() {
+        return Ok(default);
+    }
+    let rank = |c: &SupportedStreamConfigRange| {
+        let format = FORMATS.iter().position(|f| *f == c.sample_format());
+        // As many channels as its own, else two, else what there is.
+        let channels = if c.channels() == default.channels() {
+            0
+        } else if c.channels() == 2 {
+            1
+        } else {
+            2
+        };
+        (channels, format)
+    };
+    all.iter()
+        .filter(|c| FORMATS.contains(&c.sample_format()) && c.contains_rate(want))
+        .min_by_key(|c| rank(c))
+        .map(|c| c.with_sample_rate(want))
+        .ok_or(format!("the device does not take {want} Hz"))
 }
 
 /// Where the emulator's frames go into the queue: it can move to the thread that runs the
@@ -94,13 +189,11 @@ pub struct AudioFeed {
 }
 
 impl AudioOut {
-    /// Opens the default output device; without one, the audio is only counted.
-    pub fn open() -> AudioOut {
+    /// Opens the output the settings name. Without it, the host's default one plays, and without
+    /// any, the audio is only counted; [`Device::error`] says so.
+    pub fn open(settings: &AudioSettings) -> AudioOut {
         let mut out = AudioOut {
-            device: Device {
-                stream: None,
-                description: String::new(),
-            },
+            device: Device::none(),
             feed: AudioFeed {
                 queue: Arc::default(),
                 rate: 0,
@@ -110,11 +203,22 @@ impl AudioOut {
                 volume: 1.0,
             },
         };
-        match out.start() {
+        let mut result = out.start(settings);
+        if let (Err(e), Some(_)) = (&result, &settings.device) {
+            // The one asked for is gone, or in use: the host's own, as it likes to be used.
+            let why = format!("{e}; using the default output");
+            let own = AudioSettings {
+                latency: settings.latency,
+                ..AudioSettings::default()
+            };
+            result = out.start(&own);
+            out.device.error = Some(why);
+        }
+        match result {
             Ok(d) => out.device.description = d,
             Err(e) => {
                 out.feed.rate = 0;
-                out.device.description = format!("no audio output: {e}");
+                out.device.error = Some(format!("no audio output: {e}"));
             }
         }
         out
@@ -125,16 +229,40 @@ impl AudioOut {
         self.feed.push(frames, rate);
     }
 
-    fn start(&mut self) -> Result<String, String> {
+    fn start(&mut self, settings: &AudioSettings) -> Result<String, String> {
         let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or("no default output device")?;
-        let config = device.default_output_config().map_err(|e| e.to_string())?;
+        let device = match &settings.device {
+            None => host
+                .default_output_device()
+                .ok_or("no default output device")?,
+            Some(id) => {
+                let id = id.parse().map_err(|e| format!("{id}: {e}"))?;
+                host.device_by_id(&id)
+                    .ok_or(format!("{id} is not connected"))?
+            }
+        };
+        let own = device.default_output_config().map_err(|e| e.to_string())?;
+        let all: Vec<_> = device
+            .supported_output_configs()
+            .map_err(|e| e.to_string())?
+            .collect();
+        let config = choose(own, &all, settings.rate)?;
         let format = config.sample_format();
-        let config: StreamConfig = config.into();
-        self.feed.rate = config.sample_rate;
-        self.feed.queue.lock().unwrap().cushion = (CUSHION * config.sample_rate as f64) as usize;
+        let range = *config.buffer_size();
+        let mut config: StreamConfig = config.into();
+        if let Some(n) = settings.buffer {
+            config.buffer_size = BufferSize::Fixed(match range {
+                SupportedBufferSize::Range { min, max } => n.clamp(min, max.max(min)),
+                SupportedBufferSize::Unknown => n,
+            });
+        }
+        let rate = config.sample_rate;
+        let frames = |seconds: f64| (seconds * f64::from(rate)) as usize;
+        {
+            let mut q = self.feed.queue.lock().unwrap();
+            q.cushion = frames(f64::from(settings.latency) / 1000.0);
+            q.max = q.cushion + frames(SPARE);
+        }
         let stream = match format {
             SampleFormat::F32 => self.build::<f32>(&device, &config),
             SampleFormat::I16 => self.build::<i16>(&device, &config),
@@ -142,10 +270,14 @@ impl AudioOut {
             other => return Err(format!("sample format {other} not supported")),
         }?;
         stream.play().map_err(|e| e.to_string())?;
+        let buffer = stream
+            .buffer_size()
+            .map_or(String::new(), |n| format!(", {n} frames at a time"));
         self.device.stream = Some(stream);
+        self.feed.rate = rate;
         Ok(format!(
-            "{device}, {} Hz, {} channels",
-            config.sample_rate, config.channels
+            "{device}: {rate} Hz, {} channels{buffer}",
+            config.channels
         ))
     }
 
@@ -208,9 +340,8 @@ impl AudioFeed {
         }
         let mut q = self.queue.lock().unwrap();
         q.frames.extend(out);
-        let max = (MAX_LATENCY * self.rate as f64) as usize;
-        if q.frames.len() > max {
-            let n = q.frames.len() - max;
+        if q.frames.len() > q.max {
+            let n = q.frames.len() - q.max;
             q.frames.drain(..n);
         }
     }
@@ -240,6 +371,48 @@ mod tests {
     }
 
     #[test]
+    fn the_stream_is_the_one_asked_for() {
+        let any = SupportedBufferSize::Unknown;
+        let range = |channels, format| {
+            SupportedStreamConfigRange::new(channels, 44_100, 96_000, any, format)
+        };
+        let all = [
+            range(6, SampleFormat::F32),
+            range(2, SampleFormat::I16),
+            range(2, SampleFormat::I32),
+            range(2, SampleFormat::U8),
+        ];
+        let own = |format| SupportedStreamConfig::new(2, 48_000, any, format);
+        let got = |format, rate| {
+            choose(own(format), &all, rate)
+                .map(|c| (c.channels(), c.sample_rate(), c.sample_format()))
+        };
+        // Its own; another rate; a form of its own that can't be filled; a rate it has not.
+        let (f32, i32, u8) = (SampleFormat::F32, SampleFormat::I32, SampleFormat::U8);
+        assert_eq!(got(f32, None), Ok((2, 48_000, f32)));
+        assert_eq!(got(f32, Some(44_100)), Ok((2, 44_100, i32)));
+        assert_eq!(got(u8, None), Ok((2, 48_000, i32)));
+        assert!(got(f32, Some(192_000)).is_err());
+    }
+
+    #[test]
+    fn alsas_converters_are_not_listed() {
+        let name = |id: &str| shown(id, "Card X, USB Audio");
+        assert_eq!(
+            name("alsa:hw:CARD=X,DEV=0").unwrap(),
+            "Card X, USB Audio (direct)"
+        );
+        assert_eq!(
+            name("alsa:plughw:CARD=X,DEV=0").unwrap(),
+            "Card X, USB Audio (converted)"
+        );
+        assert!(name("alsa:pulse").is_some() && name("coreaudio:12").is_some());
+        for id in ["null", "speexrate", "dmix:CARD=X,DEV=0", "default"] {
+            assert_eq!(name(&format!("alsa:{id}")), None, "{id}");
+        }
+    }
+
+    #[test]
     fn a_hold_up_is_reported_once() {
         let (mut e, t) = (Errors::default(), Instant::now());
         let at = |ms| t + Duration::from_millis(ms);
@@ -252,7 +425,7 @@ mod tests {
     #[test]
     #[ignore = "plays on the host's speakers"]
     fn plays_a_tone() {
-        let mut out = AudioOut::open();
+        let mut out = AudioOut::open(&AudioSettings::default());
         eprintln!("{}", out.device.description);
         let rate = 32000;
         for chunk in 0..150 {

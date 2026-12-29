@@ -165,7 +165,7 @@ fn the_drums_leave_the_processor_free() {
     m.bus.button(b("5"), true);
     wait(&mut m, ms(500)).unwrap();
     // The drums' slot of the extension's memory (browser/host.c), and their part of the on-chip RAM (drums.ld).
-    let slot = 0x0CE3_DC54..0x0CE5_8454u32;
+    let slot = 0x0CE3_DC54..0x0CE5_9854u32;
     let fast = 0xFFF8_4000..=0xFFF8_FFFFu32;
     let (from, mut inside, mut most) = (m.bus.now, 0u64, 0u64);
     let (mut run, mut outside) = (0u64, 0u64);
