@@ -253,6 +253,10 @@ XCOPY_PTR, XCOPY_FN, XCOPY_LOAD = 0x0C088BF8, 0x0C087A64, 0x0C088BD2   # copy wo
 XEXCH_PTR, XEXCH_FN, XEXCH_LOAD = 0x0C088CB4, 0x0C087DEC, 0x0C088C8E   # exchange worker (0 = done)
 # TIME/BPM LED: modes other than 1..8 (the chromatic menu, mode 9) blink the TIME/BPM button instead of
 # turning it off: `mov #0,r5` -> `mov #2,r5` (LED value 2 = blink)
+# Step pitch: 1.07 makes a note event of each record a pattern plays (0x0C0BBC28; r8: the record). At a note on, byte 4 of the
+# event is a constant nobody reads (movi20 #255,r3); it becomes the record's byte 3 (movu.b @(3,r8),r3), which holds the
+# step's pitch (chr_ptnpad). A note off, on the other branch, keeps its 255.
+STEP_EV, STEP_EV_OLD, STEP_EV_NEW = 0x0C0BBC54, bytes.fromhex('3f31 0003 0300 00ff a006 0009 0300 00ff'), (0x3381, 0x8003)
 LED_BLINK, LED_BLINK_OLD, LED_BLINK_NEW = 0x0C0CBF12, bytes.fromhex('e500 480b e415'), 0xE502
 PEN_SLOT, PEN_FN = 0x0C12E050, 0x0C0C5250        # CPagePlay vtable: enter
 PREF_SLOT, PREF_FN = 0x0C12E078, 0x0C0C53F4      # CPagePlay vtable: refresh (UI loop, every other tick)
@@ -551,6 +555,11 @@ HOOKS = (
     H('HOLD release-all playing pads', 'literal', {PMASK_PTR: (PMASK_LOAD,)}, PMASK_FN, 'chr_playmask', 'chroma', UI,
       at=((0, 'd3'), (2, '54f2 430b'), (16, '420a'))),
     H('TIME/BPM LED blink', 'insn', {LED_BLINK: None}, None, LED_BLINK_NEW, 'chroma', UI, ctx=(0, LED_BLINK_OLD)),
+    H('pattern note event (1)', 'insn', {STEP_EV: None}, None, STEP_EV_NEW[0], 'chroma',
+      'an instruction for one of the same kind: no code of ours runs', ctx=(-4, STEP_EV_OLD),
+      check=(lambda img: not branches_into(img, STEP_EV, STEP_EV + 4), 'something branches to the event\'s byte 4')),
+    H('pattern note event (2)', 'insn', {STEP_EV + 2: None}, None, STEP_EV_NEW[1], 'chroma',
+      'an instruction for one of the same kind: no code of ours runs', ctx=(-6, STEP_EV_OLD)),
     H('play page enter', 'slot', {PEN_SLOT: None}, PEN_FN, 'pen_stub', 'chroma', UI, only=True),
     H('play page refresh', 'slot', {PREF_SLOT: None}, PREF_FN, 'pref_stub', 'chroma', UI, only=True),
     # ---- pan
@@ -901,10 +910,10 @@ PLACEMENT = (
     ('.chrq', 'chrq', ('show_num',)),
     ('.chrs', 'chrs', ('chr_used', 'chr_ptnmap')),
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
-    ('.chrv', 'chrv', ('chop_erase', 'pan_channels')),
+    ('.chrv', 'chrv', ('chop_erase', 'chr_ptnpad', 'pan_channels')),   # (chr_ptnpad, chop_sum: in the gaps before anchors)
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
     ('.chry', 'chry', ('chr_request', 'chr_page_refresh', '.rodata.st')),
-    ('.chrw', 'chrw', ('chop_tick', 'chr_rseek', 'chop_reset')),
+    ('.chrw', 'chrw', ('chop_tick', 'chop_sum', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
     ('.mutea', 'mutea', ('ext_tick', 'pan_event', 'rsp_ptnev')),
     ('.muteb', 'muteb', ('chop_load_pad',)),
@@ -920,7 +929,7 @@ PLACEMENT = (
     ('.bd7c4', 'bd7c4', ('bk_job',)),
     ('.polk', 'polk', ('chr_bankof',)),
     ('.polx1', 'polx1', ('chr_open', 'st_xop')),
-    ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
+    ('.polx2', 'polx2', ('chr_vratio',)),
     ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
     ('.polf1', 'polf1', ()),
     ('.be258', 'be258', ('chr_release',)),

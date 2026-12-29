@@ -245,9 +245,19 @@ static int orig_notes; static int orig_note(unsigned char *ev) {   /* Roland's n
   orig_notes++;
   if (ev[1] == 6 && ev[0] == 45 && lastpad >= 0) {     /* SUB PAD: the last pad again (0x0C0892AC), its release */
     if (ev[3] == 255) chr_release(lastpad); else chr_request(REQOBJ, K_PANEL, lastpad, ev[3]); }
+  if (ev[1] == K_PTN && ev[2] < 2 && ev[0] >= 47 && ev[0] < 107) {   /* a pattern's pad: played, or let go */
+    int pad = ev[0] - 47 + 60 * ev[2];
+    if (ev[3] == 255) chr_release(pad); else chr_request(REQOBJ, K_PTN, pad, ev[3]); }
   return 0; }
 static void subpad(int on) { unsigned char ev[4] = { 45, 6, 0, (unsigned char)(on ? 100 : 255) }; m_runq(); chr_note(ev, orig_note); }
 static void midi(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 3, (unsigned char)ch, (unsigned char)vel }; m_runq(); chr_note(ev, orig_note); }
+/* A pattern's note on pad, its record's byte 3 (x) in the event's byte 4 (the patch at 0x0C0BBC54). */
+static int at0(int v) { return v < 0 ? 0 : v; }
+static void ptn(int pad, int vel, int x) { unsigned char ev[16] = { (unsigned char)(47 + pad % 60), K_PTN, (unsigned char)(pad / 60), (unsigned char)vel, (unsigned char)x }; m_runq(); chr_note(ev, orig_note); }
+/* The semitones byte 3 stands for (.scratch/step-pitch: 104..128, 230..241, 242..253); 99: no pitch. */
+static int semis_of(int x) { return x >= 104 && x <= 128 ? x - 116 : x >= 230 && x <= 241 ? x - 254 : x >= 242 && x <= 253 ? x - 229 : 99; }
+static int byte_of(int k) { return k < -12 ? k + 254 : k > 12 ? k + 229 : k + 116; }
+static void step_pitch_tests(void);
 static unsigned lit_keys(void) { unsigned m = 0; for (int k = 0; k < 12; k++) if (led[24 + k]) m |= 1u << k; return m; }   /* bank C's */
 static unsigned want_keys(void) {                        /* of each voice of the source playing: its note's key, if one of the 12 shown */
   unsigned m = 0;
@@ -289,7 +299,7 @@ int main(void) {
   midi(chr_tab.b[2].ch, 60 + 24, 100); CHECK(nvoices(26) == 1 && lit_keys() == 0 && !led[26], "a MIDI note two octaves up: sounds, no pad lit (outside the octave shown)");
   midi(chr_tab.b[2].ch, 60 + 24, 0);
   midi(chr_tab.b[2].ch, 65, 100); CHECK(lit_keys() == 1u << 5, "a MIDI note inside it: its key lit"); midi(chr_tab.b[2].ch, 65, 0); CHECK(lit_keys() == 0, "  and dark at its note off");
-  { unsigned char on[4] = { 67, 2, 4, 100 }, off[4] = { 67, 2, 4, 255 };
+  { unsigned char on[8] = { 67, 2, 4, 100 }, off[4] = { 67, 2, 4, 255 };
     chr_note(on, orig_note); CHECK(lit_keys() == 1u << 7, "a pattern's chromatic note: its key lit");
     chr_note(off, orig_note); CHECK(lit_keys() == 0, "  dark at its note off");
     press(24); press(28); m_stop(26, 0); CHECK(nvoices(26) == 0 && lit_keys() == 0, "Roland stops the source (all its voices): every key dark");
@@ -654,7 +664,7 @@ int main(void) {
         "sampling: a POL chord from three keys plays all three notes (Roland's busy-pad refusal not applied to POL notes)");
   midi(chr_tab.b[2].ch, 62, 100);
   CHECK(nvoices(26) == 4 && sounding(26, 2) && !refused, "  a MIDI note on top: a fourth voice");
-  { unsigned char on[4] = { 65, 2, 4, 100 }; chr_note(on, orig_note);
+  { unsigned char on[8] = { 65, 2, 4, 100 }; chr_note(on, orig_note);
     CHECK(nvoices(26) == 5 && sounding(26, 5) && !refused, "  a pattern's chromatic note on top: a fifth voice"); }
   CHECK(!chr_st.polst, "  the flag is only up during a POL start");
   smp_gets = 0;
@@ -726,7 +736,7 @@ int main(void) {
   /* ---- a pattern's stop (v2.41): Roland posts command 8 with kind 2 to the sample task, which stops the pads a pattern
      started (0x0C083F3C, through its only literal 0x0C088D70: chr_kstop). A one-shot note ends only there. */
   set_mode(127); set_oct(64); silence(); sample(26, 1, 0, 0);    /* the source one-shot: GATE off, LOOP off */
-  { unsigned char on0[4] = { 60, 2, 4, 100 }, on7[4] = { 67, 2, 4, 100 }, off7[4] = { 67, 2, 4, 255 };
+  { unsigned char on0[8] = { 60, 2, 4, 100 }, on7[8] = { 67, 2, 4, 100 }, off7[8] = { 67, 2, 4, 255 };
     int ch = chr_tab.b[2].ch;
     chr_note(on7, orig_note); press(24); midi(ch, 65, 100); release(24);
     chr_play(K_PTN, 50, 100); chr_play(K_PANEL, 70, 100);       /* a pattern's plain pad, a pad played by hand */
@@ -753,6 +763,67 @@ int main(void) {
     CHECK(nvoices(26) == 1 && kind_of(26, 4) == K_PANEL, "  a key played over it: the hand's note now");
     chr_kstop(K_PTN, m_kstop); CHECK(nvoices(26) == 1 && sounding(26, 4), "  the pattern stops: the hand's note plays on");
     silence(); set_mode(127); sample(26, 1, 1, 0); }
+  step_pitch_tests();
   printf("%d failures\n", fails);
   return fails != 0;
+}
+/* ---- step pitch: a pattern's hit at a pitch of its own, on an ordinary pad and on a chromatic bank's source */
+static void step_pitch_tests(void) {
+  int ok = 1, seen = 0, v;
+  sample(26, 1, 1, 0); sample(50, 2, 1, 0); sample(70, 2, 1, 0); sample(40, 1, 1, 1);
+  silence(); m_runq();
+  CHECK(chr_srcbank(50) < 0 && chr_srcbank(70) < 0 && chr_srcbank(40) < 0, "(pads 40, 50, 70 are ordinary pads)");
+  for (int x = 0; x < 256; x++) { int k = semis_of(x);
+    ptn(50, 100, x); ok &= nvoices(50) == 1 && sounding(50, k == 99 ? 0 : k); if (k != 99) seen |= 1 << (k & 7), ok &= byte_of(k) == x;
+    ptn(50, 255, 255); ok &= nvoices(50) == 0; }
+  CHECK(ok && seen == 255, "step pitch: every value of a hit's byte 3: -24..+24 semitones, any other value the pad's own pitch");
+  ptn(50, 100, byte_of(0)); v = voice_at(50, 0);
+  CHECK(v >= 0 && chr_vratio(50, v, pad_ratio(50)) == UNITY, "  pitch 0: exactly normal speed (stock's path)");
+  ptn(50, 60, byte_of(7)); v = voice_at(50, 7); ok = v >= 0 && nvoices(50) == 1 && headvel[50] == 60;
+  CHECK(ok, "  a later hit of the pad cuts the last one; Roland's velocity");
+  CHECK(ok && attack[at0(v)] == chr_vratio(50, v, UNITY) && near(attack[v], 7), "  its first blocks are at its pitch");
+  ptn(70, 100, byte_of(-12)); CHECK(sounding(50, 7) && sounding(70, -12), "  two pads, each at its own");
+  chr_request(REQOBJ, K_PANEL, 50, 100); CHECK(sounding(50, 0) && nvoices(50) == 1 && sounding(70, -12), "  the pad played by hand after it: its own pitch");
+  ptn(50, 100, byte_of(5)); ptn(50, 100, 0); CHECK(sounding(50, 0), "  a hit without a pitch after one with: the pad's own");
+  { int e = mock_loaded[50]; mock_loaded[50] = 0; ptn(50, 100, byte_of(9)); mock_loaded[50] = e;
+    chr_request(REQOBJ, K_PANEL, 50, 100); CHECK(sounding(50, 0), "  a hit on a pad without a sample: its pitch is not left for the next start"); }
+  silence(); smp_mode = 1; ptn(50, 100, 0); ptn(70, 100, 0);
+  slots[0][17] = 2; refused = 0; { unsigned char keep[12][32]; memcpy(keep, slots, sizeof keep);
+    for (int i = 0; i < 12; i++) if (slots[i][15] == 0) { slots[i][15] = 3; slots[i][22] = 1; S_PAD(slots[i]) = 99; }
+    for (int i = 0; i < 12; i++) slots[i][22] = 1;                /* nothing to steal: Roland refuses the start */
+    ptn(40, 100, byte_of(9)); ok = refused == 1; memcpy(slots, keep, sizeof keep); }
+  smp_mode = 0; chr_request(REQOBJ, K_PANEL, 40, 100);
+  CHECK(ok && sounding(40, 0), "  a start Roland refuses: its pitch is not left for the next one either");
+  silence(); ptn(40, 100, byte_of(-24)); v = at0(voice_at(40, -24)); m_restart(v, 0x0C094130u);
+  CHECK(near(attack[v], -24), "  LOOP: each turn keeps the pitch");
+  silence(); pan_tab.v[40] = 10; vari_tab.e[40].pos = 20;
+  { double own = 12 * log2(pad_ratio(40) / 65536.0); ptn(40, 100, byte_of(24)); ptn(50, 100, byte_of(24));
+    v = voice_at(40, own + 24); CHECK(v >= 0 && own > 0.5 && sounding(50, 24), "  varispeed: multiplied"); }
+  pan_tab.v[40] = 0; vari_tab.e[40].pos = 0;
+  { unsigned m = chr_vratio(50, voice_at(50, 24), 0x3FFFFu); CHECK(m == V_MAX, "  at most just under 8x"); }
+  silence(); ptn(50, 100, byte_of(12)); v = at0(voice_at(50, 12)); ok = sounding(50, 12);
+  P_I(v, 4) = 2; feeder[v][16 / 4] = 0; vari_vs[v].nxt = 0; chr_pblk = 0; m_block(v, 0);
+  CHECK(!chr_pblk, "  not a POL note's block (chr_fillbrk)");
+  for (int n = 8; n < 64; n++) ok &= abs(blk[v][0][n] - (2 * n * 7 + 3)) <= 14;
+  CHECK(ok, "  an octave up: every other frame of the source, at the source's level");
+  /* an ordinary pad that becomes a POL bank's source while it sounds */
+  set_mode(127); silence(); press(31); release(31); chr_tab.b[2].src = 0; silence();      /* (a key's pitch was the last tag) */
+  chr_request(REQOBJ, K_PANEL, 26, 100); v = at0(voice_at(26, 0)); ok = sounding(26, 0); chr_tab.b[2].src = 27;
+  CHECK(ok && chr_vratio(26, v, UNITY) == UNITY, "  a pad made a POL source while it sounds: still its own pitch");
+  chr_tab.b[2].src = 0; silence(); ptn(26, 100, byte_of(5)); v = at0(voice_at(26, 5)); ok = sounding(26, 5); chr_tab.b[2].src = 27;
+  CHECK(ok && near(chr_vratio(26, v, UNITY), 5), "    or its step's");
+  /* a chromatic bank's source, by its pad note in a pattern */
+  for (int pol = 0; pol < 2; pol++) {
+    set_mode(pol ? 127 : 64); set_oct(100); silence();
+    ptn(26, 100, byte_of(-5)); ok = nvoices(26) == 1 && sounding(26, -5);
+    ptn(26, 100, byte_of(3)); ok &= nvoices(26) == 1 && sounding(26, 3);
+    CHECK(ok, pol ? "  the source of a POL bank: from the sample's own pitch, one voice" : "  the source of a MON bank: from the sample's own pitch, not the octave's; one voice");
+    ptn(26, 100, 0); CHECK(nvoices(26) == 1 && sounding(26, 0), "    without a pitch: its own");
+    press(24); CHECK(sounding(26, 12), "    a key by hand: the key's"); release(24);
+    silence(); ptn(26, 100, byte_of(3)); v = voice_at(26, 3); chr_tab.b[2].src = 0;
+    CHECK(near(chr_vratio(26, v, UNITY), 3), "    the bank turned off meanwhile: the step's pitch stays");
+    chr_tab.b[2].src = 27; silence(); set_mode(pol ? 127 : 64); press(28); v = voice_at(26, 16); chr_tab.b[2].src = 0;
+    CHECK(v >= 0 && chr_vratio(26, v, UNITY) == UNITY, "    turned off under a key's note: the pad's own pitch, as before");
+    chr_tab.b[2].src = 27; release(28); }
+  silence();
 }

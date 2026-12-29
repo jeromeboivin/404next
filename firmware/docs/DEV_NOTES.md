@@ -3661,3 +3661,22 @@ generator makes is never the same twice, so its checks compare the machine's rec
 - **The robot** has a clock (`clock`, `clock n`): the time, the longest wait between two blocks, the blocks that never came and the
   restarts. `rec n mono` records the left side at 22,050 Hz, for less time if the memory is short. `heap n` writes down the largest
   piece of memory left, `quiet` stops the drums.
+
+## Step pitch: the sound (2026-12-29, in the emulator only)
+
+A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones. The design and what is still to come:
+[`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md). Only the sound is there: nothing on the panel sets a pitch yet.
+
+- **The way of a pitch.** Byte 3 of the hit's record -> byte 4 of the note event (0x0C0BBC54: `movi20 #255,r3` becomes `movu.b @(3,r8),r3`;
+  note offs keep their 255) -> `chr_ptnpad`, which makes it `chr_step` while Roland's note handler runs -> `chr_play`, which leaves it in the
+  tag of the voice it starts -> `chr_vratio`. The whole event goes through the sample task's queue, so a note that waits keeps its own pitch.
+- **In the tag** it is `vel` from 128 up: a velocity ends at 127, and `pol_fill` leaves the sound alone from there on. So the tag's
+  size and `chr_vstart`'s assembly are as they were. It also tells a step's pitch from a chromatic note's: a source whose bank is turned off
+  while it sounds goes back to its own pitch, as before.
+- **Every start of every pad writes the tag now**, a pitch or none. Else a start Roland refuses would leave its pitch to the pad's next one.
+- **`chr_step` lies in the byte that was free** between `chr_tvel` and `chr_blim`. GCC lays a section's variables out last first: declared
+  after `chr_tvel` it took that one's place, and the build stopped at `.text.polstart` (audio path not as in the baseline).
+- **Room.** 156 bytes. The packer only adds at the end of a section, never in the gaps before the anchors (764 bytes, 596 now). PLACEMENT puts
+  `chr_ptnpad` and `chop_sum` there by hand, before `pan_channels` and `chr_rseek`. The audio path's functions are the baseline's, byte for byte.
+- **The readers.** Of the ten CSmplCharge tables, eight are a pad's: WAV or AIFF, mono or stereo, forward or reverse. The object has its table's
+  address at +0xC058. `tests/step_pitch.rs` plays all eight and checks which were used.
