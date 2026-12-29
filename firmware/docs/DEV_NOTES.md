@@ -3689,7 +3689,7 @@ Figures and corrections: [`docs/plans/bass-milestone.md`](../../docs/plans/bass-
   restarts. `rec n mono` records the left side at 22,050 Hz, for less time if the memory is short. `heap n` writes down the largest
   piece of memory left, `quiet` stops the drums.
 
-## Step pitch: the sound (2026-12-29, in the emulator only)
+## Step pitch: the sound (2026-12-29)
 
 A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones. The design and what is still to come:
 [`docs/plans/step-pitch-milestone.md`](../../docs/plans/step-pitch-milestone.md).
@@ -3707,8 +3707,10 @@ A pattern's hit starts its pad at a pitch of its own, from -24 to +24 semitones.
   `chr_ptnpad` and `chop_sum` there by hand, before `pan_channels` and `chr_rseek`. The audio path's functions are the baseline's, byte for byte.
 - **The readers.** Of the ten CSmplCharge tables, eight are a pad's: WAV or AIFF, mono or stereo, forward or reverse. The object has its table's
   address at +0xC058. `tests/step_pitch.rs` plays all eight and checks which were used.
+- **On the SP-404A** (2026-12-29, the robot): right to the cent. A long sample two octaves up starts late, 9 ms in mono and 25 in stereo: the reads inside a
+  voice's start, as in "Chromatic poly", B2. In the emulator, 4 ms for each piece (`sdhi.latency`) gives this card's figures.
 
-## Step pitch: the pattern (2026-12-29, in the emulator only)
+## Step pitch: the pattern (2026-12-29)
 
 Step entry reads, keeps, plays and writes the pitches (`steps/steps.h`, `steps/steps.c`). The update file is the same as before this.
 
@@ -3726,7 +3728,7 @@ Step entry reads, keeps, plays and writes the pitches (`steps/steps.h`, `steps/s
   both: the file gets their product, which plays as often.
 - **Room.** 12,240 of the 12,288 bytes of the plugin's place were used: see the pitch view.
 
-## Step pitch: the pitch view (2026-12-29, in the emulator only)
+## Step pitch: the pitch view (2026-12-29)
 
 TIME/BPM in step entry (`steps/steps.c`): CTRL 3 on a held step is its pitch.
 

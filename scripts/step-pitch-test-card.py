@@ -55,7 +55,8 @@ def notes(x):
 
 
 def melody(take_no, wanted):
-    """These pitches in this order, each to 10 cents, when they come in the emulator."""
+    """These pitches in this order, each to 10 cents, when they come in the emulator: to 15 ms, and 30 above an octave up, where a note
+    of a long sample waits for the card (docs/plans/step-pitch-milestone.md)."""
     def t(r):
         x = r.take(take_no)
         if x is None:
@@ -66,8 +67,9 @@ def melody(take_no, wanted):
         if len(got) < len(wanted) or any(abs(k - w) > 0.5 for (_, k), w in zip(got, wanted)):
             return WRONG, f"{read}, not {' '.join(f'{w:+d}' for w in wanted)}"
         off = max(abs(k - w) for (_, k), w in zip(got, wanted))
-        late = max(abs((a - got[0][0]) - (b - there[0][0])) for (a, _), (b, _) in zip(got, there))
-        return (OK if off < 0.1 and late <= 15 else WRONG), f"{len(got)} notes, to {100 * off:.0f} cents and {late} ms"
+        late = [abs((a - got[0][0]) - (b - there[0][0])) for (a, _), (b, _) in zip(got, there)]
+        in_time = all(ms <= (15 if w <= 12 else 30) for ms, w in zip(late, wanted))
+        return (OK if off < 0.1 and in_time else WRONG), f"{len(got)} notes, to {100 * off:.0f} cents and {max(late)} ms"
     return t
 
 

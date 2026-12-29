@@ -653,7 +653,8 @@ middle is 0. All else is as in the normal view. TIME/BPM again goes back; START/
   While it plays, it is heard the next time round.
 - The sample plays faster or slower, on top of varispeed and Time Modify. A ratchet plays at its step's pitch, and a slice can have one.
 - Long samples, over about 0.4 s in stereo or 0.7 s in mono, are read from the card, faster the higher they are: many at once, one or two octaves
-  up, can break up.
+  up, can break up. On an SP-404A 4 play whole an octave up, 2 in stereo or 4 in mono two octaves up. In stereo they also start about 25 ms late two
+  octaves up.
 
 The pitch is in the pattern's file, for the chosen sample. It is heard in pattern mode without opening the menu, kept by a recording over the
 pattern and by backups, and rendered. A 1.07 without 404Next plays those hits at the pad's own pitch. Step entry of 3.20 and before loses

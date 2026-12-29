@@ -2,8 +2,9 @@
 
 Each step of one of the sampler's own patterns at its own pitch, so that one sample on one pad plays a melody or a bass line.
 
-**State, 2026-12-29:** all is built and tested on the computer and in the emulator, manual included. **Not tried on a sampler:** the robot's
-test is ready ([hardware-test-step-pitch.md](hardware-test-step-pitch.md)).
+**State, 2026-12-29:** all is built, manual included, and tested on an SP-404A by [a robot](hardware-test-step-pitch.md): the pitches, the view and
+the files are right. A long sample has two limits there: [how many play high at once](#the-cards-limit), and
+[a late start two octaves up](#a-late-start). **Not judged by ear yet.**
 
 ## Decided by the owner
 
@@ -89,24 +90,40 @@ In the emulator (`crates/four0four-next-machine/tests/step_pitch.rs`), from the 
 Long samples are read from the card while they play, and faster the higher they are. How many long pads play together with each still
 whole, in the emulator (`how_many_long_pads_play_high_at_once`), by how long the card takes to find each piece:
 
-| | At once | 1.5 ms | 4 ms | 8 ms |
-|---|---|---|---|---|
-| Stereo, own pitch (of 6) | 6 | 6 | 6 | 6 |
-| Stereo, +12 | 6 | 6 | 6 | 4 |
-| Stereo, +24 | 6 | 6 | 4 | 2 |
-| Mono, own pitch (of 12) | 12 | 12 | 12 | 12 |
-| Mono, +12 | 12 | 12 | 8 | 6 |
-| Mono, +24 | 12 | 12 | 8 | 4 |
+| | At once | 1.5 ms | 4 ms | 8 ms | SP-404A, 16 GB card |
+|---|---|---|---|---|---|
+| Stereo, own pitch (of 6) | 6 | 6 | 6 | 6 | |
+| Stereo, +12 | 6 | 6 | 6 | 4 | **4** |
+| Stereo, +24 | 6 | 6 | 4 | 2 | **2** |
+| Mono, own pitch (of 12) | 12 | 12 | 12 | 12 | |
+| Mono, +12 | 12 | 12 | 8 | 6 | **4** |
+| Mono, +24 | 12 | 12 | 8 | 4 | **4** |
 
-Mono was measured by twos. Past the limit most of the pads break up, not only the last one. The emulator sends the data itself in no time, so a real card is
-slower than its delay alone: only the SP-404A can say where it stands. Short samples, up to about 0.4 s stereo or 0.7 s mono, never need the card.
+Mono was measured by twos in the emulator. On the SP-404A (2026-12-29) by twos in stereo, 2, 4 and 6 pads, and by fours in mono, so 5 to 7 were not
+tried; no block of sound was lost. Past the limit most of the pads break up, not only the last one. The emulator sends the data itself in no time, so a real card is
+slower than its delay alone. Short samples, up to about 0.4 s stereo or 0.7 s mono, never need the card.
+
+### A late start
+
+A note's start makes its first four blocks before it sounds, and the higher it is, the more of the sample they take: for a long one that means
+reading the card first. How late a note comes on the SP-404A, after its place in the pattern, for a sample of two seconds:
+
+| | -24 | -12 | 0 | +7 | +12 | +24 |
+|---|---|---|---|---|---|---|
+| Mono | 0 ms | -2 | -5 | 0 | 0 | 9 |
+| Stereo | -2 | -2 | -4 | 7 | 9 | **25** |
+
+The first note is the reference. The emulator gives the same with a card that takes 4 ms for each piece (8 and 27 ms at +24), and 1 and 3 ms with one
+that answers at once. A sample short enough never to need the card is on time at every pitch. It is what makes the chords of a
+chromatic bank flam at octave +2 on long samples (DEV_NOTES, "Chromatic poly", B2). A chromatic `POL` key makes only two blocks before it sounds, and
+the rest after: the same could be done here, and is not.
 
 ## Stages
 
-1. **The sound.** Built. Left: the SP-404A.
+1. **The sound.** Built, right on the SP-404A.
 2. **The pattern.** Built. Step entry reads, keeps, plays and writes pitches, next to probabilities and ratchets.
 3. **The page.** Built. The pitch view. `STEPS.PLG` has 4 KB more, from the sidechain's place: 1.07's heap is as it was.
-4. **The rest.** Built: the manual, the change log, a render compared with what plays, backups, the robot's test. Left: that test on the
-   SP-404A, and the release, with the bass.
+4. **The rest.** Built: the manual, the change log, a render compared with what plays, backups, the robot's test, done on the
+   SP-404A. Left: to listen, and the release, with the bass.
 
 Step entry of 3.20 and before still loses the pitches of a pattern it saves, and keeps its hits.

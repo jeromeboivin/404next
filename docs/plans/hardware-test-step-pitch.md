@@ -4,7 +4,12 @@ A robot does most of it: a file on the card that presses the buttons and turns t
 on the computer then reads the result, and measures the pitches. It is the robot of [the steps' test](hardware-test-steps.md), with
 another script.
 
-**Not done yet on the machine.** In the emulator, all the checks are good, on a card that answers at once and on a slow one.
+**Done on an SP-404A, 2026-12-29:** `End`. The pitches are right to the cent, the view, the changes while it plays and the recording over a pattern too, and
+no block of sound was lost. In parts 1 and 7 the notes at +24 come late, 25 ms in stereo: the card's doing, on long samples
+([A late start](step-pitch-milestone.md#a-late-start)). The check allowed 15 ms at every pitch, and now 30 above +12. Parts 5 and 6:
+[the card's limit](step-pitch-milestone.md#the-cards-limit).
+
+**Left:** section 3, by ear.
 
 The machine gets an update: the pitch is played by the update file, not by a plugin. The version screen shows `3.20` with both: this
 build has no number of its own. Step pitch is released with the bass, so the build to test is the one with both of them, once
@@ -43,7 +48,7 @@ If nothing moves for two minutes, switch off and run `python3 card.py`.
 | 5, 6 | Long samples from the card, one and two octaves up, more and more at once | How many are whole, and that no block of sound is lost |
 | 7 | The first pattern again | As at first, then silence |
 
-Parts 5 and 6 are what the emulator can't say: how fast a real card is. Only the fewest pads have to be whole there. The other numbers go in
+Parts 5 and 6 are what the emulator can't say: how fast a real card is. Only the fewest pads have to be whole there. The other numbers are in
 [the card's limit](step-pitch-milestone.md#the-cards-limit).
 
 ## 3. To try yourself (10 min)
