@@ -8,11 +8,12 @@ import struct
 import sys
 
 KEY, KNOB, WAIT, UNTIL, REC, SAVE, PEAK, LEAVE, MASH, PART, ELSE, WATCH, END, CLOCK, HEAP, QUIET, LOAD = range(1, 18)
+NUDGE = 19
 BUTTONS = {str(n): n for n in range(1, 13)} | {
     "SUB": 0, "EXT": 13, "HOLD": 14, "A": 15, "B": 16, "C": 17, "D": 18, "E": 19, "FUNC": 20, "PTN": 22, "LENGTH": 23, "QTZ": 24, "FILTER": 25, "DELAY": 27, "DEL": 31, "REC": 32, "RESAMPLE": 33,
-    "CANCEL": 34, "MARK": 36, "LOFI": 37, "LEVEL": 39, "BPM": 40}
-# The place of CTRL 1 in the menu, by five features, and what the display says there.
-FEATURES = {"LIB": (12, "Lib"), "STP": (38, "StP"), "SDC": (64, "SdC"), "DRU": (89, "drU"), "RND": (120, "rnd")}
+    "CANCEL": 34, "MARK": 36, "LOFI": 37, "LEVEL": 39, "BPM": 40, "LOOP": 42, "TAP": 44}
+# The place of CTRL 1 in the menu, by six features, and what the display says there.
+FEATURES = {"LIB": (10, "Lib"), "STP": (32, "StP"), "SDC": (53, "SdC"), "DRU": (74, "drU"), "RND": (96, "rnd"), "CUT": (118, "CUt")}
 # 1.07's font (crates/four0four-next-machine/src/panel.rs), as far as the scripts need it.
 FONT = {"_": 0, "0": 0x3F, "1": 0x06, "2": 0x5B, "3": 0x4F, "4": 0x66, "5": 0x6D, "6": 0x7D, "7": 0x07, "8": 0x7F, "9": 0x6F,
         "A": 0x77, "b": 0x7C, "C": 0x39, "d": 0x5E, "E": 0x79, "F": 0x71, "G": 0x3D, "i": 0x04, "L": 0x38, "n": 0x54, "o": 0x5C, "P": 0x73,
@@ -100,6 +101,11 @@ class Script:
             self.op(WAIT, c=int(args[0]))
         elif name == "until":
             self.until(args[0], int(args[1]))
+        elif name == "stays":           # as until, and there for a second: a count goes through it on its way
+            self.op(UNTIL, 10, int(args[1]) // 100, segments(args[0]))
+        elif name == "nudge":           # a knob, from where the panel has it
+            self.op(NUDGE, int(args[0]) - 1, c=int(args[1]))
+            self.op(WAIT, c=250)
         elif name == "motif":           # CTRL 2 on this ratchet, a step being held
             self.turn(2, (2 * MOTIFS.index(args[0]) + 1) * 64 // len(MOTIFS))
             self.op(UNTIL, 0, 5, drawn(args[0]))

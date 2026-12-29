@@ -235,7 +235,7 @@ pub fn open(m: &mut Machine) {
     m.bus.knob(0, 0);
     holding(m, "FUNC", &["SUB PAD"]);
     wait(m, ms(1500)).unwrap();
-    m.bus.knob(0, 1023);
+    m.bus.knob(0, 767);
     until(m, "rnd", 1000);
     press(m, &["REC"]);
     wait(m, ms(300)).unwrap();
@@ -356,6 +356,21 @@ pub fn chop(m: &mut Machine, on: &str, n: u8) {
 /// Bytes free in 1.07's heap, whose allocator counts them by 8.
 pub fn heap_free(m: &Machine) -> u32 {
     m.bus.peek(0x0C13_DE34, 4).unwrap() * 8
+}
+
+/// The largest piece of it: the free blocks are a ring, each with the address of the next and its own size.
+pub fn heap_largest(m: &Machine) -> u32 {
+    let word = |at| m.bus.peek(at, 4).unwrap();
+    let first = word(0x0C13_8F48);
+    let (mut at, mut most) = (first, 0);
+    for _ in 0..10_000 {
+        most = most.max(word(at + 4) * 8);
+        at = word(at);
+        if at == first {
+            return most;
+        }
+    }
+    panic!("the free blocks don't come round");
 }
 
 /// The names in the samples' folder.

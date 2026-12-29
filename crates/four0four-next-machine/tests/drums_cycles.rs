@@ -749,7 +749,7 @@ fn page(m: &mut Machine) {
     tap(m, b("SUB PAD")).unwrap();
     m.bus.button(b("FUNC"), false);
     wait(m, ms(1500)).unwrap();
-    m.bus.knob(0, 716);
+    m.bus.knob(0, 600);
     wait(m, ms(500)).unwrap();
     tap(m, b("REC")).unwrap();
     wait(m, ms(500)).unwrap();

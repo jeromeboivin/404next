@@ -171,6 +171,22 @@ A pad with no sample. A load goes to an empty pad at once; any other pad needs a
 The values Roland keeps for each pad besides the audio: start/end, volume, loop, gate, reverse, tempo.
 _Avoid_: metadata, pad info
 
+**Trim**:
+Moving a pad's start and end points so that only the wanted part plays. The audio outside them stays on the card, so a trim can always be redone. The features menu shows the loop trim as `CUT`.
+_Avoid_: truncate, crop, cut
+
+**Truncate**:
+Roland's stock action (DEL, MARK, DEL) that deletes the audio outside a pad's start and end points for good.
+_Avoid_: trim
+
+**Seam**:
+Where a looping pad jumps from its end point back to its start point. A loop is right when the seam can't be heard.
+_Avoid_: loop point, splice
+
+**Bar**:
+A group of beats of a sample's music, 4 unless told 3; a loop is a whole number of them.
+_Avoid_: measure (that is a pattern's length)
+
 **Library file**:
 A WAV or AIFF file in a library folder, in any format the stock import accepts. A load converts it onto the pad with Roland's own import conversion, so it takes about as long as the stock import (about half the file's playing time). It carries no pad settings yet: a load gives the pad the stock import's defaults. Other files, and hidden ones whose names start with a dot (as computers leave them), are not library files and the browser does not list them.
 _Avoid_: library sample, raw file

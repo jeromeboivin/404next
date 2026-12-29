@@ -4,7 +4,8 @@
 //! `cargo run --release -p four0four-next-machine --example hardware_kit -- card <folder>` makes the card's content;
 //! `… -- robot <card's folder> <folder> <microseconds>` runs the robot on it, on a card that takes this long to answer, and
 //! writes the card's content afterwards. `… -- steps <folder>` makes the card of the steps' test instead, `… -- pitch <folder>` that
-//! of step pitch's, `… -- generator <folder>` the generator's, but for its models, and `… -- bass <folder>` the bass's.
+//! of step pitch's, `… -- generator <folder>` the generator's, but for its models, `… -- bass <folder>` the bass's, and
+//! `… -- trim <folder>` the loop trim's.
 //! `FIRMWARE_BUILD` is the folder of the build.
 
 use std::path::Path;
@@ -13,8 +14,10 @@ use four0four_next_machine::Machine;
 use four0four_next_machine::card::Card;
 use four0four_next_machine::clock::ms;
 use four0four_next_machine::machine::Stop;
-use four0four_next_machine::operate::{display, lit, power_on, wait};
+use four0four_next_machine::operate::{display, lit, power_on, stock_import, wait};
 
+#[path = "../tests/common/beats.rs"]
+mod beats;
 #[path = "../tests/common/mod.rs"]
 mod common;
 #[path = "../tests/common/render_kit.rs"]
@@ -56,7 +59,7 @@ fn feature(m: &mut Machine, at: u16, name: &str) {
 
 /// Out of a feature, then of the menu, by CANCEL alone.
 fn leave(m: &mut Machine) {
-    let names = ["Lib", "5tP", "5dC", "drU", "rnd"];
+    let names = ["Lib", "5tP", "5dC", "drU", "rnd", "CUt"];
     let mut menu = false;
     for _ in 0..8 {
         let now = display(m).to_string();
@@ -213,7 +216,7 @@ fn make(build: &Build, out: &Path) {
     press(&mut m, &["REC"]);
     pause(&mut m, 2500);
     press(&mut m, &["BANK A/F"]);
-    feature(&mut m, 512, "5dC");
+    feature(&mut m, 430, "5dC");
     until(&mut m, "5.oF", 1000);
     press(&mut m, &["1"]);
     turn(&mut m, 0, 600);
@@ -221,7 +224,7 @@ fn make(build: &Build, out: &Path) {
     turn(&mut m, 2, 600);
     pause(&mut m, 1500);
     leave(&mut m);
-    feature(&mut m, 716, "drU");
+    feature(&mut m, 600, "drU");
     holding(&mut m, "PATTERN SELECT", &["3"]);
     pause(&mut m, 1500);
     leave(&mut m);
@@ -237,11 +240,11 @@ fn make(build: &Build, out: &Path) {
     press(&mut m, &["4", "TIME/BPM"]);
     turn(&mut m, 2, 900);
     press(&mut m, &["TIME/BPM"]);
-    feature(&mut m, 512, "5dC");
+    feature(&mut m, 430, "5dC");
     press(&mut m, &["2", "2"]);
     pause(&mut m, 1500);
     leave(&mut m);
-    feature(&mut m, 716, "drU");
+    feature(&mut m, 600, "drU");
     holding(&mut m, "PATTERN SELECT", &["5"]);
     until(&mut m, "P 5", 1000);
     pause(&mut m, 1500);
@@ -324,7 +327,7 @@ fn generator(build: &Build, out: &Path) {
         looped("A4", sound(14, 440.0, 12.0, 2, 2500.0)),
     ];
     let mut m = on(build, card(build, &sounds, &[]));
-    feature(&mut m, 716, "drU");
+    feature(&mut m, 600, "drU");
     until(&mut m, "P 1", 3000);
     turn(&mut m, 2, 900); // their level: the drums are saved
     pause(&mut m, 2500);
@@ -369,7 +372,7 @@ fn bass(build: &Build, out: &Path) {
         sounds.push(looped(name, tone(110.0 + 55.0 * i as f64, 4, 1, 900.0)));
     }
     let mut m = on(build, card(build, &sounds, &[]));
-    feature(&mut m, 716, "drU");
+    feature(&mut m, 600, "drU");
     until(&mut m, "P 1", 3000);
     turn(&mut m, 2, 900); // their level: the drums are saved
     pause(&mut m, 500);
@@ -525,6 +528,40 @@ fn pitch(build: &Build, out: &Path) {
     println!("the test card's content is in {}", out.display());
 }
 
+/// The card of the loop trim's test (`docs/plans/hardware-test-loop-trim.md`): drums at 118 BPM, eight bars and more on A1, in
+/// mono with every setting on A2, AIFF on A3, 128 bars on A5; a hit between two silences on A4; more drums on A6 and A7.
+fn trim(build: &Build, out: &Path) {
+    let silence = |seconds: f64| vec![0i16; (seconds * beats::RATE) as usize * 2];
+    let mut hit = silence(0.5);
+    hit.extend(sound(3, 300.0, 0.4, 2, 12_000.0).samples());
+    hit.extend(silence(0.7));
+    let sounds = [
+        Sound {
+            level: 90,
+            ..Sound::new("A1", beats::drums(38.0, 2))
+        },
+        Sound {
+            gate: true,
+            speed: 12,
+            group: 3,
+            pan: -20,
+            level: 100,
+            ..Sound::new("A2", beats::drums(20.0, 1))
+        },
+        Sound::new("A4", Audio::from_samples(44_100, 2, &hit)),
+        Sound::new("A5", beats::drums(268.0, 2)),
+        Sound::new("A6", beats::drums(40.0, 2)),
+        Sound::new("A7", beats::drums(30.0, 2)),
+    ];
+    let mut card = card(build, &sounds, &[]);
+    card.write_file("/ROLAND/IMPORT/A.AIF", &beats::aiff(&beats::drums(24.0, 1)))
+        .unwrap();
+    let mut m = on(build, card);
+    stock_import(&mut m, b("3")).unwrap();
+    save(&mut m, out);
+    println!("the test card's content is in {}", out.display());
+}
+
 /// Time passes, and 1.07's Auto Off is watched: the UI task keeps its address in MACL, across calls that reach our code.
 /// With another number there, 1.07 takes what it reads for its count, and may switch the machine off.
 fn watched(m: &mut Machine, millis: u64) {
@@ -566,6 +603,14 @@ fn robot(build: &Build, from: &Path, out: &Path, latency: u64) {
             let t = (m.bus.now - start) as f64 / ms(1000) as f64;
             println!("{t:7.1} s  [{now}]");
         }
+        if still > 0 && still % 400 == 0 {
+            let t = (m.bus.now - start) as f64 / ms(1000) as f64;
+            println!(
+                "{t:7.1} s  the same for {} s, at {:08X}",
+                still / 20,
+                m.cpu.pc
+            );
+        }
         // Over: the robot has given the knob scan back. Or the machine has stopped answering: power-off.
         let scan = m.bus.peek(0x0C0D_1C48, 4).unwrap();
         started |= scan != 0x0C0A_D538;
@@ -586,6 +631,7 @@ fn main() {
         ["pitch", out] => pitch(build, Path::new(out)),
         ["generator", out] => generator(build, Path::new(out)),
         ["bass", out] => bass(build, Path::new(out)),
+        ["trim", out] => trim(build, Path::new(out)),
         ["robot", from, out, latency] => robot(
             build,
             Path::new(from),
@@ -594,7 +640,7 @@ fn main() {
         ),
         _ => {
             eprintln!(
-                "hardware_kit card <folder> | steps <folder> | pitch <folder> | generator <folder> | bass <folder> | robot <card's folder> <folder> <microseconds>"
+                "hardware_kit card <folder> | steps <folder> | pitch <folder> | generator <folder> | bass <folder> | trim <folder> | robot <card's folder> <folder> <microseconds>"
             )
         }
     }

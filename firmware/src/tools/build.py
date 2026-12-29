@@ -387,13 +387,14 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
 # Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
 # (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
-EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2F000, 0x4000
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x33000, 0x4000
 PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x1000),
            ('steps', 'STEPS.PLG', 0x0CE39C54, 0x4000),
            ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x1BC00),
            ('render', 'RENDER.PLG', 0x0CE59854, 0x2400),
            ('generator', 'GENERATE.PLG', 0x0CE5BC54, 0x6000),
-           ('convert', 'CONVERT.PLG', 0x0CE61C54, 0x2000))
+           ('convert', 'CONVERT.PLG', 0x0CE61C54, 0x2000),
+           ('trim', 'TRIM.PLG', 0x0CE63C54, 0x4000))
 # 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
 # pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
 # through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.

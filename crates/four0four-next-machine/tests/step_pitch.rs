@@ -540,7 +540,7 @@ fn step_entry(m: &mut Machine) {
     m.bus.knob(0, 0);
     holding(m, "FUNC", &["SUB PAD"]);
     wait(m, ms(1500)).unwrap();
-    m.bus.knob(0, 400);
+    m.bus.knob(0, 250);
     until(m, "5tP", 1000);
     press(m, &["REC"]);
     wait(m, ms(800)).unwrap();
