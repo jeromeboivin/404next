@@ -183,7 +183,7 @@ fn session(build: &Build, seed: u64) -> (Option<String>, String) {
         m.bus.knob(0, 0);
         holding(&mut m, "FUNC", &["SUB PAD"]);
         wait(&mut m, ms(1500)).unwrap();
-        m.bus.knob(0, 716);
+        m.bus.knob(0, 600);
         until(&mut m, "drU", 1000);
         press(&mut m, &["REC"]);
         wait(&mut m, ms(500)).unwrap();

@@ -1,10 +1,77 @@
-# Loop trim: the detector
+# Loop trim
 
 Trimming a sample to a whole number of bars, on the machine: the tool finds the beats, and the loop's end is where the
-music's next bar starts, not where a tempo says it should be. Stage 1, 2026-12-29: the detector alone
-(`firmware/src/firmware/trim/detect.h`). There is no page yet, no plugin, and nothing has run on an SP-404.
+music's next bar starts, not where a tempo says it should be. Built 2026-12-29, in the emulator only: nothing here has
+run on an SP-404, and it is in no release.
 
-## How it was measured
+- `firmware/src/firmware/trim/detect.h`: the detector.
+- `trim/bars.h`: what the page knows of a sample, and what the knobs do to it. No hardware in it.
+- `trim/trim.c`: the page, a plugin (`TRIM.PLG`, `CUT` in the features menu).
+
+## The page
+
+[SHIFT] + [SUB PAD], [CTRL 1] to `CUT`, [REC]. It is about one pad at a time, the pad pressed last; another pad, of any bank,
+takes its place. It proposes a start and a number of bars as soon as it can, and goes on reading.
+
+| | |
+| --- | --- |
+| The pad | Plays from the start point, round and round; again: stops |
+| [LOOP] | Plays the seam: the last bar, then the first, round and round |
+| [CTRL 3] | `OFF`, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64, 128 bars, up to what fits. A percentage: not read that far yet |
+| [CTRL 1] | The start, by beats; the length stays |
+| [CTRL 2] | The end, by beats. At `OFF`: how much counts as silence |
+| [MARK] while it plays | The start is the beat heard, or the half between two |
+| [SHIFT] + [CTRL 3] | 4 beats a bar, or 3 |
+| [SHIFT] + [CTRL 2] | Doubles or halves the tempo |
+| [TAP TEMPO] while it plays | The tempo, from the fourth tap on |
+| [SHIFT] + [CTRL 1] | Nothing: the knob can be turned back |
+| [REC] | Stores the points, the BPM measured (between 40 and 200) and LOOP on. At `OFF`, the points alone |
+| [DEL], blinking after [REC] | `TRC`: [DEL] again deletes what is outside the points, any other button doesn't |
+| [CANCEL] | Leaves. What wasn't stored is as it was |
+
+- `OFF` only takes the silence off both ends. A single hit starts there.
+- `---`: no beat found. [TAP TEMPO] gives one, and `OFF` works.
+- `PRT`: the bank is protected. `CHP`: its bank is chopped. `EJC`, `ERR`: the card.
+- Nothing is written before [REC]: the pad's record isn't touched, and the page plays the sample with a player of its own.
+- A pad that has its own start point keeps it, moved to the closest beat, and is read from 10 s before it.
+- Level, GATE, REVERSE, speed, mute group and pan stay, also through [DEL].
+- Up to 10 minutes of a sample are read.
+
+### What was found on the way
+
+- 1.07's FAT driver won't open a pad's file twice, but duplicates the handle its loader opened first. It reads whole
+  sectors: asked for less at the end of a file, it answers with an error, so a whole buffer is always asked for.
+- 1.07 empties a pad whose points are less than 1,024 frames apart, so they are never stored closer than 1,100.
+- 1.07's truncate is a job of its file task. While it runs the page's tick waits, so the fork's own tick can't take the
+  pad's speed, mute group and pan off before the pad has its new fingerprint.
+- A start marked between two beats doesn't move the beats: the end is as far after its beat as the start is after its own.
+  Beats made to go through such a mark slid back to the music within a bar, which came out a quarter of a second long.
+
+### How well it does
+
+`trim_measure.py --page`, on 70 s cuts of the same recordings: [MARK] where the reference has a first beat, 20 ms early or late
+as a finger is, the tempo doubled or halved by hand where it had to be. Both sets together:
+
+| Bars | Within 35 ms | Within 60 ms | Over 250 ms | Median | Marks |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 91 % | 95 % | 4 % | 9 ms | 225 |
+| 2 | 92 % | 93 % | 5 % | 10 ms | 227 |
+| 4 | 90 % | 92 % | 4 % | 10 ms | 226 |
+| 8 | 87 % | 89 % | 5 % | 12 ms | 228 |
+| 16 | 88 % | 91 % | 4 % | 10 ms | 198 |
+
+The start itself is within 35 ms of the reference's first beat for 92 to 94 %.
+
+In the emulator (`crates/four0four-next-machine/tests/trim.rs`, on drums made up there): 8 bars stored and cut are
+played by 1.07 after a power cycle, a loop later sample for sample the same. A mono pad and an AIFF one get the right
+points and are cut to them. On seven real recordings the page's own playing has no gaps, on four of them also while it
+reads. The first proposal of a pad comes about 2.5 s after it is chosen, 32 bars at 100 BPM after some 10 s. The card is
+faster in the emulator than a real one.
+
+Memory: a slot of 16 KB, and for the pad on the page 114 KB of 1.07's free memory, 37 KB for the first-beat search and 800 bytes a
+second of sound, given back as it closes.
+
+## How the detector was measured
 
 `firmware/src/tests/trim_measure.py`, on 57 commercial recordings that aren't in the repository: rock, jazz, soul, French
 and African songs, 1930s swing, live takes, most played without a click. 32 of them were used to tune it; the other 25,
@@ -63,11 +130,3 @@ card's speed isn't known.
 
 Memory: 5.4 KB of code and tables, 16 KB of working room, 37 KB for the first-beat search, and 800 bytes a second of
 sound: about 70 KB for 8 bars, 270 KB for 128.
-
-## For the page
-
-- Cut `TD_LEAD` (10 ms) before both beats: one attack in ten comes earlier than its beat by that much or more.
-- The start set by ear goes to `td_follow` as its first beat (within 25 ms). This is also what puts right a detector half a
-  beat off, which stepping by whole beats can't.
-- After [SHIFT] + [CTRL 2], follow the beats again from the chosen start: half the tempo must keep that beat.
-- The follower goes on into the silence after the music: stop the bars that fit at what `td_sound` says.

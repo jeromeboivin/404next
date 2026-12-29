@@ -45,7 +45,7 @@ fn drums(bank: Option<&[u8]>) -> Option<Machine> {
     let mut m = on(card);
     with(&mut m, "FUNC", &["SUB PAD"]);
     wait(&mut m, ms(1500)).unwrap();
-    m.bus.knob(0, 716);
+    m.bus.knob(0, 600);
     wait(&mut m, ms(500)).unwrap();
     tap(&mut m, b("REC")).unwrap();
     until(&mut m, "P 1", 4000);

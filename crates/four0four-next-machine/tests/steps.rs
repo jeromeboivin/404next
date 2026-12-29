@@ -50,7 +50,7 @@ fn notes_naming_no_pad_are_kept() {
     m.bus.button(b("FUNC"), false);
     let seen = watch(&mut m, ms(1500)).unwrap();
     assert!(seen.iter().any(|d| d.reads("Lib")), "no menu: {seen:?}");
-    m.bus.knob(0, 400); // the second of five
+    m.bus.knob(0, 250); // the second of six
     let seen = watch(&mut m, ms(500)).unwrap();
     assert!(seen.iter().any(|d| d.reads("StP")), "not in it: {seen:?}");
     tap(&mut m, b("REC")).unwrap();
@@ -183,7 +183,7 @@ fn open(m: &mut Machine) {
     wait(m, ms(1500)).unwrap();
     m.bus.knob(0, 900);
     wait(m, ms(200)).unwrap();
-    m.bus.knob(0, 400);
+    m.bus.knob(0, 250);
     until(m, "StP");
     press(m, &["REC"]);
     wait(m, ms(500)).unwrap();

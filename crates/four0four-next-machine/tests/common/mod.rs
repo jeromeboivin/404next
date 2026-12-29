@@ -16,7 +16,7 @@ pub struct Build {
     pub files: Vec<(&'static str, Vec<u8>)>,
 }
 
-const FILES: [&str; 7] = [
+const FILES: [&str; 8] = [
     "BROWSER.BIN",
     "SIDECHN.PLG",
     "STEPS.PLG",
@@ -24,6 +24,7 @@ const FILES: [&str; 7] = [
     "RENDER.PLG",
     "GENERATE.PLG",
     "CONVERT.PLG",
+    "TRIM.PLG",
 ];
 
 impl Build {

@@ -54,7 +54,7 @@ fn machine(models: &[&str]) -> Option<Machine> {
 fn drums(m: &mut Machine) {
     with(m, "FUNC", &["SUB PAD"]);
     wait(m, ms(1500)).unwrap();
-    m.bus.knob(0, 716);
+    m.bus.knob(0, 600);
     wait(m, ms(500)).unwrap();
     tap(m, b("REC")).unwrap();
     let seen = watch(m, ms(4000)).unwrap();
@@ -302,7 +302,7 @@ fn rec_keeps_and_del_undoes() {
     wait(&mut m, ms(3200)).unwrap();
     with(&mut m, "FUNC", &["SUB PAD"]);
     wait(&mut m, ms(1500)).unwrap();
-    m.bus.knob(0, 716);
+    m.bus.knob(0, 600);
     wait(&mut m, ms(500)).unwrap();
     tap(&mut m, b("REC")).unwrap();
     until(&mut m, "P 7", 4000);

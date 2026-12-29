@@ -325,7 +325,7 @@ fn the_drums_are_not_in_it() {
     m.bus.knob(0, 0);
     holding(&mut m, "FUNC", &["SUB PAD"]);
     wait(&mut m, ms(1500)).unwrap();
-    m.bus.knob(0, 700);
+    m.bus.knob(0, 600);
     until(&mut m, "dru", 1000);
     press(&mut m, &["REC"]);
     until(&mut m, "p 1", 2000);

@@ -235,7 +235,7 @@ pub fn open(m: &mut Machine) {
     m.bus.knob(0, 0);
     holding(m, "FUNC", &["SUB PAD"]);
     wait(m, ms(1500)).unwrap();
-    m.bus.knob(0, 1023);
+    m.bus.knob(0, 767);
     until(m, "rnd", 1000);
     press(m, &["REC"]);
     wait(m, ms(300)).unwrap();

@@ -18,12 +18,13 @@
 #ifndef PLUGIN_H
 #define PLUGIN_H
 
-#define PLG_VERSION 6u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
+#define PLG_VERSION 7u               /* bumped whenever this interface changes: a mismatched file is left out. 3: init
                                         after a Backup Load. 4: a fifth slot. 5: two more; one
-                                        plugin may open and use another. 6: a larger sixth slot */
+                                        plugin may open and use another. 6: a larger sixth slot.
+                                        7: an eighth page */
 #define PLG_MAGIC   (0x34504C00u | PLG_VERSION)   /* "4PL" and the version */
 
-enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_GENERATE, PG_CONVERT, PG_N };
+enum { PG_BROWSER, PG_SIDECHAIN, PG_STEPS, PG_DRUMS, PG_RENDER, PG_GENERATE, PG_CONVERT, PG_TRIM, PG_N };
 
 typedef signed char s8;
 struct event { int type; unsigned char id; s8 val; };      /* type 0: a button, val 1 pressed; 1: a knob, 0..127 */

@@ -27,6 +27,7 @@ enum { TD_RATE = 22050, TD_HOP = 110, TD_FFT = 512, TD_BANDS = 18, TD_LOWS = 5, 
        TD_FLOOR = 328,                               /* a band this quiet, -40 dB and below, counts as silence */
        TD_TIGHT = 5,                                 /* what a step costs that isn't the beat's length: 1 less, twice as much */
        TD_MID = 102, TD_WIDE = 3,                    /* the likeliest beat, in frames (118 BPM), and how much likelier */
+       TD_SURE = 32,                                 /* td.sure under this is noise: no beat (music is under it 1 time in 60) */
        TD_LEAD = 2 };                                /* cut this much before a beat, at both ends: its attack may be early */
 
 struct td {
@@ -40,6 +41,7 @@ struct td {
     int was[TD_LAG * TD_BANDS];                      /* the last frames' levels */
     int turn;                                        /* the oldest of them */
     int slow;                                        /* rise's own mean, x 256: what is always there doesn't count */
+    int sure;                                        /* td_tempo's: how much of itself the sound finds a beat later, x 1024 */
 };
 
 /* No library here to divide with: b < 2^31, and a's sign is kept */
@@ -220,11 +222,12 @@ static int td_reach(const short *x, int n, int level) {
 
 /* The beat's length in the TD_WINDOW frames from `from`, 1/16 frames; 0: none.
    near: 0, or a length to stay within 6 % of (a tap, or half or double of the last answer). */
-static int td_tempo(const struct td *t, int from, int near, int *work) {
+static int td_tempo(struct td *t, int from, int near, int *work) {
     const unsigned char *x = t->rise + from;
-    int *acf = work, n = t->n - from, lags = TD_ACF, i, l, mean = 0, best = 0, at = 0, p, most, lo = near ? near - (near >> 4) : TD_MINP,
+    int *acf = work, sure = 0, n = t->n - from, lags = TD_ACF, i, l, mean = 0, best = 0, at = 0, p, most, lo = near ? near - (near >> 4) : TD_MINP,
         hi = near ? near + (near >> 4) : TD_MAXP;
     if (n > TD_WINDOW) n = TD_WINDOW;
+    t->sure = 0;
     if (n < 200) return 0;
     if (lags > n * 3 / 4) lags = n * 3 / 4;
     for (i = 0; i < n; i++) mean += x[i];
@@ -255,20 +258,23 @@ static int td_tempo(const struct td *t, int from, int near, int *work) {
         if (!c) break;
         s = c == TD_MULT ? s >> 3 : td_div(s, (unsigned)c);
         w = td_lg((unsigned)p) - td_lg(16 * TD_MID);                         /* about 118 BPM is likelier than 60 or 230 */
+        m = s;
         w = near ? 1024 : 1024 - ((w * w) >> TD_WIDE);
         if (w < 64) w = 64;
         s = (s >> 5) * w;
-        if (s > best) { best = s; at = p; }
+        if (s > best) { best = s; at = p; sure = m; }
     }
+    t->sure = td_div(sure * 64, (unsigned)(most >> 4) + 1);
     return at;
 }
 
 /* ---------------------------------------------------------------- beats */
 
 /* Follows a beat of `p` 1/16 frames from frame `from` to the end. Fills beat[] with the frames of up to `most` beats,
-   in order; how many. first: 0, or the first beat is one of that many frames from `from` on, as the owner's ear put it. */
-static int td_follow(const struct td *t, int from, int first, int p, int *beat, int most, int *work) {
-    int *ring = work, *pen = work + TD_RING, lo = (p * 45) >> 10, hi = (p * 91) >> 10, i, l, n = t->n, best = 0, at = -1, k, scale, sum = 0, top;
+   in order; how many. first: 0, or one of the `first` frames from `at` on is a beat, as the owner's ear put it: they are
+   less than half a beat. */
+static int td_follow(const struct td *t, int from, int at, int first, int p, int *beat, int most, int *work) {
+    int *ring = work, *pen = work + TD_RING, lo = (p * 45) >> 10, hi = (p * 91) >> 10, i, l, n = t->n, best = 0, last = -1, k, scale, sum = 0, top;
     const unsigned char *x = t->rise;
     /* 0.70 to 1.42 beats. A rise is taken over five frames (1 2 3 2 1). The steps' cost: against the mean rise, so that
        a quiet recording is followed as a loud one. */
@@ -285,20 +291,20 @@ static int td_follow(const struct td *t, int from, int first, int p, int *beat, 
         if (i > from + 1) s += x[i - 2];
         if (i + 1 < n) s += x[i + 1] * 2;
         if (i + 2 < n) s += x[i + 2];
-        for (l = lo; l <= hi && i - l >= from; l++) {
+        for (l = lo; l <= hi && i - l >= (first && i >= at + first ? at : from); l++) {
             int v = ring[(i - l) & (TD_RING - 1)] - pen[l - lo];
             if (v > most_) { most_ = v; w = l - lo + 1; }
         }
-        if (first && i - from >= first && (!w || most_ < TD_NONE / 2)) { w = 0; most_ = TD_NONE; }
-        else if (!w || (first && i - from < first)) most_ = w = 0;
+        if (first && i >= at + first && (!w || most_ < TD_NONE / 2)) { w = 0; most_ = TD_NONE; }
+        else if (!w || (first && i < at + first && most_ < 0)) most_ = w = 0;    /* nothing before it is worth the step */
         t->back[i] = (unsigned char)w;
         ring[i & (TD_RING - 1)] = most_ < TD_NONE / 2 ? TD_NONE : s + most_;
-        if (i >= n - (p >> 4) && ring[i & (TD_RING - 1)] > best) { best = ring[i & (TD_RING - 1)]; at = i; }
+        if (i >= n - (p >> 4) && ring[i & (TD_RING - 1)] > best) { best = ring[i & (TD_RING - 1)]; last = i; }
         if (!(i & 63)) TD_PAUSE();
     }
-    if (at < 0) return 0;
-    for (k = 0, i = at; ; i -= t->back[i] - 1 + lo) { k++; if (!t->back[i]) break; }
-    for (top = k, i = at; ; i -= t->back[i] - 1 + lo) { if (--k < most) beat[k] = i; if (!t->back[i]) break; }
+    if (last < 0) return 0;
+    for (k = 0, i = last; ; i -= t->back[i] - 1 + lo) { k++; if (!t->back[i]) break; }
+    for (top = k, i = last; ; i -= t->back[i] - 1 + lo) { if (--k < most) beat[k] = i; if (!t->back[i]) break; }
     return top < most ? top : most;
 }
 

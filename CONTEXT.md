@@ -160,7 +160,7 @@ The values Roland keeps for each pad besides the audio: start/end, volume, loop,
 _Avoid_: metadata, pad info
 
 **Trim**:
-Moving a pad's start and end points so that only the wanted part plays. The audio outside them stays on the card, so a trim can always be redone.
+Moving a pad's start and end points so that only the wanted part plays. The audio outside them stays on the card, so a trim can always be redone. The features menu shows the loop trim as `CUT`.
 _Avoid_: truncate, crop, cut
 
 **Truncate**:
