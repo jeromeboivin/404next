@@ -11,7 +11,8 @@
      KEY    1  a = button, b = 1 down, 0 up
      KNOB   2  a = knob, b = position 0-127
      WAIT   3  c = ms
-     UNTIL  4  b = tenths of a second at most, c = the display's three digits (segments): else the part has failed
+     UNTIL  4  b = tenths of a second at most, c = the display's three digits (segments): else the part has failed. a = tenths of a
+               second they have to stay: where a count goes through them on its way
      REC    5  c = ms: what 1.07 mixes, kept in memory from here on (stereo, before the effects); a = 1: the left alone, at
                22,050 Hz, and for less long, down to 1.3 s, if the memory isn't there: the generator's models take most
                of it
@@ -32,6 +33,8 @@
      LOAD  17  a = 0: starts; a = a name: how long 1.07's mixer and what is hooked to it took of the blocks since then, the
                longest, all together, how many blocks, and how many took over 92 % of one, into the results. With the
                plugin's page open already, or its part isn't counted
+     NUDGE 19  a = knob, c = how far to turn it from where the panel has it (back, if there is no room): for a page that counts from
+               there, as 1.07 keeps the places its own scan read, not the robot's
    ROBOT.OUT: "RBO1", then records of 8 bytes: the operation, a, the record's number, a word. PART; PEAK its level; UNTIL,
    a failure, with what the display showed; LEAVE and SAVE, failures; CLOCK four times, ms, us and two counts; LOAD four times, the clock's counts (3023.4 a block), twice, and two
    numbers of blocks; HEAP, bytes; END, the parts
@@ -51,6 +54,9 @@ typedef void (*reportfn)(int id, int v);
 #define KNOB_LIT  (*(volatile unsigned *)0x0C0D1C48)
 #define KNOB_SCAN 0x0C0AD538u
 #define SCAN_MS   10
+#ifndef KNOBPOS
+#define KNOBPOS   ((volatile const short *)0x0CDAA428)     /* where that scan last had each knob, 0-127 */
+#endif
 #define DIGITS    ((volatile unsigned char *)0x0CDAA4AC)     /* the display's segments, as the matrix scan takes them; the blinking dots are apart */
 
 /* The stream object of DMA channel 0, whose block-end interrupt comes once for each block mixed (probe/probe.c). */
@@ -58,7 +64,7 @@ typedef void (*streamfn)(void *stream);
 #define STREAM_FN (*(streamfn volatile *)0x0C179338)
 #define BLOCK     32
 
-enum { O_KEY = 1, O_KNOB, O_WAIT, O_UNTIL, O_REC, O_SAVE, O_PEAK, O_LEAVE, O_MASH, O_PART, O_ELSE, O_WATCH, O_END, O_CLOCK, O_HEAP, O_QUIET, O_LOAD, O_TASKS };
+enum { O_KEY = 1, O_KNOB, O_WAIT, O_UNTIL, O_REC, O_SAVE, O_PEAK, O_LEAVE, O_MASH, O_PART, O_ELSE, O_WATCH, O_END, O_CLOCK, O_HEAP, O_QUIET, O_LOAD, O_TASKS, O_NUDGE };
 enum { R_IDLE, R_READY, R_RUN, R_OVER };
 enum { J_NONE, J_ROOM, J_WAV, J_LOG, J_HEAP };                       /* what the tick is asked for */
 
@@ -85,7 +91,7 @@ static struct {
     int state, open;
     struct op *in; int n, pc;
     struct res *log; int nlog;                               /* log[0] is the file's first word */
-    int wait, begun, bad, failed;                            /* begun: this record has started; bad: this part has failed */
+    int wait, same, begun, bad, failed;                            /* begun: this record has started; bad: this part has failed */
     volatile int job, ok; int arg;
     volatile int stop;                                       /* CANCEL on the panel */
     unsigned char held[48];
@@ -316,13 +322,23 @@ static int run(const struct op *o) {
     switch (o->op) {
     case O_KEY: key(o->a, o->b); return 1;
     case O_KNOB: r.knob(o->a, o->b); return 1;
+    case O_NUDGE:
+        i = KNOBPOS[o->a];
+        r.knob(o->a, i + (int)o->c > 127 ? i - (int)o->c : i + (int)o->c);
+        return 1;
     case O_WAIT:
         if (first) { r.begun = 1; r.wait = (int)o->c; return 0; }
         return r.wait <= 0;
     case O_UNTIL:
-        if (shown_now() == o->c) return 1;
-        if (first) { r.begun = 1; r.wait = o->b * 100; }
-        else if (r.wait <= 0) failed(O_UNTIL, shown_now());
+        if (first) { r.wait = o->b * 100; r.same = 0; }
+        if (shown_now() == o->c) {
+            if (r.same >= o->a * 100) return 1;
+            r.same += SCAN_MS;
+        } else {
+            r.same = 0;
+            if (!first && r.wait <= 0) { failed(O_UNTIL, shown_now()); return 0; }
+        }
+        r.begun = 1;
         return 0;
     case O_REC:
         if (first) au.one = o->a;

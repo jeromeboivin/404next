@@ -1,0 +1,233 @@
+# What the test robot does for the loop trim (docs/plans/hardware-test-loop-trim.md): pads cut to their bars by every way the page has, and
+# then played by 1.07. Made into /404NEXT/ROBOT.IN by robot-script.py, which has the words. The card: hardware_kit.rs, `trim`.
+
+wait 1000                       # out of the menu the robot was started from
+leave
+heap 1
+
+macro on PAD                    # the page, on this pad: the one pressed last
+  press PAD
+  wait 300
+  feature CUT
+macro bars PLACE SHOWS          # CTRL 3, and all of it read: the page shows the choice for a while, before a percentage
+  turn 3 PLACE
+  wait 1500
+  stays SHOWS 30000
+macro shifted KNOB PLACE
+  down FUNC
+  wait 150
+  turn KNOB PLACE
+  up FUNC
+  wait 150
+macro store
+  press REC
+  until don 5000
+  wait 1500
+macro delete MS                 # what is outside the points
+  press DEL
+  wait 300
+  down DEL                      # looked for at once: it may be done in no time
+  until don MS
+  up DEL
+  wait 1500
+
+part 1                          # a hit between two silences: OFF
+on 4
+stays oFF 10000
+rec 2500 mono
+press 4
+wait 2700
+save 1
+store
+delete 30000
+leave
+else
+  leave
+end
+
+part 2                          # 8 bars, the seam, the first DEL undone, then 1.07 plays what is left, round and round
+on 1
+stays __4 30000
+bars 64 __8
+rec 9000 mono
+press LOOP
+wait 9200
+press LOOP
+save 2
+store
+press DEL
+until trC 1000
+press CANCEL
+until __8 2000
+clock
+delete 120000
+clock 2
+leave
+wait 1000
+rec 19500 mono
+press 1
+wait 19700
+press 1
+wait 300
+save 3
+else
+  leave
+end
+
+part 3                          # in mono, with a speed, a mute group, a pan and GATE: by MARK, CTRL 1 and CTRL 2
+on 2
+stays __8 30000
+bars 44 __4
+press 2
+wait 4000
+press MARK
+wait 300
+press 2
+bars 24 __2
+shifted 1 64
+turn 1 81                       # a bar on
+nudge 2 9                       # two beats more, or less
+wait 1500
+store
+leave
+else
+  leave
+end
+
+part 4                          # AIFF, half the tempo tapped: every second beat of 118 BPM
+on 3
+stays __8 30000
+press 3
+wait 1000
+press TAP
+wait 817
+press TAP
+wait 817
+press TAP
+wait 817
+press TAP
+wait 817
+press TAP
+wait 300
+press 3
+wait 1500
+store
+delete 60000
+leave
+else
+  leave
+end
+
+part 5                          # 128 bars in stereo: how fast the card is, and playing while it reads
+on 4
+wait 1500
+clock
+press 5
+stays __4 60000
+clock 3
+clock
+turn 3 123
+press 5
+rec 10000 mono
+wait 10200
+press 5
+save 4
+stays 128 300000
+clock 4
+heap 3
+rec 9000 mono
+press LOOP
+wait 9200
+press LOOP
+save 5
+store
+clock
+delete 600000
+clock 5
+leave
+wait 1000
+rec 5000 mono
+press 5
+wait 5200
+press 5
+wait 300
+save 6
+else
+  leave
+end
+
+part 6                          # while the drums play their heaviest pattern
+feature DRU
+hold PTN: 6
+until P_6 3000
+press SUB
+wait 500
+leave
+on 4
+wait 1500
+clock
+load
+press 6
+stays __4 60000
+bars 78 _12
+press 6
+wait 6000
+press LOOP
+wait 6000
+press LOOP
+load 6
+clock 6
+store
+leave
+quiet
+else
+  leave
+  quiet
+end
+
+part 7                          # everything turned, nothing stored
+on 7
+stays _12 30000
+bars 64 __8
+press 7
+wait 2500
+press MARK
+wait 300
+press LOOP
+shifted 1 64
+turn 1 90
+nudge 2 13
+shifted 3 20
+press TAP
+wait 500
+press CANCEL
+until CUt 5000
+press CANCEL
+wait 500
+leave
+else
+  leave
+end
+
+macro again PAD
+  on PAD
+  wait 700
+  press 6
+  wait 900
+  leave
+
+part 8                          # opened, used and closed eight times; then silence
+again 1
+again 5
+again 7
+again 5
+again 1
+again 5
+again 7
+again 5
+wait 1000
+heap 2
+peak 1 500
+peak 2 500
+
+finish
