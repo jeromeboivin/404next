@@ -44,6 +44,7 @@ static void cl(int f){} static int cardok(void){return 1;}
 #define R_CARDOK cardok
 #include "mock_chr.h"
 #include "extra.c"
+#include "mock_erase.h"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
@@ -73,6 +74,109 @@ static void ptnm(int ch,int n,int vel){ unsigned char ev[8]={(unsigned char)n,2,
 /* Roland's recorder input 0x0C0B9248, and an event as the tap gives it */
 static unsigned char rec_ev[8]; static int rec_calls; static int rec_orig(unsigned char *ev){ rec_calls++; memcpy(rec_ev,ev,8); return 5; }
 static void rec(int n,int ch,int v){ unsigned char ev[8]={0,(unsigned char)n,(unsigned char)ch,0,(unsigned char)v,64,0,0}; rec_calls=0; chr_ptnrec(ev,rec_orig); }
+/* ---- erasing a pattern's chromatic notes (DEL + a held key; mock_erase.h). Bank C (source pad 26, MIDI channel 6) and bank D. */
+static void ch_bank(int b,int src,int mode){ chr_tab.b[b].src=(unsigned char)(src+1); chr_tab.b[b].ch=(unsigned char)(b+3); chr_tab.b[b].mode=(unsigned char)mode; }
+static void erase_tests(void){
+  struct cbank c2=chr_tab.b[2], c3=chr_tab.b[3]; int k,j,o,m,bad;
+  mock_page[0]=VT_PTNREC;
+  ch_bank(3,40,2);
+  for(m=0;m<=8;m+=8){                                       /* MON, POL */
+    bad=0;
+    for(o=0;o<5;o++) for(k=0;k<12;k++){
+      er_clear(); ch_bank(2,26,m|o);
+      for(j=0;j<12;j++) er_rec(2,j);                        /* the 12 keys as recorded at this octave */
+      for(j=0;j<128;j++) er_add(j,4);                       /* every pitch on the bank's channel (as MIDI records them) */
+      er_add(60+k+12*(o-2),5);                              /* the same pitch in bank D */
+      er_erase(2,k);
+      for(j=0;j<er_len;j++) if(er_tr[j].there != !(er_tr[j].ch==4 && er_tr[j].note==60+k+12*(o-2))) bad++;
+      if(er_mode) bad++;
+    }
+    CHECK(!bad, m ? "POL: erase, all 12 keys at every octave: the held key's pitch goes (keys' and MIDI notes), nothing else; nothing stays held"
+                  : "MON: erase, all 12 keys at every octave: the held key's pitch goes (keys' and MIDI notes), nothing else; nothing stays held"); }
+  ch_bank(2,26,8|2); er_clear(); er_rec(2,0); er_rec(2,4); er_rec(2,7); er_erase(2,4);
+  CHECK(er_tr[0].there && !er_tr[1].there && er_tr[2].there, "a chord loses only the held key's note");
+  er_clear(); er_rec(2,0); er_rec(2,4); er_rec(2,7); er_press(2,0); er_press(2,7); er_pass();
+  CHECK(!er_tr[0].there && er_tr[1].there && !er_tr[2].there, "two keys held: both notes go, the third stays");
+  er_release(2,0); er_clear(); er_press(2,7); er_press(2,0); er_release(2,7); er_rec(2,0); er_rec(2,7); er_pass();
+  CHECK(!er_tr[0].there && er_tr[1].there, "  one let go: only the key still held erases");
+  er_clear(); for(k=0;k<12;k++) er_rec(2,k); er_erase(2,2);
+  CHECK(er_left()==11 && !er_tr[2].there, "the source's own pad held: its pitch, not the whole bank");
+  er_clear(); er_rec(2,5); er_press(2,5); er_release(2,5); er_pass(); CHECK(er_left()==1, "a key let go before the note comes by: it stays");
+  er_clear(); er_rec(3,5); er_rec(2,5); er_erase(3,5); CHECK(!er_tr[0].there && er_tr[1].there, "the same key in the other chromatic bank: that bank's note only");
+  /* plain pad notes under a key (an old pattern): left alone while the mode is on (owner, 2026-12-23) */
+  er_clear(); er_add(47+29,0); er_rec(2,5); er_erase(2,5); CHECK(er_tr[0].there && !er_tr[1].there, "an old pattern's plain pad note under a key: stays while the bank is chromatic");
+  chr_tab.b[2].src=0; er_erase(2,5); CHECK(!er_tr[0].there, "  the mode off: the pad erases it, as on stock");
+  er_clear(); er_add(65,4); er_erase(2,5); CHECK(er_left()==1, "  and the bank's (silent) chromatic notes stay");
+  ch_bank(2,26,2); er_clear(); for(j=0;j<128;j+=5){ er_add(j,4); er_add(j,12); er_add(j,0); } er_hold(1); er_pass(); er_hold(0);
+  CHECK(er_left()==0 && er_mode==0, "HOLD: everything goes");
+  /* no chromatic bank: every pad converts as Roland's; and other banks while one is on */
+  { int c,n,rc,rn,b; bad=0;
+    for(j=0;j<2;j++){ if(j) chr_tab.b[2].src=chr_tab.b[3].src=0;
+      for(b=0;b<10;b++) for(k=0;k<12;k++){ if(!j && (b==2||b==3)) continue;
+        er_stock=0; er_conv(b,k,&c,&n); er_stock=1; er_conv(b,k,&rc,&rn); er_stock=0; if(c!=rc||n!=rn) bad++; } }
+    CHECK(!bad, "pads of normal banks, and all 120 with no chromatic bank: Roland's channel and note"); }
+  /* a key's note is what it records, for every channel value the recorder gives; recording is untouched */
+  ch_bank(2,26,8|4); { int c,n; bad=0; for(k=0;k<12;k++){ er_clear(); er_rec(2,k); er_conv(2,k,&c,&n); if(c!=er_tr[0].ch||n!=er_tr[0].note) bad++; } CHECK(!bad, "a held key asks for exactly the note it would record"); }
+  /* a note already sounding when it is erased: its note off still reaches chr_note (0x0C0B8BF0), which ends it */
+  mock_midich=0; ch_bank(2,26,2); padinfo[26*32+19]=1; kind_ok=1; ptnm(4,65,100); mock_relpad=-2; ptnm(4,65,255);
+  CHECK(mock_relpad==26, "a sounding note that is erased: its note off releases the source"); padinfo[26*32+19]=0;
+  chr_tab.b[2]=c2; chr_tab.b[3]=c3; mock_page[0]=VT_PLAY; er_clear();
+}
+/* ---- the octave on the pattern record page: SHIFT + TIME/BPM, CTRL 3. Roland's page: [10] its view, [11] its state (1
+   waiting, 2 recording, 3 ErS, 4 rehearsal; 0 before a pad is chosen, and once left); its redraw shows REC and turns the light off */
+static int rp[12], rp_ev, rp_leave, rp_view; static struct event rp_last;
+static int rp_draw(void *p, struct event *e){ strcpy(shbuf,"REC"); mock_led[LED_BPM]=((int*)p)[10]==4; return 7; }
+static int rp_orig(void *p, struct event *e){ rp_ev++; rp_last=*e; if(e->type==0&&e->id==40&&e->val) rp[10]=rp[10]==4?0:4; if(rp_view) rp[10]=3; if(rp_leave) rp[11]=0; return 9; }
+static int rpe(int t,int id,int v){ struct event e={t,(unsigned char)id,(s8)v}; rp_ev=0; return chr_rec(rp,&e,rp_orig); }
+static int rp_redraw(void *p){ return rp_draw(p,0); }
+static int rpr(void){ return chr_recref(rp,rp_redraw); }
+static int rp_on(const char *s){ return !strcmp(shbuf,s) && mock_led[LED_BPM]==2; }
+static int rp_off(void){ return !strcmp(shbuf,"REC") && mock_led[LED_BPM]!=2; }
+static int rp_msgs; static int rp_msg(void *p, int m){ rp_msgs++; if(m==5) rp_draw(p,0); return 6; }   /* its message method: 5, a step of the sequencer */
+static int rpm(int m){ rp_msgs=0; return chr_rec_msg(rp,m,rp_msg); }
+static void rec_octave_tests(void){
+  static const char *txt[5]={"o-2","o-1","o 0","o 1","o 2"};
+  struct cbank c2=chr_tab.b[2], c3=chr_tab.b[3]; int i,k,v,o,bad,sb=mock_bank;
+  mock_page[0]=VT_PTNREC; mock_bank=2; ch_bank(2,26,8|2); ch_bank(3,40,1); chr_st.menu=0; memset(rp,0,sizeof rp); memset(mock_holdst,0,sizeof mock_holdst); mock_shift=0; mock_pads=0;
+  for(bad=0,i=1;i<=4;i++){ rp[11]=i; rp[10]=4; mock_shift=1; rpe(0,40,1); if(rp_ev||!rp_on("o 0")||rp[10]) bad++; mock_shift=0; rpe(0,40,0); rpr(); if(!rp_on("o 0")) bad++;
+    rpe(0,40,1); if(rp_ev) bad++; rpr(); if(!rp_off()||rp[10]) bad++; }
+  CHECK(!bad, "record page: SHIFT + TIME/BPM shows the octave (waiting, REC, ErS, REH), TIME/BPM blinks; it stays through the redraws; TIME/BPM closes it, the light goes out");
+  for(bad=0,i=1;i<=4;i++){ rp[11]=i; mock_shift=1; rpe(0,40,1); mock_shift=0; for(k=0;k<8;k++){ rpm(k); if(rp_msgs!=(k!=5)||!rp_on("o 0")) bad++; }
+    rpe(0,40,1); for(k=0;k<8;k++) if(rpm(k)!=6||rp_msgs!=1) bad++; if(!rp_off()) bad++; }
+  CHECK(!bad, "  the sequencer's steps don't draw over it (each state); every other message, and all once it is closed, are Roland's");
+  rpe(0,40,1); CHECK(rp_ev==1 && rp[10]==4, "  closed: TIME/BPM is Roland's tempo view"); rp[10]=0;
+  rp[11]=2; mock_shift=1; rpe(0,40,1); rpe(0,40,1); mock_shift=0; CHECK(rp_on("o 0"), "  SHIFT + TIME/BPM again: it stays");
+  for(bad=0,v=0;v<128;v++){ rpe(1,2,v); o=(v*5)>>7; if(rp_ev||chr_tab.b[2].mode!=(8|o)||!rp_on(txt[o])) bad++; }
+  CHECK(!bad && chr_tab.b[2].src==27 && chr_tab.b[2].ch==5, "CTRL 3 over all 128 positions: -2..+2, shown; POL, source and channel stay; Roland doesn't get it");
+  rpe(1,1,0); CHECK(rp_ev==1 && chr_tab.b[2].src==27 && chr_tab.b[2].mode==(8|4), "CTRL 2 is Roland's: the bank stays on");
+  rpe(1,2,60);
+  for(bad=0,k=0;k<12;k++){ mock_pads=1u<<k; rpe(1,2,127); if(rp_ev||(chr_tab.b[2].mode&7)!=2||!rp_on("o 0")) bad++; mock_pads=0; mock_holdst[24+k]=3; rpe(1,2,127); if((chr_tab.b[2].mode&7)!=2) bad++; mock_holdst[24+k]=0; }
+  CHECK(!bad, "a key held or latched (each of the 12): the octave stays");
+  mock_holdst[36]=3; rpe(1,2,127); CHECK((chr_tab.b[2].mode&7)==4, "  a pad latched in another bank: no matter"); mock_holdst[36]=0; rpe(1,2,60);
+  /* the pads' events are Roland's; recording and erasing follow */
+  rpe(0,5,1); CHECK(rp_ev==1 && rp_last.id==5 && rp_on("o 0"), "a pad: Roland's, the octave stays shown");
+  er_clear(); er_rec(2,4); rpe(1,2,127); er_rec(2,4); CHECK(er_tr[0].note==64 && er_tr[1].note==88, "recorded before and after a change: each at its octave");
+  er_erase(2,4); CHECK(er_tr[0].there && !er_tr[1].there, "erasing: the octave set now"); rpe(1,2,60); er_erase(2,4); CHECK(!er_tr[0].there, "  changed back: the other one");
+  /* the bank shown */
+  mock_bank=3; rpr(); CHECK(rp_on("o-1"), "bank D (chromatic): its octave"); rpe(1,2,127); CHECK((chr_tab.b[3].mode&7)==4 && (chr_tab.b[2].mode&7)==2, "  CTRL 3 sets bank D's, not C's");
+  mock_bank=0; rpr(); CHECK(rp_off(), "a normal bank: it closes"); mock_bank=2; rpr(); CHECK(rp_off(), "  and stays closed back in bank C");
+  /* other views of the page don't open under it; leaving the page closes it */
+  { static const int id[3]={23,24,39}; for(bad=0,i=0;i<3;i++){ mock_shift=1; rpe(0,40,1); mock_shift=0; rp_view=1; rpe(0,id[i],1); rp_view=0; if(rp_ev!=1||rp[10]||!rp_on("o 0")) bad++; } CHECK(!bad, "the page's other views (buttons 23, 24, START/END/LEVEL) don't open under it: no knob sets something not shown"); }
+  mock_shift=1; rpe(0,40,1); mock_shift=0; strcpy(shbuf,"PLY"); mock_led[LED_BPM]=0; rp_leave=1; rpe(0,34,1); rp_leave=0;
+  CHECK(rp_ev==1 && rp_last.id==34 && !strcmp(shbuf,"PLY") && !mock_led[LED_BPM], "CANCEL: Roland's; nothing drawn over the page it goes to");
+  rpr(); rp[11]=1; rpr(); CHECK(rp_off(), "  back on the record page: closed");
+  /* DEL with a pad held to erase */
+  mock_erarels=0; rp[11]=3; rpe(0,31,1); CHECK(mock_erarels==1 && mock_erarel_bank==2 && rp_ev==1, "DEL in ErS, a chromatic bank: the pads held are let go first");
+  rpe(0,31,0); mock_bank=0; rpe(0,31,1); CHECK(mock_erarels==1, "  not at DEL's release, or in a normal bank");
+  /* the settings file waits */
+  mock_bank=2; rp[11]=2; chr_st.dirty=900; rpr(); CHECK(chr_st.dirty==1, "a change waits for its save until the page is left"); chr_st.dirty=0; rpr(); CHECK(chr_st.dirty==0, "  nothing to save: nothing");
+  /* no chromatic bank, or none shown: Roland's page as it is */
+  for(bad=0,i=0;i<2;i++){ mock_bank=i?2:0; if(i) chr_tab.b[2].src=chr_tab.b[3].src=0;
+    for(mock_shift=0;mock_shift<2;mock_shift++) for(rp[11]=0;rp[11]<5;rp[11]++) for(k=0;k<128;k++) for(v=0;v<2;v++){ int s=rp[11]; rp[10]=0; if(rpe(v,k,1)!=9||rp_ev!=1||rp_last.id!=k||rp[11]!=s||rpr()!=7||!rp_off()||mock_erarels!=1) bad++; } }
+  CHECK(!bad, "a normal bank, and no chromatic bank at all: every button and knob, with and without SHIFT, is Roland's");
+  mock_bank=2; chr_tab.b[2]=c2; rp[11]=0; mock_shift=1; rpe(0,40,1); mock_shift=0; CHECK(rp_ev==1, "before a pattern's pad is chosen: Roland's");
+  chr_tab.b[2]=c2; chr_tab.b[3]=c3; mock_bank=sb; mock_page[0]=VT_PLAY; chr_st.menu=0; chr_st.dirty=0; memset(mock_led,0,sizeof mock_led); er_clear();
+}
 int main(){
   chr_st.ram = 1;                                /* (the first tick past the UI guard has run: pads play; test_boot covers before) */
   setfp(26,40000); setfp(30,50000); setfp(13,60000); setfp(70,30000);     /* C3, C7, B2, F11 have samples */
@@ -364,5 +468,7 @@ int main(){
   { unsigned char m=chr_tab.b[2].src; chr_tab.b[2].src=0; orig_notes=0; ptnm(4,67,100); CHECK(orig_notes==1, "the bank off: its pattern notes are Roland's (dropped): chromatic mode must be on"); chr_tab.b[2].src=m; }
   mock_midich=0; chr_tab.b[2].ch=5;
   mock_page[0]=VT_PLAY;
+  erase_tests();
+  rec_octave_tests();
   printf(fails?"%d FAILED\n":"all ok\n",fails); return fails!=0;
 }

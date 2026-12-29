@@ -4,7 +4,7 @@
 
 The SP-404SX runs a Renesas SH-2A (big-endian). Roland's update file `sp404sx_up.bin` is an LZSS-compressed
 program image (757,748 bytes, loaded at `0x0C080000`) with a 16-bit checksum and a version tag; the
-SP-404SX's own updater copies it to flash. 404Next (EXTRAfirmware v2.41 and our changes) adds code to that image and hooks a few places:
+SP-404SX's own updater copies it to flash. 404Next (EXTRAfirmware v2.42 and our changes) adds code to that image and hooks a few places:
 
 | Area | What |
 |---|---|
@@ -126,6 +126,10 @@ The areas our code takes are `AREAS` there.
 | EXT SOURCE: refused while resampling | literal | `0x0c0f1abc` | `0x0c08fd60` | `extok_stub` | resmp | task not traced; a constant answer (0): no RAM read, nothing of ours called |
 | EXT SOURCE: may the page shown play it | literal | `0x0c0f1ac0` | `0x0c0bdd28` | `rsp_extok` | resmp | task not traced; reads the page shown (no write), then Roland's answer |
 | stop the pads of one kind (a pattern's stop) | literal | `0x0c088d70` | `0x0c083f3c` | `kstop_stub` | chroma | sample task: waits for the start task's event 0x8000, after the update check; chromatic tables are 0 until loaded (no POL source: Roland's stop as it is) |
+| pattern erase: held pad to note | literal | `0x0c0b9d24` | `0x0c0f1658` | `ptnera_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); the pattern record page while erasing; chromatic tables are 0 until loaded (Roland's note) |
+| pattern record page event (octave) | slot | `0x0c12ef40` | `0x0c0c9064` | `rec_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's method unless the bank shown is chromatic |
+| pattern record page refresh (octave) | slot | `0x0c12ef58` | `0x0c0c91c4` | `recref_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's refresh, then the octave while it is open |
+| pattern record page message (octave) | slot | `0x0c12ef50` | `0x0c0c90e0` | `recmsg_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's method, but not its redraw at a step while the octave is open |
 <!-- patch sites: end -->
 
 ## Layout
@@ -156,6 +160,7 @@ src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code fin
 src/tools/deadclosure.py      research: Roland code left with no reference by our areas, transitively (on a built file)
 src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
 src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
+src/tools/ptndump.py          lists the notes of a pattern file (PTNnnnnn.BIN), chromatic notes and slices included
 src/tools/baseline.json       the last build confirmed on hardware: fixed items' addresses, patch sites, audio bytes
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
@@ -184,7 +189,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
-against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40 and v2.41 with GCC 13.3.0 /
+against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41 and v2.42 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS, 404Next v3.00, v3.10 and v3.20 with the same versions
 (they rebuild v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch

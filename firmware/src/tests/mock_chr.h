@@ -29,7 +29,8 @@ static int mock_playreq(void *q, int kind, int pad, int vel) {   /* Roland: load
 }
 static void mock_rel(int pad) { mock_relpad = pad; }
 static int mock_mark;                                        /* MARK held */
-static int mock_held_fn(int id) { return id == 40 ? mock_held : id == 20 ? mock_shift : id == 36 ? mock_mark : 0; }   /* TIME/BPM, SHIFT, MARK */
+static unsigned mock_pads;                                   /* panel pads held: bit n: button n + 1 */
+static int mock_held_fn(int id) { return id == 40 ? mock_held : id == 20 ? mock_shift : id == 36 ? mock_mark : id >= 1 && id <= 12 ? (int)(mock_pads >> (id - 1) & 1) : 0; }   /* TIME/BPM, SHIFT, MARK */
 static void mock_msg_fn(const char *s) { mock_msg = s; mock_msgs++; }
 #define R_PLAYREQ mock_playreq
 #define R_PLAYPAD mock_playpad
@@ -55,6 +56,15 @@ static int mock_holdst[120];                                 /* Roland's HOLD st
 static unsigned mock_pmask[10];                              /* Roland: per bank, pads with a voice playing */
 static unsigned mock_pmask_fn(int b) { return mock_pmask[b]; }
 #define R_PMASK   mock_pmask_fn
+static int er_padnote(int bank, int idx, unsigned char *ch, unsigned char *note) {   /* Roland's 0x0C0F1658 */
+  int pad = 12 * bank + idx;
+  *ch = pad >= 60; *note = (unsigned char)(pad < 60 ? pad + 47 : pad - 13);
+  return 0;
+}
+#define R_PADNOTE er_padnote
+static int mock_erarels, mock_erarel_bank;                   /* Roland's 0x0C0C82D4: the record page lets go of its pads */
+static void mock_erarel(void *page, int bank) { mock_erarels++; mock_erarel_bank = bank; }
+#define R_ERAREL  mock_erarel
 #define CHR(n)    __attribute__((noinline))
 #define MUTE(n)   __attribute__((noinline))
 static int mock_led[70];                                     /* Roland's LEDs: 0 off, 1 on, 2 blink */
