@@ -8,6 +8,7 @@ Tested on the computer and in the emulator only. The version screen still shows 
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
   resonant filter, drive and glide. Saved in `/404NEXT/BASS.BIN`, and in the backups.
 - **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
+- **Drums:** a pad that plays while a pattern is put on a pad could have a very short hole. It goes on without one.
 - The files on the card use 188 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
   build.
 

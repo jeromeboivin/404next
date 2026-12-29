@@ -3643,6 +3643,11 @@ generator makes is never the same twice, so its checks compare the machine's rec
   is followed by the next at once: two looks with nothing between them, and 1.07 takes the streams for stopped. `h_tick`
   (`browser/host.c`) now sleeps 3 ms, four blocks, after the plugins' ticks. The restarts are counted at `0x0C137934`;
   `the_streams_are_not_restarted` (`tests/generator.rs`) watches it. The conversion still has some, while nothing plays.
+  - **The same at the end of a render** (2026-12-29, in the emulator, by the bass's test robot): with the inputs off (0x0C138F40 is 0), as
+    during an import, the timer task leaves the ticks out, and `h_tick`'s wait with them, but still has the audio task look. The tick due
+    during the render then gave two looks in a row: a hole in a pad that plays, in 1 render of 6 with the drums alone and most of them with a
+    bass, which takes longer. `h_import` now lets that tick pass first, 20 ms. None in 24 renders since;
+    `a_render_leaves_the_sound_alone` (`tests/bass.rs`) watches it.
 - **A converted sound that is cut at full scale** was counted as loud as before the cut, so its plain hits came out too soft
   (`bounce_block`, `drums/drums.c`). What goes past full scale is still lost: loud generated drums convert up to about 4 dB softer.
 - **New sounds heard on their accents alone.** The model puts a plain hit (velocity 64) as far under an accent as down to nothing: one new

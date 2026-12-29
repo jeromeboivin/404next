@@ -400,6 +400,26 @@ fn a_render_has_the_bass_in_it() {
     }
 }
 
+/// A pad that plays goes on without a hole: 1.07 doesn't take its streams of sound for stopped as the render ends and its
+/// import begins (`h_import`, `browser/host.c`).
+#[test]
+fn a_render_leaves_the_sound_alone() {
+    let Some(mut file) = original() else { return };
+    let all: Vec<Step> = (0..16).map(|s| (s, 48, 1, 0, 100)).collect();
+    set(&mut file, 6, 8, &all);
+    let mut m = machine_with(&[("BASS.BIN", &file)]).unwrap();
+    open(&mut m);
+    wait(&mut m, ms(4000)).unwrap();
+    with(&mut m, "PATTERN SELECT", &["6"]);
+    let restarts = |m: &Machine| m.bus.peek(0x0C13_7934, 4).unwrap();
+    let before = restarts(&m);
+    for pad in ["3", "4", "5", "6"] {
+        assert!(render(&mut m, pad, ms(4500)).is_some(), "no render");
+        println!("{pad}: {} restarts", restarts(&m) - before);
+    }
+    assert_eq!(restarts(&m), before);
+}
+
 /// How far `b` is behind `a`, in frames, -4,000 to 4,000, and how alike they are there, 0 to 1.
 fn behind(a: &[f64], b: &[f64]) -> (i64, f64) {
     let power = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();

@@ -131,7 +131,11 @@ static void im_msg(void *page, unsigned char *m) {
     im.busy = 0;
 }
 
-/* Queues the job, as the import page does. */
+/* Queues the job, as the import page does. From then on 1.07's timer task leaves the ticks out, but still has the audio task
+   see whether a block of sound came since the last time, and restart the streams if none did (h_tick, below). A tick that took
+   long, as a render's does, leaves the next one due at once: it is let through first, or the two looks would have no block
+   between them, and a pad that plays would have a hole. */
+#define OVERDUE 20               /* ms: two ticks with nothing to do, and their waits */
 static int h_import(const char *path, int pad, int keep) {
     int i, kind = audio(path);
     if (im.busy || !kind) return -1;
@@ -146,6 +150,7 @@ static int h_import(const char *path, int pad, int keep) {
     im.msg = *MSG_SLOT;
     *MSG_SLOT = im_msg;
     im.busy = 1;
+    R_DELAY(OVERDUE);
     R_INPUTS_OFF();
     R_DOTS_ON();
     R_POSTING(1);
