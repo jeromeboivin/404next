@@ -1,7 +1,7 @@
 # 404Next
 
 **404Next** is custom system firmware for the **Roland SP-404SX and SP-404A**, built on
-[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware) v2.41. The two machines are
+[EXTRAfirmware](https://github.com/good-scoop-labs/sp-404sx-extrafirmware) v2.42. The two machines are
 the same instrument in a different case and run the same firmware, so it works on both in exactly the same
 way. It adds tape-style **varispeed** to every pad (pitch and tempo change together, like speeding up or
 slowing down a tape or a turntable), a **chromatic mode** that turns a bank into a keyboard for one of its

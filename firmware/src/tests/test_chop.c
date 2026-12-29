@@ -5,6 +5,7 @@
    workers and its PAD_INFO save, and a small card. The model is what the firmware does as traced in
    docs/DEV_NOTES.md; it is not the hardware. */
 #include "mock_card.h"
+#include "mock_erase.h"
 /* ---- a POL bank's cache (chromatic poly): piece k of the source's card pieces (file bytes from the head's end +
    24576 x k) on the bank's pad k / 3, skipping the source, at +4 / +24580 / +65548 of its head buffer */
 static int cache_ok(int b, int src, int n) {
@@ -66,6 +67,33 @@ static void ptn_tests(void) {
   chop(26, 6); work(20); CHECK(sliced(26, 6), "(chopped again, 6 slices)");
   pplay(12, 47 + 25, 100); CHECK(pnotes == 1 && pnote_ev[2] == 0, "chopped again: the slice notes play the new slices");
   chr_tab.b[3].src = 41; chr_tab.b[3].ch = 6; chr_tab.b[3].mode = 2; mock_page[0] = VT_PLAY; prec(47 + 40, 0x40, 100); CHECK(prec_ev[2] == (0x40 | 5), "(a chromatic bank's key: its own channel, not a slice's)"); chr_tab.b[3].src = 0;
+}
+
+/* ---- erasing a pattern's slice notes (DEL + a held pad; mock_erase.h) */
+static void erase_slices(int b) {
+  int src = 12 * b + 2, hi = b > 4, k, j, bad = 0; char what[160];
+  new_card(); sample(src, 20, 0, 0, 2); roland_load(); work(3); memcpy(snap, padinfo, sizeof snap);
+  mock_page[0] = VT_PLAY; chop(src, 8); work(30); mock_page[0] = VT_PTNREC;
+  sprintf(what, "(erase: bank %c chopped, 8 slices)", 'A' + b); CHECK(sliced(src, 8), what);
+  for (k = 0; k < 8; k++) {
+    er_clear();
+    for (j = 0; j < 8; j++) er_rec(b, j);
+    for (j = 0; j < 12; j++) er_add(47 + (12 * b) % 60 + j, 12 + !hi);          /* the same notes in the other half's banks */
+    er_erase(b, k);
+    for (j = 0; j < er_len; j++) if (er_tr[j].there != (j != k)) bad++;
+    if (er_tr[k].ch != 12 + hi || er_mode) bad++;
+  }
+  sprintf(what, "erase, bank %c, 8 slices: a held pad's slice notes go, the others and the other half's stay", 'A' + b); CHECK(!bad, what);
+  er_clear(); er_rec(b, 0); er_rec(b, 5); er_rec(b, 7); er_press(b, 0); er_press(b, 7); er_pass();
+  CHECK(!er_tr[0].there && er_tr[1].there && !er_tr[2].there, "  two slices held: both go");
+  er_clear(); er_rec(b, 9); er_erase(b, 9); CHECK(er_left() == 0 && er_tr[0].ch == hi, "  a pad above the last slice: its plain notes, as on stock");
+  er_clear(); er_rec(b, 6); er_add(47 + (12 * b) % 60 + 6, hi);
+  mock_page[0] = VT_PLAY; chop(src, 4); work(30); mock_page[0] = VT_PTNREC; CHECK(sliced(src, 4), "  (chopped again, 4 slices)");
+  er_erase(b, 6); CHECK(er_tr[0].there && !er_tr[1].there, "  chopped again to fewer slices: the pad above erases plain notes; the silent slice note stays");
+  er_hold(1); er_pass(); er_hold(0); CHECK(er_left() == 0, "  HOLD takes the silent one");
+  er_clear(); er_rec(b, 3); er_add(47 + (12 * b) % 60 + 3, hi); er_erase(b, 3);
+  CHECK(!er_tr[0].there && er_tr[1].there, "  an old pattern's plain pad note under a slice: stays while the bank is chopped");
+  mock_page[0] = VT_PLAY;
 }
 
 int main(void) {
@@ -465,6 +493,7 @@ int main(void) {
   work(15); CHECK(!cb(2) || sliced(26, 3), "  then CHOP.BIN decides");
   CHECK(table_same() && no_resets() && handles_ok() && !refused, "at the end: Roland's table untouched, no entry reset, no handle left open or closed twice, no file open refused");
   ptn_tests();
+  erase_slices(1); erase_slices(6);
   pol_cache_tests();
   pol_serve_tests();
   pol_reverse_tests();

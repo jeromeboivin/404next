@@ -130,7 +130,13 @@ fn loudest<const N: usize>(f: &[[i16; 2]], hz: [f64; N]) -> [f64; N] {
 
 /// Records pattern A1 (two bars) from its count-in, while `play` plays, then waits for it to be written.
 fn record(m: &mut Machine, play: impl FnOnce(&mut Machine)) {
-    press(m, &["PATTERN SELECT", "REC", "1", "REC"]);
+    press(m, &["PATTERN SELECT"]);
+    record_over(m, play);
+}
+
+/// The same, from pattern mode.
+fn record_over(m: &mut Machine, play: impl FnOnce(&mut Machine)) {
+    press(m, &["REC", "1", "REC"]);
     until(m, " 1.1", 6000);
     play(m);
     press(m, &["CANCEL"]);
@@ -221,6 +227,23 @@ fn a_pattern_records_a_chord_and_plays_its_pitches() {
     assert!(off.iter().all(|a| *a < 1.0), "with the bank off: {off:?}");
 }
 
+/// Bank A chopped in four slices, on the Play page.
+fn four_slices(m: &mut Machine) {
+    press(m, &["1"]);
+    with_func(m, "MARK");
+    turn(m, 2, 1000);
+    m.bus.knob(2, 0);
+    let mut to = 0;
+    while !display(m).reads("C 4") {
+        to += 20;
+        assert!(to < 1024, "no four slices: {}", display(m));
+        m.bus.knob(2, to);
+        wait(m, ms(60)).unwrap();
+    }
+    press(m, &["REC"]);
+    wait(m, ms(2500)).unwrap();
+}
+
 #[test]
 fn a_pattern_records_slices_and_plays_them() {
     let Some(build) = build() else { return };
@@ -228,19 +251,7 @@ fn a_pattern_records_slices_and_plays_them() {
     const SLICES: [f64; 4] = [300.0, 500.0, 700.0, 900.0];
     let card = card(&build.update, build, &[('A', 1, tones(&SLICES, 0.5))]);
     let mut m = start(&build.update, card, false);
-    press(&mut m, &["1"]);
-    with_func(&mut m, "MARK");
-    turn(&mut m, 2, 1000);
-    m.bus.knob(2, 0);
-    let mut to = 0;
-    while !display(&mut m).reads("C 4") {
-        to += 20;
-        assert!(to < 1024, "no four slices: {}", display(&mut m));
-        m.bus.knob(2, to);
-        wait(&mut m, ms(60)).unwrap();
-    }
-    press(&mut m, &["REC"]);
-    wait(&mut m, ms(2500)).unwrap();
+    four_slices(&mut m);
 
     record(&mut m, |m| {
         press(m, &["2"]);
@@ -269,6 +280,121 @@ fn a_pattern_records_slices_and_plays_them() {
         four[1] > 2000.0 && four[3] > 2000.0 && four[0] < 300.0 && four[2] < 300.0,
         "from the card: {four:?}"
     );
+}
+
+/// Holds `pads` with DEL (`ErS`) while pattern A1 comes by twice (two bars, about 4 s), recording over it.
+fn erase(m: &mut Machine, pads: &[&str]) {
+    press(m, &["DEL"]);
+    until(m, "ErS", 1000);
+    for p in pads {
+        m.bus.button(b(p), true);
+    }
+    wait(m, ms(8500)).unwrap();
+    for p in pads {
+        m.bus.button(b(p), false);
+    }
+    wait(m, ms(100)).unwrap();
+}
+
+fn sorted(m: &mut Machine) -> Vec<(u8, u8)> {
+    let mut n = notes(m);
+    n.sort_unstable();
+    n
+}
+
+/// From EXTRAfirmware 2.42: DEL and a held chromatic key erase that key's note, at the octave set on the record page.
+#[test]
+fn a_chromatic_key_erases_its_own_note_at_the_octave_shown() {
+    let Some(build) = build() else { return };
+    let sound = tones(&[440.0], 2.0);
+    let card = card(&build.update, build, &[('A', 1, sound)]);
+    let mut m = start(&build.update, card, false);
+    make_poly(&mut m);
+    // A chord, the octave turned up while recording, then key 1 again: it records an octave higher.
+    record(&mut m, |m| {
+        for p in ["1", "5", "8"] {
+            press(m, &[p]);
+        }
+        with_func(m, "TIME/BPM");
+        until(m, "o 0", 500);
+        turn(m, 3, 700);
+        until(m, "o 1", 500);
+        // Steady: the sequencer's steps don't draw over it.
+        for _ in 0..40 {
+            wait(m, ms(25)).unwrap();
+            assert!(display(m).reads("o 1"), "{}", display(m));
+        }
+        press(m, &["1"]);
+        // While a key is held, the octave stays.
+        m.bus.button(b("3"), true);
+        wait(m, ms(100)).unwrap();
+        turn(m, 3, 512);
+        assert!(display(m).reads("o 1"), "{}", display(m));
+        m.bus.button(b("3"), false);
+        wait(m, ms(100)).unwrap();
+        press(m, &["TIME/BPM"]);
+        assert!(!display(m).reads("o 1"), "still open");
+    });
+    assert_eq!(
+        sorted(&mut m),
+        [(2, 60), (2, 64), (2, 67), (2, 72), (2, 74)]
+    );
+
+    // At octave 1, key 1 erases 72 and leaves 60.
+    record_over(&mut m, |m| erase(m, &["1"]));
+    assert_eq!(sorted(&mut m), [(2, 60), (2, 64), (2, 67), (2, 74)]);
+
+    // The octave changed while erasing: keys 5 and 8 at octave 0.
+    record_over(&mut m, |m| {
+        press(m, &["DEL"]);
+        with_func(m, "TIME/BPM");
+        until(m, "o 1", 500);
+        turn(m, 3, 512);
+        until(m, "o 0", 500);
+        press(m, &["TIME/BPM", "DEL"]);
+        erase(m, &["5", "8"]);
+    });
+    assert_eq!(sorted(&mut m), [(2, 60), (2, 74)]);
+}
+
+/// From EXTRAfirmware 2.42: DEL and a held pad of a chopped bank erase that slice's notes.
+#[test]
+fn a_slices_pad_erases_its_own_notes() {
+    let Some(build) = build() else { return };
+    let sound = tones(&[300.0, 500.0, 700.0, 900.0], 0.5);
+    let card = card(&build.update, build, &[('A', 1, sound)]);
+    let mut m = start(&build.update, card, false);
+    four_slices(&mut m);
+    record(&mut m, |m| press(m, &["2", "4"]));
+    assert_eq!(notes(&mut m), [(12, 48), (12, 50)]);
+    record_over(&mut m, |m| erase(m, &["2"]));
+    assert_eq!(notes(&mut m), [(12, 50)]);
+}
+
+/// A bank neither chromatic nor chopped erases as on 1.07, a step with a pitch of its own too, and has no octave.
+#[test]
+fn a_plain_pad_erases_its_steps_whatever_their_pitch() {
+    let Some(build) = build() else { return };
+    let sound = tones(&[440.0], 0.3);
+    let pads = [('A', 1, sound.clone()), ('A', 2, sound)];
+    let mut m = start(&build.update, card(&build.update, build, &pads), false);
+    record(&mut m, |m| {
+        press(m, &["1", "2", "1", "2"]);
+        with_func(m, "TIME/BPM");
+        assert!(!display(m).reads("o 0"), "an octave for plain pads");
+    });
+    assert_eq!(notes(&mut m), [(0, 47), (0, 48), (0, 47), (0, 48)]);
+
+    // Pad 1's second hit five semitones up, as step entry writes it.
+    let mut card = m.bus.sdhi.remove().unwrap();
+    let mut file = card.read_file(PATTERN).unwrap();
+    let mut hits = (0..file.len()).step_by(8).filter(|i| file[i + 1] == 47);
+    let hit = hits.nth(1).unwrap();
+    file[hit + 3] = 116 + 5;
+    card.write_file(PATTERN, &file).unwrap();
+    let mut m = start(&build.update, card, false);
+    record(&mut m, |m| erase(m, &["1"]));
+    assert_eq!(notes(&mut m), [(0, 48), (0, 48)]);
 }
 
 #[test]

@@ -362,6 +362,14 @@ EXTPG_PTR, EXTPG_FN, EXTPG_LOAD = 0x0C0F1AC0, 0x0C0BDD28, 0x0C0F19A4
 # A pattern's stop (v2.41): the sequencer posts command 8 (kind 2) to the sample task (0x0C08FE04), whose handler
 # 0x0C088D40 calls Roland's stop of the pads of one kind 0x0C083F3C through its own literal, loaded at 0x0C088D4A only
 KSTOP_PTR, KSTOP_FN, KSTOP_LOAD = 0x0C088D70, 0x0C083F3C, 0x0C088D4A
+# Erasing a pattern's notes (DEV_NOTES "Erasing chromatic notes and slices from a pattern"): the record page's command to
+# the sequencer 0x0C0B9B08 turns a held pad into a channel and note with 0x0C0F1658 through its own literal (the panel's
+# pad press 0x0C0F1738 has another, 0x0C0F190C, left alone)
+PTNERA_PTR, PTNERA_FN, PTNERA_LOAD = 0x0C0B9D24, 0x0C0F1658, 0x0C0B9B9E
+# The octave on the pattern record page: its event, refresh and message methods, each reached only through its vtable slot
+REC_SLOT, REC_FN = 0x0C12EF40, 0x0C0C9064
+RECREF_SLOT, RECREF_FN = 0x0C12EF58, 0x0C0C91C4
+RECMSG_SLOT, RECMSG_FN = 0x0C12EF50, 0x0C0C90E0
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -632,6 +640,16 @@ HOOKS = (
     H('stop the pads of one kind (a pattern\'s stop)', 'literal', {KSTOP_PTR: (KSTOP_LOAD,)}, KSTOP_FN, 'kstop_stub',
       'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
       at=((2, '34418001'), (6, '434b')), only=True),
+    H('pattern erase: held pad to note', 'literal', {PTNERA_PTR: (PTNERA_LOAD,)}, PTNERA_FN, 'ptnera_stub', 'chroma',
+      UI + '; the pattern record page while erasing; chromatic tables are 0 until loaded (Roland\'s note)',
+      at=((6, '430b'), (8, '6493')), only=(PTNERA_PTR, 0x0C0F190C)),
+    *(() if DIAG else (                                  # (diagnostics builds: no room for it)
+    H('pattern record page event (octave)', 'slot', {REC_SLOT: None}, REC_FN, 'rec_stub', 'chroma',
+      UI + '; Roland\'s method unless the bank shown is chromatic', only=True),
+    H('pattern record page refresh (octave)', 'slot', {RECREF_SLOT: None}, RECREF_FN, 'recref_stub', 'chroma',
+      UI + '; Roland\'s refresh, then the octave while it is open', only=True),
+    H('pattern record page message (octave)', 'slot', {RECMSG_SLOT: None}, RECMSG_FN, 'recmsg_stub', 'chroma',
+      UI + '; Roland\'s method, but not its redraw at a step while the octave is open', only=True),)),
 )
 
 def hook_value(h, syms):
@@ -925,28 +943,32 @@ PLACEMENT = (
     ('.chopm', 'chopm', ('pan_show', 'bk_name')),
     ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
     ('.chopz', 'chopz', ('pad_fp',)),
-    ('.chopw', 'chopw', ('vari_event', 'chr_ptnrec')),
+    # (chr_ptnera .. chr_octev: v2.42's pattern erase and octave, into data pieces by REQUESTS)
+    ('.chopw', 'chopw', ('vari_event', 'chr_ptnrec', 'chr_ptnera', 'chr_bankkey',
+                         *(() if DIAG else ('chr_rec', 'chr_octknob', 'chr_octev')))),
     ('.polh', 'polh', ('chop_isopen',)),
     ('.bd7c4', 'bd7c4', ('bk_job',)),
     ('.polk', 'polk', ('chr_bankof',)),
     ('.polx1', 'polx1', ('chr_open', 'st_xop')),
     ('.polx2', 'polx2', ('chr_vratio',)),
     ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
-    ('.polf1', 'polf1', ()),
+    ('.polf1', 'polf1', () if DIAG else ('chr_octshow',)),
     ('.be258', 'be258', ('chr_release',)),
     ('.cf568', 'cf568', ('ext_pev',)),
     # (404Next: v2.41 leaves this piece empty; upstream's diagnostics builds ran code here on hardware, and 3.10's
     # chr_menu and chr_ledsync ran here on the SP-404A)
     ('.aa5f0', 'aa5f0', ('chr_owner', 'chr_menu', 'chr_ledsync', 'pol_kept')),
     ('.be404', 'be404', ('mute_close',)),
-    ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
+    ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill', *(() if DIAG else ('chr_rec_msg',)))),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'mute_show', 'chop_tabs', 'chop_valid',
-                   'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chr_note', '.text.polstart',
+                   'chop_kept.constprop.0', 'chop_shut', *(() if DIAG else ('chr_recref',)), 'chop_repoint', 'chr_note',
+                   '.text.ptnerastub', '.text.polstart',
                    'chr_page_event', 'mute_choke', 'step_go', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
-                   'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open',
+                   'chr_keydown', 'pan_pos', 'chr_free', '.text.recstubs', 'chr_page', 'due', 'chr_srcbank', 'pan_open',
                    'chr_page_enter', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
     ('.chrk', 'chrk', ('.chrdata',)),
+    ('.f11a0', 'f11a0', ('.text.kstopstub',)),           # (stubs confirmed on hardware: they stay there)
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
@@ -976,14 +998,18 @@ DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'} - \
 UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'chr_off', 'chr_open', 'chr_padkey',  # (DEV_NOTES
            'chr_page_refresh', 'chr_used', 'chop_confirm', 'chop_pend', 'mute_close', 'mute_page_event',         #  "N1" c)
            'mute_page_refresh', 'mute_show', 'pan_event', 'pan_led', 'pan_open', 'pan_pos', 'pan_show', 'vari_display',
-           'vari_ev', 'vari_event', 'chop_valid')
+           'vari_ev', 'vari_event', 'chop_valid',
+           'chr_bankkey', 'chr_ptnera', 'chr_octshow', 'chr_octknob', 'chr_octev', 'chr_rec', 'chr_recref', 'chr_rec_msg')
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
 # chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
 # block's, the free area's.)
 REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob grew: chromatic patterns)
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
                              'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
-                             'chr_off'), 'fxtab')}
+                             'chr_off', 'chr_ptnera'), 'fxtab'),
+            # 404Next, v2.42's pattern erase and octave: the last read-only pieces, unused until then
+            'chr_bankkey': 'tab131',
+            **({} if DIAG else {'chr_octev': 'bkstr', 'chr_octknob': 'dumptxt', 'chr_rec': 'dumpfmt'})}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
@@ -992,7 +1018,7 @@ assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), '
 NEW_USED, MOVES, ITEMS, GAPS, NEW_SITES = (), (), {}, 0, []
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
-FILL, FILL_BYTE = ('dumptxt', 'fxtab'), 0x00
+FILL, FILL_BYTE = ('dumptxt', 'fxtab', 'tab131', *(() if DIAG else ('bkstr', 'dumpfmt'))), 0x00
 assert all(k == 'rodata' for n, _, _, k, _ in NEW if n in FILL), 'only data pieces are filled'
 DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 
@@ -1259,6 +1285,12 @@ def compile_all():
             vma[f[1][1:]] = int(f[3], 16)
             got[f[1]] = (int(f[3], 16), int(f[3], 16) + int(f[2], 16))
     syms['vma'] = vma
+    # stubs.S's BRA_FAR, whose offset the linker fills in: each such bra must land on the shared tail
+    far = [l.split() for l in run(['sh4-linux-gnu-objdump', '-r', 'stubs.o']).splitlines() if 'R_SH_IND12W' in l]
+    tails = [l.split() for l in run(['sh4-linux-gnu-objdump', '-d', '-j', '.vt', 'extra.elf']).splitlines() if '\tbra\t' in l]
+    tails = [int(l[0][:-1], 16) for l in tails if int(l[4], 16) == syms['rv_body']]
+    assert len(far) == (1 if DIAG else 2) and sum(syms[n] <= a < syms[n] + 16 for a in tails for n in
+        ('ptnera_stub', *(() if DIAG else ('recref_stub',)))) == len(far), 'a BRA_FAR misses rv_body'
     # the packer decided what fits from its own layout: it must be the linker's, to the byte
     bad = [(s, [hex(x) for x in lay[s]], [hex(x) for x in got.get(s.split()[0], ())]) for s, _, _ in PLACEMENT
            if lay[s] != got.get(s.split()[0], (lay[s][0], lay[s][0]))]
