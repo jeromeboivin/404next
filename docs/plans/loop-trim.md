@@ -2,7 +2,7 @@
 
 Trimming a sample to a whole number of bars, on the machine: the tool finds the beats, and the loop's end is where the
 music's next bar starts, not where a tempo says it should be. Built 2026-12-29, in the emulator only: nothing here has
-run on an SP-404, and it is in no release.
+run on an SP-404, and it is in no release. A robot is ready to try it there: [the test](hardware-test-loop-trim.md).
 
 - `firmware/src/firmware/trim/detect.h`: the detector.
 - `trim/bars.h`: what the page knows of a sample, and what the knobs do to it. No hardware in it.
@@ -46,6 +46,15 @@ takes its place. It proposes a start and a number of bars as soon as it can, and
   pad's speed, mute group and pan off before the pad has its new fingerprint.
 - A start marked between two beats doesn't move the beats: the end is as far after its beat as the start is after its own.
   Beats made to go through such a mark slid back to the music within a bar, which came out a quarter of a second long.
+- At a tempo halved by hand the beats are every second one of those before. Followed on their own at the slow tempo, they went over to
+  louder snares in between, and the loop came out a quarter of a slow bar too long.
+- The page works in 1.07's timer task, which comes before the panel's. Until it rested 2 ms in every 12, the buttons went unread for up to half a second
+  while a sample was read, in the emulator made as slow as the SP-404A. Now 20 ms at most (`the_buttons_answer_while_it_reads`).
+- After a cut to 24 bars or more the page could come back on 4 bars: the length was compared with the tempo times the beats, which is not exact
+  enough over that many. It is compared with the beats themselves now.
+- 1.07 keeps some 600 bytes for a pad, given back and taken again when the page stores it. With other pads on the card they landed behind the page's own memory, and
+  left 1.07's heap in two pieces: 1,219 KB in one piece became 1,022, and the generator needs 723. The pad is loaded once more when the page
+  gives its memory back (`the_memory_stays_in_one_piece`).
 
 ### How well it does
 
@@ -54,13 +63,13 @@ as a finger is, the tempo doubled or halved by hand where it had to be. Both set
 
 | Bars | Within 35 ms | Within 60 ms | Over 250 ms | Median | Marks |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 91 % | 95 % | 4 % | 9 ms | 225 |
-| 2 | 92 % | 93 % | 5 % | 10 ms | 227 |
-| 4 | 90 % | 92 % | 4 % | 10 ms | 226 |
-| 8 | 87 % | 89 % | 5 % | 12 ms | 228 |
-| 16 | 88 % | 91 % | 4 % | 10 ms | 198 |
+| 1 | 92 % | 95 % | 4 % | 9 ms | 225 |
+| 2 | 92 % | 94 % | 5 % | 10 ms | 227 |
+| 4 | 91 % | 93 % | 4 % | 10 ms | 226 |
+| 8 | 89 % | 91 % | 5 % | 11 ms | 228 |
+| 16 | 89 % | 92 % | 4 % | 10 ms | 198 |
 
-The start itself is within 35 ms of the reference's first beat for 92 to 94 %.
+The start itself is within 35 ms of the reference's first beat for 93 to 95 %.
 
 In the emulator (`crates/four0four-next-machine/tests/trim.rs`, on drums made up there): 8 bars stored and cut are
 played by 1.07 after a power cycle, a loop later sample for sample the same. A mono pad and an AIFF one get the right

@@ -2,62 +2,19 @@
 //! that 1.07 then loops without a seam, what isn't stored left alone, and the pads it won't take. On drums made here: how
 //! it does on music is `firmware/src/tests/trim_measure.py`'s to say. Skipped as `render.rs` is.
 
+#[path = "common/beats.rs"]
+mod beats;
 mod common;
 #[path = "common/render_kit.rs"]
 mod render_kit;
+use beats::*;
 use common::{Build, build};
 use four0four_next_machine::Machine;
 use four0four_next_machine::clock::ms;
+use four0four_next_machine::machine::Stop;
 use four0four_next_machine::operate::{display, lit, power_on, stock_import, wait};
 use four0four_next_pads::Audio;
 use render_kit::*;
-
-const RATE: f64 = 44_100.0;
-const BPM10: f64 = 1180.0;
-/// A bar's frames at that tempo.
-const BAR: f64 = RATE * 2400.0 / BPM10;
-/// Where the drums start, in seconds: off any beat counted from the sample's start.
-const LEAD_IN: f64 = 1.3;
-
-/// Drums at [`BPM10`] from [`LEAD_IN`] on, over a little noise: a kick and another bass note on each first beat, a snare on
-/// the second and fourth, hats. No bar is like another.
-fn drums(seconds: f64, channels: u16) -> Audio {
-    let n = (seconds * RATE) as usize;
-    let mut x = 1u32;
-    let mut noise = move || {
-        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        f64::from(x as i32) / f64::from(1u32 << 31)
-    };
-    let mut v: Vec<f64> = (0..n).map(|_| noise() * 0.0005).collect();
-    let mut add = |at: f64, hz: f64, len: f64, level: f64| {
-        let at = (at * RATE) as usize;
-        for i in 0..(len * 5.0 * RATE) as usize {
-            let Some(s) = v.get_mut(at + i) else { break };
-            let t = i as f64 / RATE;
-            let tone = (t * hz * std::f64::consts::TAU).sin();
-            *s += if hz > 0.0 { tone } else { noise() } * level * (-t / len).exp();
-        }
-    };
-    let beat = BAR / RATE / 4.0;
-    for k in 0..((seconds - LEAD_IN) / beat) as usize {
-        let at = LEAD_IN + k as f64 * beat;
-        match k % 4 {
-            0 => {
-                add(at, 55.0, 0.12, 0.5);
-                add(at, 82.4 * (1.0 + (k / 4 % 5) as f64 * 0.12), beat, 0.15);
-            }
-            2 => add(at, 62.0, 0.05, 0.3),
-            _ => add(at, 0.0, 0.05, 0.3),
-        }
-        add(at, 0.0, 0.01, 0.1);
-        add(at + beat / 2.0, 0.0, 0.01, 0.07);
-    }
-    let v: Vec<i16> = v
-        .iter()
-        .flat_map(|s| std::iter::repeat_n((s * 26_000.0) as i16, channels.into()))
-        .collect();
-    Audio::from_samples(44_100, channels, &v)
-}
 
 /// The page on the pad pressed last, from the Play page.
 fn cut(m: &mut Machine) {
@@ -364,17 +321,7 @@ fn silence_goes_and_a_hit_stays() {
 #[test]
 fn an_aiff_pad() {
     let Some(build) = build() else { return };
-    let a = drums(12.0, 1);
-    let v: Vec<u8> = a.samples().iter().flat_map(|s| s.to_be_bytes()).collect();
-    let mut f = b"FORM".to_vec();
-    f.extend((46 + v.len() as u32).to_be_bytes());
-    f.extend(b"AIFFCOMM\0\0\0\x12\0\x01");
-    f.extend((v.len() as u32 / 2).to_be_bytes());
-    f.extend([0, 16, 0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0]);
-    f.extend(b"SSND");
-    f.extend((8 + v.len() as u32).to_be_bytes());
-    f.extend([0; 8]);
-    f.extend(&v);
+    let f = aiff(&drums(12.0, 1));
     let mut c = card(build, &[], &[]);
     c.write_file("/ROLAND/IMPORT/A.AIF", &f).unwrap();
     let mut m = power(build, c);
@@ -430,9 +377,70 @@ fn pads_it_does_not_take() {
     until(&mut m, "b--", 2000);
     assert!(was == file(&mut m, "PAD_INFO.BIN"));
     press(&mut m, &["BANK C/H", "1"]);
-    until(&mut m, "  4", 6000);
+    until(&mut m, " 12", 9000);
+    wait(&mut m, ms(1000)).unwrap();
+    until(&mut m, " 12", 100); // the bars, not a percentage
     press(&mut m, &["1"]);
     m.bus.sdhi.remove().unwrap();
     until(&mut m, "ejc", 5000);
     close(&mut m);
+}
+
+/// The buttons are scanned all along while a sample is read and its beats are looked for, on a machine as slow as the SP-404A
+/// proved: the page works in the timer's task, which comes before the panel's.
+#[test]
+fn the_buttons_answer_while_it_reads() {
+    let Some(build) = build() else { return };
+    let mut m = start(build, &[Sound::new("A1", drums(60.0, 2))]);
+    press(&mut m, &["1"]);
+    m.slowness = 130;
+    cut(&mut m);
+    press(&mut m, &["1"]);
+    const SCAN: u32 = 0x0C0A_D538; // the panel task's look at the knobs, every 10 ms
+    let end = m.bus.now + ms(6000);
+    let (mut last, mut longest, mut n) = (m.bus.now, 0, 0);
+    while m.bus.now < end {
+        match m.run(end - m.bus.now, &[SCAN]) {
+            Stop::Breakpoint(_) => {
+                longest = longest.max(m.bus.now - last);
+                last = m.bus.now;
+                n += 1;
+            }
+            Stop::Limit => {}
+            stop => panic!("{stop}"),
+        }
+    }
+    let longest = longest.max(end.saturating_sub(last)) / ms(1);
+    println!("{n} scans in 6 s, {longest} ms apart at most");
+    assert!(longest < 60, "{longest} ms without a look at the buttons");
+}
+
+/// A pad stored in the page leaves 1.07's memory in one piece: the generator needs most of it.
+#[test]
+fn the_memory_stays_in_one_piece() {
+    let Some(build) = build() else { return };
+    let pads = ["A1", "A2", "A3", "A4", "A5"]
+        .map(|p| Sound::new(p, drums(if p == "A3" { 60.0 } else { 4.0 }, 2)));
+    let mut m = start(build, &pads);
+    press(&mut m, &["3"]);
+    let before = heap_largest(&m);
+    cut(&mut m);
+    wait(&mut m, ms(12_000)).unwrap();
+    until(&mut m, "  4", 100);
+    press(&mut m, &["REC"]);
+    until(&mut m, "don", 1500);
+    close(&mut m);
+    wait(&mut m, ms(500)).unwrap();
+    on_bars(&record(&mut m, "A3"), 4.0);
+    let after = heap_largest(&m);
+    println!("{before} bytes in one piece, then {after}");
+    assert!(after + 4096 > before, "{before} bytes, then {after}");
+    m.bus.wsp.take_output();
+    press(&mut m, &["3"]);
+    wait(&mut m, ms(500)).unwrap();
+    let out = m.bus.wsp.take_output();
+    assert!(
+        out.iter().any(|f| f[0].unsigned_abs() > 300),
+        "1.07 plays it"
+    );
 }

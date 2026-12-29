@@ -65,6 +65,8 @@ typedef void (*msgfn)(void *page, unsigned char *m);
 #define PIECE      2048          /* frames read at once for the ring, */
 #define CHUNK      4096          /* and for the detector */
 #define LATE       1323          /* frames from the interrupt to the ear and back to the button: 30 ms */
+#define WORK       14            /* blocks: 10 ms, then */
+#define REST       2             /* ms for the panel */
 #define SLICE      110           /* blocks: a tick's work, 80 ms */
 
 static const char t_off[] = "OFF", t_none[] = "---", t_don[] = "DON", t_trc[] = "TRC", t_err[] = "ERR", t_ejc[] = "EJC",
@@ -110,7 +112,8 @@ static struct {
     unsigned char *e;            /* the pad's record */
     int fb, little, stereo, level;       /* its frames' bytes; its format; its level */
     unsigned data, base, all;    /* its audio, in the file; the first frame read, and how many, in frames */
-    unsigned fed;
+    int moved;                   /* the pad was loaded again since c.m is there */
+    unsigned fed, rested;        /* frames read; when the panel last had its turn */
     unsigned char keep[32];
 } c;
 
@@ -242,7 +245,12 @@ static void pl_start(int mode) {
     pl_fill();
     if (pl.mode) pl.on = 1;
 }
-static void tp_pause(void) { if (pl.on) pl_fill(); }
+/* Between two pieces of the detector's work. The timer's task, which this is, comes before the panel's: without a rest the buttons
+   and the display would wait for all of a step, half a second for the tempo. */
+static void tp_pause(void) {
+    if (pl.on) pl_fill();
+    if (pl.blocks - c.rested >= WORK) { R_DELAY(REST); c.rested = pl.blocks; }
+}
 
 /* The place heard as a button goes down, in the detector's frames; -1 nothing plays. The UI task: the tick waits. */
 static int heard(void) {
@@ -258,12 +266,25 @@ static int heard(void) {
 
 /* ------------------------------------------------------------------ a pad. The tick */
 
+static void copy(volatile unsigned *to, const volatile unsigned *from) { int i; for (i = 0; i < 8; i++) to[i] = from[i]; }
+/* A pad loaded again while c.m is there gets its 600 bytes behind it, and they stay: the heap would be in two pieces, and the
+   generator, which needs 723 KB in one, say FUL. So it is loaded once more, with c.m gone. */
 static void put_away(void) {
+    unsigned was[8];
     pl_stop();
     fclose_();
     c.now.have = 0;
     if (c.m) R_FREE(c.m);
     c.m = 0;
+    if (c.moved && R_CARDOK()) {
+        R_STOPPAD(c.pad);
+        R_DELAY(30);
+        copy(was, (unsigned *)c.e);
+        R_PADCLOSE(HEADBUF(c.pad));              /* its record goes with it */
+        copy((unsigned *)c.e, was);
+        R_LOADPAD(HEADBUF(c.pad), c.pad);
+    }
+    c.moved = 0;
 }
 
 static unsigned word(int at) { return *(volatile unsigned *)(c.e + at); }
@@ -312,6 +333,7 @@ static void listen(void) {
         if (!get(m->chunk, c.fed, n, CHUNK)) { put_away(); c.pad = -1; c.say = R_CARDOK() ? t_err : t_ejc; return; }
         td_feed(&m->t.d, m->mono, td_mix(m->mono, m->chunk, n, c.stereo ? 2 : 1));
         c.fed += (unsigned)n;
+        tp_pause();
         tr_look(&m->t, 0);
     } else {                     /* what its last frames need after them */
         for (i = 0; i < 1024; i++) m->mono[i] = 0;
@@ -332,7 +354,6 @@ static void publish(void) {
 
 /* ------------------------------------------------------------------ what is stored. The tick */
 
-static void copy(volatile unsigned *to, const volatile unsigned *from) { int i; for (i = 0; i < 8; i++) to[i] = from[i]; }
 
 /* pad_fp, core/store.c. */
 static int fingerprint(const unsigned char *e) {
@@ -370,6 +391,7 @@ static void store(void) {
     bad = R_SAVEINFO();
     if (bad) { copy((unsigned *)c.e, was); c.say = R_CARDOK() ? t_err : t_ejc; }
     R_LOADPAD(HEADBUF(c.pad), c.pad);
+    c.moved = 1;
     if (!fopen_()) { put_away(); c.pad = -1; if (!c.say) c.say = t_err; return; }
     if (bad) return;
     c.whole = word(8) == word(0) && word(12) == word(4);
@@ -382,6 +404,7 @@ static void store(void) {
 static void truncate_(void) {
     int pad = c.pad, i;
     if (!c.stored || c.whole) return;
+    c.moved = 0;                                 /* 1.07 loads it again */
     put_away();
     c.job = TJ_ASK;
     while (c.job != TJ_DONE) R_DELAY(5);

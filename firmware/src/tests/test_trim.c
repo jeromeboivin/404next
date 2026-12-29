@@ -120,12 +120,23 @@ static void page(void) {
     tr_tap(&r, 1000, 0); CHECK(r.taps == 1, "a tap long after starts over");
     /* a sample cut to its loop: all of it, and again when it is opened with those points */
     from = truth[8] - .01;
-    for (i = 1; i < 9; i++) {
+    for (i = 1; i < 11; i++) {
         k = tr_list[i] * 4;
+        if (8 + k >= n) break;
         sample((int)(from * TD_RATE), (int)((truth[8 + k] - truth[8]) * TD_RATE), 0, fr(truth[8 + k] - truth[8]));
         CHECK(r.p && tr_points(&r, &a, &b) && a <= 2 && b >= r.total - 4, "%d bars cut out: %d bars, %d to %d of %d", tr_list[i], tr_list[r.sel], a, b, r.total);
-        if (i > 1) CHECK(tr_list[r.sel] * 4 == k || tr_list[r.sel] * 8 == k || tr_list[r.sel] * 2 == k, "%d bars cut out: %d", tr_list[i], tr_list[r.sel]);
+        if (i > 4) CHECK(tr_list[r.sel] * 4 == k, "%d bars cut out come back as %d", tr_list[i], tr_list[r.sel]);
+        else if (i > 1) CHECK(tr_list[r.sel] * 4 == k || tr_list[r.sel] * 8 == k || tr_list[r.sel] * 2 == k, "%d bars cut out: %d", tr_list[i], tr_list[r.sel]);
     }
+    /* snares louder than the kicks: at half the tempo the beats stay on the kicks, by hand and by tapping at every second one */
+    clear(.0005);
+    for (i = 0; i < n; i++) { add((int)(truth[i] * TD_RATE), i & 1 ? 0 : 55, .05, i & 1 ? .8 : .3); add((int)((truth[i] + half) * TD_RATE), 0, .01, .1); }
+    sample(0, N, -1, -1); tr_mark(&r, fr(truth[8])); k = r.p;
+    tr_twice(&r, 0); tr_bars(&r, 6); span(8, 64, 0, 0, "8 bars at half the tempo");
+    tr_move(&r, 1); span(10, 64, 0, 0, "the start a slow beat on");
+    tr_twice(&r, 1); tr_bars(&r, 4); span(10, 16, 0, 0, "and at the tempo again");
+    for (i = 0; i < 5; i++) tr_tap(&r, 90000 + fr(truth[2 * i] - truth[0]) * 103 / 100, fr(truth[2 * i]));
+    CHECK(abs(r.p - 2 * k) < k / 5, "tapped at half the tempo: %d, not %d", r.p, 2 * k); tr_bars(&r, 6); span(10, 64, 0, 0, "8 bars tapped at half the tempo");
     /* the pad's own points in a long one */
     sample(0, N, fr(truth[12]), fr(truth[12 + 32] - truth[12])); span(12, 32, 0, 0, "the pad's own 8 bars");
     /* no beat: a hit, and noise. The silence can still go */

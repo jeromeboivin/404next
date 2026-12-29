@@ -358,6 +358,21 @@ pub fn heap_free(m: &Machine) -> u32 {
     m.bus.peek(0x0C13_DE34, 4).unwrap() * 8
 }
 
+/// The largest piece of it: the free blocks are a ring, each with the address of the next and its own size.
+pub fn heap_largest(m: &Machine) -> u32 {
+    let word = |at| m.bus.peek(at, 4).unwrap();
+    let first = word(0x0C13_8F48);
+    let (mut at, mut most) = (first, 0);
+    for _ in 0..10_000 {
+        most = most.max(word(at + 4) * 8);
+        at = word(at);
+        if at == first {
+            return most;
+        }
+    }
+    panic!("the free blocks don't come round");
+}
+
 /// The names in the samples' folder.
 pub fn smpl(m: &mut Machine) -> Vec<String> {
     let list = contents(m).list("ROLAND/SP-404SX/SMPL").unwrap();

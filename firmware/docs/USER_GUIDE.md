@@ -424,6 +424,7 @@ The sample browser, step entry, the sidechain, the drums and the pattern render 
    | `SdC` | [Sidechain](#sidechain) |
    | `drU` | [Drums](#drums) |
    | `rnd` | [Pattern render](#pattern-render) |
+   | `CUt` | [Loop trim](#loop-trim) |
 
 3. Press **REC** to enter it. From then on REC, CTRL 1 and the pads do what that feature says.
 4. Press **CANCEL** to leave it: you are back in the menu, on the same feature. Inside a feature with several screens,
@@ -437,7 +438,7 @@ The sample browser, step entry, the sidechain, the drums and the pattern render 
 - **In pattern mode** the menu opens only once it has been opened in sample mode since power-on. Before that,
   SHIFT + SUB PAD does nothing there.
 - The menu lists the features whose files are on the card, in the `404NEXT` folder: `BROWSER.BIN` (the menu itself and
-  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`, `RENDER.PLG`. (`GENERATE.PLG` and `CONVERT.PLG` open from the drums.) Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
+  the browser), `STEPS.PLG`, `SIDECHN.PLG`, `DRUMS.PLG`, `RENDER.PLG`, `TRIM.PLG`. (`GENERATE.PLG` and `CONVERT.PLG` open from the drums.) Without `BROWSER.BIN`, SHIFT + SUB PAD does nothing.
   They must all be of the same version as the update file: see [INSTALL](INSTALL.md#4-add-the-files-on-the-card).
 - In the menu the pads play their samples as usual.
 - Leaving a feature doesn't stop its sound: the sidechain and the drums work on in the menu and after it closes.
@@ -900,6 +901,28 @@ It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/RENDER.PLG` on the card.
   do nothing. MIDI clock is ignored, whatever MIDI SYNC says.
 - **Messages:** `noP` no pattern on the card, `Prt` a protected bank, `FUL` not enough room on the card (it is checked
   before starting), `EJC` no card, `Err` anything else.
+
+## Loop trim
+
+Cuts the sample on a pad to a whole number of bars, so that it loops. It finds the beats and follows them: a band that speeds up or slows down
+still gets a right end, even 64 bars on. It needs `/404NEXT/BROWSER.BIN` and `/404NEXT/TRIM.PLG` on the card.
+
+1. Press the pad, then **SHIFT + SUB PAD**, CTRL 1 to `CUt`, **REC**. A percentage while the sample is read, then a number of bars.
+2. Press the pad to hear it from its start. Press **MARK** on the first beat you want: the start goes to the beat you hear.
+3. **CTRL 3** chooses 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64 or 128 bars, up to what fits. `oFF`: only the silence goes, at both ends.
+4. Press **LOOP** to hear the seam: the last bar, then the first, round and round.
+5. Press **REC** to store the start and the end. The pad also gets the BPM found, and LOOP on. Nothing is stored before.
+6. **DEL** then blinks. Press it (`trC`) and once more to delete what is outside the loop. This can't be undone. Any other button leaves it.
+
+- **CTRL 1** moves the start by beats, and **CTRL 2** the end. At `oFF`, CTRL 2 sets how much counts as silence.
+- **The tempo is half or double:** SHIFT + CTRL 2, or tap it on **TAP TEMPO** while the pad plays, four times or more.
+- **Three beats to a bar:** SHIFT + CTRL 3.
+- **CTRL 1 is at the end of its travel**, from the menu: turn it back with SHIFT held, and nothing moves.
+- Another pad takes the place of the first one; CANCEL leaves. What wasn't stored stays as it was.
+- `---`: no beat was found. Tap one, or choose `oFF`.
+- `Prt`: the bank is protected. `CHP`: it is chopped. `EJC`, `Err`: the card. `FUL`: no memory left.
+- About one loop in 20 is wrong by a quarter of a second or more, so listen to the seam before you delete.
+- The first 10 minutes of a sample at most.
 
 ## What else changes
 

@@ -16,7 +16,10 @@ still shows `3.20`.
 - **Drums:** a pad that plays while a pattern is put on a pad could have very short holes. It goes on without any.
 - **Drums:** with many pads playing, the heaviest patterns could leave no time for the buttons. The bass, then the drums, now give way, and the
   display shows `CPU`.
-- The files on the card use 188 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
+- **Loop trim:** `CUt` in the features menu. Finds the beats of the sample on a pad and puts its start and end a whole number of bars apart, 1 to 128,
+  following the music rather than a tempo; or takes the silence off both ends. MARK, TAP TEMPO and the CTRLs correct it, LOOP plays the seam, REC stores the points
+  and DEL then deletes the rest. File: `TRIM.PLG`. In the emulator only so far.
+- The files on the card use 204 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
   build.
 
 ## v3.20
