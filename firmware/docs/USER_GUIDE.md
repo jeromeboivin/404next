@@ -641,6 +641,24 @@ chosen sample's, for all its hits in the step, a ratchet's too. A velocity recor
 press its column; hits of one step recorded at different velocities show the loudest, and get the same one when you set it.
 START/END/LEVEL again goes back to the steps.
 
+### Pitch
+
+**TIME/BPM** (lit) turns CTRL 3 on a held step into its pitch, -24 to +24 semitones; the display shows it (`  0`, `  7`, `-12`), and the knob's
+middle is 0. All else is as in the normal view. TIME/BPM again goes back; START/END/LEVEL goes to the volume view.
+
+- An empty step you hold is entered first. A new step gets the pitch last set or looked at in this view since the pattern was opened;
+  in the other views it gets 0, the pad's own pitch.
+- A step held for more than half a second stays when you let go: you can look without taking it off.
+- While the pattern is stopped, each new pitch is heard until you let go (a pad with GATE off plays on to its end, a loop stops).
+  While it plays, it is heard the next time round.
+- The sample plays faster or slower, on top of varispeed and Time Modify. A ratchet plays at its step's pitch, and a slice can have one.
+- Long samples, over about 0.4 s in stereo or 0.7 s in mono, are read from the card, faster the higher they are: many at once, one or two octaves
+  up, can break up. On an SP-404A 4 play whole an octave up, 2 in stereo or 4 in mono two octaves up.
+
+The pitch is in the pattern's file, for the chosen sample. It is heard in pattern mode without opening the menu, kept by a recording over the
+pattern and by backups, and rendered. A 1.07 without 404Next plays those hits at the pad's own pitch. Step entry of 3.20 and before loses
+the pitches of a pattern it saves, and keeps its hits.
+
 ### Holding a step
 
 Hold a step's pad, then:
@@ -650,7 +668,7 @@ Hold a step's pad, then:
 - turn **CTRL 1**: the **probability** that the step plays, `P 0` to `P99`, then `100`;
 - turn **CTRL 2**: a **ratchet**, drawn on the display (below);
 - turn **CTRL 3**: the probability that the ratchet plays, `r 0` to `r99`, then `100` (`---`: the step has none).
-  In the volume view it is the step's volume;
+  In the volume view it is the step's volume, in the pitch view its pitch;
 - press **DEL**: the step is cleared for **every** sample.
 
 A step you hold and use this way stays on when you let go. All but DEL is for the chosen sample only.

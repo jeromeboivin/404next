@@ -1,0 +1,46 @@
+# Screenshots for the manual, and a check that each step in it works.
+# Run: sh scripts/manual-screenshots.sh docs/manual/screens/15-bass.toml
+name = "manual: bass"
+
+step = [
+  { until_display = "---", within = "4s" },
+  { wait = "300ms" },
+  { hold = "FUNC" },
+  { tap = "SUB PAD" },
+  { release = "FUNC" },
+  { until_display = "Lib", within = "1s" },
+  { turn = "CTRL 1", to = 700 },
+  { until_display = "drU", within = "2s" },
+  { tap = "REC" },
+  { until_display = "P 1", within = "2s" },
+  { wait = "500ms" },
+  { tap = "LO-FI" },
+  { until_display = "b 1", within = "2s" },
+  { wait = "300ms" },
+  { screenshot = "bass-page", mark = ["LO-FI"] },
+  { hold = "EXT SOURCE" },
+  { tap = "BANK C/H" },
+  { wait = "100ms" },
+  { screenshot = "bass-sound", mark = ["EXT SOURCE", "BANK C/H"] },
+  { release = "EXT SOURCE" },
+  { tap = "1" },
+  { tap = "REC" },
+  { until_display = "C-2", within = "2s" },
+  { tap = "1" },
+  { tap = "4" },
+  { tap = "7" },
+  { tap = "11" },
+  { wait = "1s" },
+  { screenshot = "bass-write", mark = ["REC"] },
+  { hold = "7" },
+  { turn = "CTRL 1", to = 900 },
+  { wait = "200ms" },
+  { screenshot = "bass-step-note", mark = ["7", "CTRL 1"] },
+  { release = "7" },
+  { tap = "REC" },
+  { wait = "1s" },
+]
+
+[build_files]
+"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"
+"/404NEXT/DRUMS.PLG" = "DRUMS.PLG"

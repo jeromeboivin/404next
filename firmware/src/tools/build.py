@@ -253,6 +253,10 @@ XCOPY_PTR, XCOPY_FN, XCOPY_LOAD = 0x0C088BF8, 0x0C087A64, 0x0C088BD2   # copy wo
 XEXCH_PTR, XEXCH_FN, XEXCH_LOAD = 0x0C088CB4, 0x0C087DEC, 0x0C088C8E   # exchange worker (0 = done)
 # TIME/BPM LED: modes other than 1..8 (the chromatic menu, mode 9) blink the TIME/BPM button instead of
 # turning it off: `mov #0,r5` -> `mov #2,r5` (LED value 2 = blink)
+# Step pitch: 1.07 makes a note event of each record a pattern plays (0x0C0BBC28; r8: the record). At a note on, byte 4 of the
+# event is a constant nobody reads (movi20 #255,r3); it becomes the record's byte 3 (movu.b @(3,r8),r3), which holds the
+# step's pitch (chr_ptnpad). A note off, on the other branch, keeps its 255.
+STEP_EV, STEP_EV_OLD, STEP_EV_NEW = 0x0C0BBC54, bytes.fromhex('3f31 0003 0300 00ff a006 0009 0300 00ff'), (0x3381, 0x8003)
 LED_BLINK, LED_BLINK_OLD, LED_BLINK_NEW = 0x0C0CBF12, bytes.fromhex('e500 480b e415'), 0xE502
 PEN_SLOT, PEN_FN = 0x0C12E050, 0x0C0C5250        # CPagePlay vtable: enter
 PREF_SLOT, PREF_FN = 0x0C12E078, 0x0C0C53F4      # CPagePlay vtable: refresh (UI loop, every other tick)
@@ -375,13 +379,13 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 # from the heap's bottom, right after CHOPRAM (docs/adr/0004-load-the-sample-browser-from-the-card.md).
 # Its first EXT_MAX bytes are the extension file's (the browser and the host); after it come the plugins the host loads
 # (plugin.h, browser/host.c), each at its own place: folder, file, base, length (docs/adr/0009-plugins-on-the-card.md).
-EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2C000, 0x4000
-PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x2000),
-           ('steps', 'STEPS.PLG', 0x0CE3AC54, 0x3000),
-           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x17800),
-           ('render', 'RENDER.PLG', 0x0CE55454, 0x3000),
-           ('generator', 'GENERATE.PLG', 0x0CE58454, 0x6800),
-           ('convert', 'CONVERT.PLG', 0x0CE5EC54, 0x2000))
+EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2F000, 0x4000
+PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x1000),
+           ('steps', 'STEPS.PLG', 0x0CE39C54, 0x4000),
+           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x1A800),
+           ('render', 'RENDER.PLG', 0x0CE58454, 0x3000),
+           ('generator', 'GENERATE.PLG', 0x0CE5B454, 0x6800),
+           ('convert', 'CONVERT.PLG', 0x0CE61C54, 0x2000))
 # 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
 # pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked
 # through LIVE_OLD_SHA, a digest, so none of Roland's bytes are written here.
@@ -551,6 +555,11 @@ HOOKS = (
     H('HOLD release-all playing pads', 'literal', {PMASK_PTR: (PMASK_LOAD,)}, PMASK_FN, 'chr_playmask', 'chroma', UI,
       at=((0, 'd3'), (2, '54f2 430b'), (16, '420a'))),
     H('TIME/BPM LED blink', 'insn', {LED_BLINK: None}, None, LED_BLINK_NEW, 'chroma', UI, ctx=(0, LED_BLINK_OLD)),
+    H('pattern note event (1)', 'insn', {STEP_EV: None}, None, STEP_EV_NEW[0], 'chroma',
+      'an instruction for one of the same kind: no code of ours runs', ctx=(-4, STEP_EV_OLD),
+      check=(lambda img: not branches_into(img, STEP_EV, STEP_EV + 4), 'something branches to the event\'s byte 4')),
+    H('pattern note event (2)', 'insn', {STEP_EV + 2: None}, None, STEP_EV_NEW[1], 'chroma',
+      'an instruction for one of the same kind: no code of ours runs', ctx=(-6, STEP_EV_OLD)),
     H('play page enter', 'slot', {PEN_SLOT: None}, PEN_FN, 'pen_stub', 'chroma', UI, only=True),
     H('play page refresh', 'slot', {PREF_SLOT: None}, PREF_FN, 'pref_stub', 'chroma', UI, only=True),
     # ---- pan
@@ -880,7 +889,7 @@ AREA_OF = {p: a for a, *_, names in AREAS for p in names}           # piece -> t
 A4 = '. = ALIGN(4);'
 PLACEMENT = (
     ('.entry', 'cave', ('.entry', '.text.cavestubs', 'vari_display', '.rodata.cave', A4, '.cavedata', 'chr_play',
-                        '.text.polfind')),
+                        'step_fill', '.text.polfind')),
     ('.text', 'dump', ('run.constprop.0.isra.0', 'vari_fill', '.rodata', '.rodata.str*', 'chop_fits')),
     ('.persist', 'os', ('resync', 'st_file')),
     ('.wsp', 'wsp', ('.rodata.wsp',)),
@@ -901,10 +910,10 @@ PLACEMENT = (
     ('.chrq', 'chrq', ('show_num',)),
     ('.chrs', 'chrs', ('chr_used', 'chr_ptnmap')),
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
-    ('.chrv', 'chrv', ('chop_erase', 'pan_channels')),
+    ('.chrv', 'chrv', ('chop_erase', 'chr_ptnpad', 'pan_channels')),   # (chr_ptnpad, chop_sum, step_*: in the gaps before anchors)
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
     ('.chry', 'chry', ('chr_request', 'chr_page_refresh', '.rodata.st')),
-    ('.chrw', 'chrw', ('chop_tick', 'chr_rseek', 'chop_reset')),
+    ('.chrw', 'chrw', ('chop_tick', 'chop_sum', 'step_start', 'step_rest', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
     ('.mutea', 'mutea', ('ext_tick', 'pan_event', 'rsp_ptnev')),
     ('.muteb', 'muteb', ('chop_load_pad',)),
@@ -920,7 +929,7 @@ PLACEMENT = (
     ('.bd7c4', 'bd7c4', ('bk_job',)),
     ('.polk', 'polk', ('chr_bankof',)),
     ('.polx1', 'polx1', ('chr_open', 'st_xop')),
-    ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
+    ('.polx2', 'polx2', ('chr_vratio',)),
     ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
     ('.polf1', 'polf1', ()),
     ('.be258', 'be258', ('chr_release',)),
@@ -932,7 +941,7 @@ PLACEMENT = (
     ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'mute_show', 'chop_tabs', 'chop_valid',
                    'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chr_note', '.text.polstart',
-                   'chr_page_event', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
+                   'chr_page_event', 'mute_choke', 'step_go', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
                    'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open',
                    'chr_page_enter', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
@@ -940,7 +949,7 @@ PLACEMENT = (
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
-                                      '.ledram', A4, 'ram_hi = .;')))
+                                      '.ledram', A4, '.lateram', A4, 'ram_hi = .;')))
 # The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
@@ -1316,6 +1325,50 @@ def fill_header(f, size, total):
     f[total:total + 4] = struct.pack('>I', sum(struct.unpack(f'>{len(f) // 4}I', f)) & 0xFFFFFFFF)
     return bytes(f)
 
+def double_signs(asm):
+    """The compiler's assembly -> its FNEG and FABS on an odd register that can run while FPSCR.PR is set.
+    A function is entered with PR set and clears it (LDS Rn,FPSCR) for its arithmetic. The compiler takes FNEG and FABS
+    for the same at either precision, as on an SH-4, and may move them out of there. We have not confirmed it for the
+    SH-2A, where an odd register names no double: the drums must not depend on it."""
+    bad, code, labels, name = [], [], {}, None
+    def target(arg, i):
+        at = labels[arg if arg in labels else arg[:-1]]                                  # 1f, 1b: the next, the last 1
+        return at[0] if arg in labels else min(a for a in at if a > i) if arg[-1] == 'f' else max(a for a in at if a <= i)
+    def switch(i, pr):
+        reg = code[i][1].split(',')[0]
+        how = next(m for m, a in reversed(code[:i]) if a.endswith(',' + reg) and m in ('and', 'or', 'xor'))
+        return {'and': 0, 'or': 1, 'xor': pr ^ 1}[how]
+    def walk():
+        todo, seen = [(0, 1)], set()
+        while todo:
+            i, pr = todo.pop()
+            while i < len(code) and (i, pr) not in seen:
+                seen.add((i, pr))
+                m, arg = code[i]
+                slot = m in ('bra', 'rts', 'jmp', 'bt.s', 'bf.s', 'bt/s', 'bf/s')        # the next one runs first
+                for k in (i + 1, i) if slot else (i,):
+                    if k < len(code):
+                        m2, a2 = code[k]
+                        if m2 == 'lds' and a2.endswith('fpscr'): pr = switch(k, pr)
+                        if m2 in ('fneg', 'fabs') and pr and int(a2[2:]) & 1: bad.append((name, m2, a2))
+                if m in ('bra', 'bt', 'bf', 'bt.s', 'bf.s', 'bt/s', 'bf/s'): todo.append((target(arg, i), pr))
+                if m in ('bra', 'rts', 'jmp'): break
+                i += 2 if slot else 1
+        # code that only a jump through a register reaches: either precision
+        reached = {i for i, _ in seen}
+        reached |= {i + 1 for i in reached if code[i][0] in ('bra', 'rts', 'jmp', 'bt.s', 'bf.s', 'bt/s', 'bf/s')}
+        bad.extend((name, m, a) for i, (m, a) in enumerate(code)
+                   if i not in reached and m in ('fneg', 'fabs') and int(a[2:]) & 1)
+    for line in re.split(r'[\n;]', re.sub(r'"(\\.|[^"\\])*"|![^\n]*', '', asm)):
+        w = line.split()
+        if w[:1] == ['.type'] and w[-1].endswith('@function'):
+            if name: walk()
+            name, code, labels = w[1].split(',')[0], [], {}
+        elif w and w[0].endswith(':'): labels.setdefault(w[0][:-1], []).append(len(code))
+        elif name and w and not w[0].startswith(('.', '#')): code.append((w[0], w[1] if len(w) > 1 else ''))
+    if name: walk()
+    return sorted(set(bad))
+
 def link_card_file(name, out, cf, ld, base, allow):
     """Compiles and links <name>/<name>.c; every instruction on the allow-list. Returns the bytes and the symbols."""
     d = os.path.join(SRC, name)
@@ -1333,7 +1386,9 @@ def link_card_file(name, out, cf, ld, base, allow):
     # every instruction on the SH-2A allow-list, as the compiler wrote them: floating-point constants are read through a
     # moving pointer, so a disassembly can't tell them from code
     bad = []
-    for n, line in enumerate(r(['sh4-linux-gnu-gcc', *cf, '-S', name + '.c', '-o', '-']).splitlines(), 1):
+    asm = r(['sh4-linux-gnu-gcc', *cf, '-S', name + '.c', '-o', '-'])
+    if '-m4' in cf: assert not double_signs(asm), f'{name}: a sign changed at double precision: {double_signs(asm)}'
+    for n, line in enumerate(asm.splitlines(), 1):
         line = re.sub(r'"(\\.|[^"\\])*"', '""', line)                  # tables are written as strings
         for part in line.split('!')[0].split(';'):
             m = re.sub(r'^\s*[\w.$]+:', '', part).split()

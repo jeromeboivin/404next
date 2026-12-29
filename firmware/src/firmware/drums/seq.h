@@ -12,6 +12,7 @@
 #include "voice.h"
 
 #include "bank.h"
+#include "bline.h"
 
 typedef char dr_numbers_[DR_NUMBERS == DV_N ? 1 : -1];
 
@@ -38,7 +39,7 @@ struct de {
     int bnext;                                   /* the bouncing ball's next hit, in ticks since it began */
     u8 bcount, playing, pat, chainpos;
     u8 fx, fxfrom, hold, held;                   /* the effect playing, the step it began in; the one held (0 none) */
-    u8 mute;                                     /* a bit for each lane */
+    u8 mute;                                     /* a bit for each lane, the fifth for the bass */
     u8 bar;                                      /* counts pattern starts */
     u8 last;                                     /* the last step that played something */
     u8 skip[DR_LANES];                           /* a step (1..16) that lane leaves out once: it was just played by hand */
@@ -46,6 +47,7 @@ struct de {
     const struct dx_mem (*mem)[2];               /* what is worked out for them */
     struct mt mt[DR_LANES];                      /* and what plays, beside each lane's voice, or in its place */
     struct ps ps[DR_LANES];
+    struct bl bass;                              /* a voice of its own; off until its bank is set */
 };
 
 static void de_init(struct de *e, const struct dr_bank *b) {
@@ -363,6 +365,7 @@ static void de_tick(struct de *e) {
         if (l->left && --l->wait == 0) { l->left--; l->wait = l->every; de_hit(e, l); }
     }
     de_play(e);
+    bl_tick(&e->bass, e->pat, e->bar, e->tick, e->b->swing * 4, e->mute & 16);       /* the effects leave it alone */
 }
 
 /* From the first step, of the chain's first pattern. */
@@ -373,6 +376,7 @@ static void de_start(struct de *e) {
     e->frac = 1u << 20;                          /* the first tick comes with the first block */
     e->last = 0;
     e->bar = 0;
+    bl_start(&e->bass);
     e->playing = 1;
 }
 
@@ -380,6 +384,7 @@ static void de_stop(struct de *e) {
     int i;
     e->playing = 0;
     e->tick = -1;
+    bl_rest(&e->bass);
     for (i = 0; i < DR_LANES; i++) e->lane[i].left = e->lane[i].grain = 0;
     if (e->fx != e->hold) de_setfx(e, e->hold, 0);
 }
@@ -396,6 +401,7 @@ static int de_voices(struct de *e, float *out, int from, int to, float gain) {
             dv_render(&e->lane[i].v, &e->mt[i], thru ? p : 0, out + 4 * from, to - from, e->blk + (u32)from, gain);
             if (p->st && !thru) ps_render(p, out + 4 * from, to - from, gain);
         }
+    if (to > from) bl_render(&e->bass, out + 4 * from, to - from);
     return to;
 }
 

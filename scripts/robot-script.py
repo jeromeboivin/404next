@@ -7,10 +7,10 @@
 import struct
 import sys
 
-KEY, KNOB, WAIT, UNTIL, REC, SAVE, PEAK, LEAVE, MASH, PART, ELSE, WATCH, END, CLOCK, HEAP, QUIET = range(1, 17)
+KEY, KNOB, WAIT, UNTIL, REC, SAVE, PEAK, LEAVE, MASH, PART, ELSE, WATCH, END, CLOCK, HEAP, QUIET, LOAD = range(1, 18)
 BUTTONS = {str(n): n for n in range(1, 13)} | {
-    "SUB": 0, "A": 15, "B": 16, "C": 17, "D": 18, "E": 19, "FUNC": 20, "PTN": 22, "LENGTH": 23, "QTZ": 24, "DELAY": 27, "DEL": 31, "REC": 32, "RESAMPLE": 33,
-    "CANCEL": 34, "MARK": 36, "LEVEL": 39}
+    "SUB": 0, "EXT": 13, "HOLD": 14, "A": 15, "B": 16, "C": 17, "D": 18, "E": 19, "FUNC": 20, "PTN": 22, "LENGTH": 23, "QTZ": 24, "FILTER": 25, "DELAY": 27, "DEL": 31, "REC": 32, "RESAMPLE": 33,
+    "CANCEL": 34, "MARK": 36, "LOFI": 37, "LEVEL": 39, "BPM": 40}
 # The place of CTRL 1 in the menu, by five features, and what the display says there.
 FEATURES = {"LIB": (12, "Lib"), "STP": (38, "StP"), "SDC": (64, "SdC"), "DRU": (89, "drU"), "RND": (120, "rnd")}
 # 1.07's font (crates/four0four-next-machine/src/panel.rs), as far as the scripts need it.
@@ -19,7 +19,7 @@ FONT = {"_": 0, "0": 0x3F, "1": 0x06, "2": 0x5B, "3": 0x4F, "4": 0x66, "5": 0x6D
         "r": 0x50, "S": 0x6D, "t": 0x78, "U": 0x3E, "-": 0x40}
 # Step entry's ratchets, in CTRL 2's order (firmware/src/firmware/steps/steps.h).
 MOTIFS = ("o... o.o. ooo oooo oo.. o..o ooo. oo.o o.oo .o.. ..o. ...o .oo. .o.o ..oo .ooo o.. oo. o.o .o. ..o .oo").split()
-MAX = (0x3000 - 8) // 8
+MAX = (0x3400 - 8) // 8                          # robot.c: IN_MAX
 
 
 def segments(text):
@@ -117,6 +117,8 @@ class Script:
             self.op(WATCH, 0, int(args[0]))
         elif name == "clock":
             self.op(CLOCK, int(args[0]) if args else 0)
+        elif name == "load":
+            self.op(LOAD, int(args[0]) if args else 0)
         elif name == "heap":
             self.op(HEAP, int(args[0]))
         elif name == "quiet":

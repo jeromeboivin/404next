@@ -169,6 +169,14 @@ struct event { int type; unsigned char id; s8 val; };
 #ifndef R_REFILL
 #define R_REFILL ((int (*)(void *feeder))0x0C0911B4)   /* refill the buffer the last fill finished (synchronous) */
 #endif
+#ifndef R_MKBLOCK
+#define R_MKBLOCK ((void (*)(void *player))0x0C096F2C) /* make the voice's next block (player +125), as its queue does */
+#define R_QBLOCK  ((void (*)(int voice))0x0C094B3C)    /* queue that for the sample task */
+#endif
+#define P_ENDED  12    /* player: the sample ended */
+#define P_READY  120   /* player: blocks made after the one it plays */
+#define P_NEXT   125   /* player: the block to make next */
+#define P_RING   82116 /* player: blocks in its ring, 4 (5 while sampling) */
 #define O_CHUNKS 8     /* feeder: card chunks after the head (refills only exist above 2)                    */
 #define O_LOAD1  48    /* feeder (forward): second buffer's first load still to be queued and run            */
 #define O_HANDLE 60

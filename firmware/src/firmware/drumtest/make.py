@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 sys.dont_write_bytecode = True
 import build
 
-BASE, ROOM = 0x0CF40000, 0x18000     # in the middle of what 3.00's heap has free
+BASE, ROOM = 0x0CF40000, 0x1A800     # in the middle of what 3.00's heap has free
 os.makedirs(sys.argv[1], exist_ok=True)
 
 def write(name, f, what):

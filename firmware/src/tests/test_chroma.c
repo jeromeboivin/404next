@@ -69,7 +69,7 @@ static const char *CPATH = "/ROLAND/SP-404SX/SMPL/CHROMA.BIN";
 static int asked=-1; static int g2(int id,int pad){ asked=pad; return id; }   /* Roland's R_GET, for the HOLD lookup */
 
 static int map_calls; static int map_orig(int ch,int n){ map_calls++; return ch==0&&n>=47&&n<107 ? n-47 : ch==1&&n>=47&&n<107 ? n+13 : -1; }   /* Roland's 0x0C0F1610 */
-static void ptnm(int ch,int n,int vel){ unsigned char ev[4]={(unsigned char)n,2,(unsigned char)ch,(unsigned char)vel}; chr_note(ev,orig_note); }
+static void ptnm(int ch,int n,int vel){ unsigned char ev[8]={(unsigned char)n,2,(unsigned char)ch,(unsigned char)vel}; chr_note(ev,orig_note); }
 /* Roland's recorder input 0x0C0B9248, and an event as the tap gives it */
 static unsigned char rec_ev[8]; static int rec_calls; static int rec_orig(unsigned char *ev){ rec_calls++; memcpy(rec_ev,ev,8); return 5; }
 static void rec(int n,int ch,int v){ unsigned char ev[8]={0,(unsigned char)n,(unsigned char)ch,0,(unsigned char)v,64,0,0}; rec_calls=0; chr_ptnrec(ev,rec_orig); }

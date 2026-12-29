@@ -9,6 +9,8 @@
 //! - byte 2: the low four bits are the MIDI channel less one (0 for banks A–E, 1 for F–J); 1.07
 //!   sets bit 6 on the hits it records;
 //! - byte 3: 0; byte 4: the velocity; byte 5: the release velocity (64);
+//!   404Next has a hit's own pitch in byte 3, and 100 in byte 5 then. (Step entry also puts its
+//!   probabilities in the two, and a record of chances, 116 in byte 3, after some hits: not kept here.)
 //! - bytes 6–7: how long the pad is held, in ticks, big-endian.
 //!
 //! The trailer's first big-endian word is the pattern's length in bars; its other words are 0.
@@ -33,6 +35,10 @@ const END: u8 = 0x8C;
 /// The bit 1.07 sets in byte 2 of the hits it records.
 const RECORDED: u8 = 0x40;
 const RELEASE_VELOCITY: u8 = 0x40;
+/// Byte 5 of a hit with a pitch: the probability that it plays.
+const ALWAYS: u8 = 100;
+/// Byte 3 of step entry's record of chances: no hit.
+const CHANCES: u8 = 116;
 const FIRST_NOTE: u8 = 47;
 
 /// A pad struck at a time in the pattern.
@@ -45,6 +51,28 @@ pub struct Hit {
     pub velocity: u8,
     /// How long the pad is held, in ticks.
     pub length: u16,
+    /// In semitones from the pad's own pitch, -24 to 24: 404Next plays it, 1.07 doesn't. Not in the
+    /// hit's text.
+    pub pitch: i8,
+}
+
+/// Byte 3 of a hit at this pitch.
+fn pitch_byte(pitch: i8) -> Option<u8> {
+    let up = match pitch {
+        0 => return Some(0),
+        -24..=-13 => 254,
+        -12..=12 => 116,
+        13..=24 => 229,
+        _ => return None,
+    };
+    u8::try_from(i16::from(pitch) + up).ok()
+}
+
+/// The pitch byte 3 of a hit gives.
+fn pitch(byte: u8) -> i8 {
+    (-24..=24)
+        .find(|&k| k != 0 && pitch_byte(k) == Some(byte))
+        .unwrap_or(0)
 }
 
 /// A pattern: its length and its hits in time order.
@@ -62,7 +90,7 @@ pub enum PatternError {
     BadRecord(usize),
     /// The trailer gives no bars, or more than 99.
     BadBars(u16),
-    /// A hit is past the pattern's end, or its velocity is 0 or over 127.
+    /// A hit is past the pattern's end, its velocity is 0 or over 127, or its pitch over 24 semitones.
     BadHit(Hit),
 }
 
@@ -74,8 +102,8 @@ impl fmt::Display for PatternError {
             PatternError::BadBars(b) => write!(f, "a pattern of {b} bars (1 to {MAX_BARS})"),
             PatternError::BadHit(h) => write!(
                 f,
-                "a hit of {} at tick {} with velocity {} is outside the pattern",
-                h.pad, h.tick, h.velocity
+                "a hit of {} at tick {} with velocity {} and pitch {} is outside the pattern",
+                h.pad, h.tick, h.velocity, h.pitch
             ),
         }
     }
@@ -128,6 +156,7 @@ pub fn parse_hit(text: &str) -> Result<(Hit, bool), String> {
         pad,
         velocity,
         length: length.unwrap_or(DEFAULT_LENGTH),
+        pitch: 0,
     };
     Ok((hit, length.is_some()))
 }
@@ -180,10 +209,12 @@ impl Pattern {
         }
         let mut hits = self.hits.clone();
         hits.sort_by_key(|h| (h.tick, h.pad.index()));
-        if let Some(h) = hits
-            .iter()
-            .find(|h| h.tick >= self.ticks() || h.velocity == 0 || h.velocity > 127)
-        {
+        if let Some(h) = hits.iter().find(|h| {
+            h.tick >= self.ticks()
+                || h.velocity == 0
+                || h.velocity > 127
+                || pitch_byte(h.pitch).is_none()
+        }) {
             return Err(PatternError::BadHit(*h));
         }
         let mut out = Vec::with_capacity((hits.len() + 4) * RECORD);
@@ -205,9 +236,13 @@ impl Pattern {
                 d as u8,
                 n,
                 RECORDED | channel,
-                0,
+                pitch_byte(h.pitch).unwrap_or(0),
                 h.velocity,
-                RELEASE_VELOCITY,
+                if h.pitch == 0 {
+                    RELEASE_VELOCITY
+                } else {
+                    ALWAYS
+                },
                 hi,
                 lo,
             ]);
@@ -238,6 +273,7 @@ impl Pattern {
                     return Ok(Pattern { bars, hits });
                 }
                 REST => {}
+                _ if r[3] == CHANCES => {}
                 n => {
                     let pad = pad(n, r[2] & 15).ok_or(PatternError::BadRecord(i * RECORD))?;
                     hits.push(Hit {
@@ -245,6 +281,7 @@ impl Pattern {
                         pad,
                         velocity: r[4],
                         length: u16::from_be_bytes([r[6], r[7]]),
+                        pitch: pitch(r[3]),
                     });
                 }
             }
@@ -268,6 +305,7 @@ mod tests {
             pad: p(pad),
             velocity: 127,
             length: 24,
+            pitch: 0,
         }
     }
 
@@ -381,6 +419,50 @@ mod tests {
     }
 
     #[test]
+    fn a_hit_keeps_its_pitch() {
+        let mut pat = Pattern::new(2);
+        pat.hits = (-24..=24)
+            .map(|pitch| Hit {
+                pitch,
+                ..hit((i32::from(pitch) + 24) as u32 * 12, "A1")
+            })
+            .collect();
+        let f = pat.encode().unwrap();
+        assert_eq!(Pattern::decode(&f).unwrap(), pat);
+        for (r, h) in f.chunks(RECORD).zip(&pat.hits) {
+            let want = match h.pitch {
+                -24 => (230, 100),
+                -13 => (241, 100),
+                -12 => (104, 100),
+                0 => (0, 64),
+                12 => (128, 100),
+                13 => (242, 100),
+                24 => (253, 100),
+                _ => continue,
+            };
+            assert_eq!((r[3], r[5]), want, "{h:?}");
+        }
+        pat.hits = vec![Hit {
+            pitch: 25,
+            ..hit(0, "A1")
+        }];
+        assert!(matches!(pat.encode(), Err(PatternError::BadHit(_))));
+        // Step entry's record of chances, after the plain hit of a ratchet, is no hit.
+        let mut f = vec![0, 47, 0x40, 123, 127, 103, 0, 24];
+        f.extend_from_slice(&[255, 47, 0x40, CHANCES, 51, 50, 0, 24]);
+        f.extend_from_slice(&[129, REST, 0, 0, 0, 0, 0, 0]);
+        f.extend_from_slice(&[0, END, 0, 0, 0, 0, 0, 0]);
+        f.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            Pattern::decode(&f).unwrap().hits,
+            [Hit {
+                pitch: 7,
+                ..hit(0, "A1")
+            }]
+        );
+    }
+
+    #[test]
     fn bad_patterns_are_refused() {
         assert_eq!(Pattern::new(0).encode(), Err(PatternError::BadBars(0)));
         assert_eq!(Pattern::new(100).encode(), Err(PatternError::BadBars(100)));
@@ -416,7 +498,8 @@ mod tests {
                 tick: 153,
                 pad: p("A2"),
                 velocity: 127,
-                length: 17
+                length: 17,
+                pitch: 0,
             }
         );
     }

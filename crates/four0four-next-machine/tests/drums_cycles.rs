@@ -26,7 +26,7 @@ use common::build;
 /// Cycles from one block of 32 frames to the next: 200 MHz × 32 / 44,100.
 const BLOCK: f64 = 200e6 * 32.0 / 44_100.0;
 /// The drums' slot of the extension's memory (browser/host.c).
-const SLOT: std::ops::Range<u32> = 0x0CE3_DC54..0x0CE5_5454;
+const SLOT: std::ops::Range<u32> = 0x0CE3_DC54..0x0CE5_8454;
 /// What drums.ld puts in the on-chip RAM.
 const FAST: std::ops::Range<u32> = 0xFFF8_4000..0xFFF9_0000;
 const DMA1_END: u32 = 0x0C08_985C;
@@ -742,14 +742,22 @@ fn machine() -> Machine {
     m
 }
 
-/// Opens the drums, plays their first pattern, and leaves them playing for 1.07's Play page.
-fn drums(m: &mut Machine) {
+/// From 1.07's Play page to the drums'.
+fn page(m: &mut Machine) {
     m.bus.button(b("FUNC"), true);
     wait(m, ms(100)).unwrap();
     tap(m, b("SUB PAD")).unwrap();
-    wait(m, ms(1500)).unwrap();
-    tap(m, b("SUB PAD")).unwrap();
     m.bus.button(b("FUNC"), false);
+    wait(m, ms(1500)).unwrap();
+    m.bus.knob(0, 716);
+    wait(m, ms(500)).unwrap();
+    tap(m, b("REC")).unwrap();
+    wait(m, ms(500)).unwrap();
+}
+
+/// Opens the drums, plays their first pattern, and leaves them playing for 1.07's Play page.
+fn drums(m: &mut Machine) {
+    page(m);
     // The sections' loops of noise are made meanwhile, with interrupts out for a while at a time: how long, in
     // instructions? The last of them is the cymbal's.
     let (last, from) = (symbol("mem") + 29 * 8, m.bus.now);
@@ -765,7 +773,10 @@ fn drums(m: &mut Machine) {
         (m.bus.now - from) as f64 / ms(1000) as f64
     );
     tap(m, b("SUB PAD")).unwrap();
-    tap(m, b("CANCEL")).unwrap();
+    for _ in 0..2 {
+        tap(m, b("CANCEL")).unwrap(); // the menu, then 1.07's page
+        wait(m, ms(200)).unwrap();
+    }
 }
 
 const PADS: [&str; 12] = [
@@ -794,11 +805,7 @@ fn resample(m: &mut Machine) {
 
 /// The drums' page, listening for a transfer: a tone comes in, with as many zero crossings as a real one.
 fn receive(m: &mut Machine) {
-    m.bus.button(b("FUNC"), true);
-    wait(m, ms(100)).unwrap();
-    tap(m, b("SUB PAD")).unwrap();
-    m.bus.button(b("FUNC"), false);
-    wait(m, ms(300)).unwrap();
+    page(m);
     m.bus.button(b("BANK E/J"), true);
     wait(m, ms(100)).unwrap();
     tap(m, b("EXT SOURCE")).unwrap();
@@ -821,6 +828,8 @@ enum Play {
     Partials,
     /// The heaviest with a cowbell's metal on all four lanes.
     Metal,
+    /// A pattern of the first bank with a bass note on every step: its sound, and its first wave (4: the supersaw).
+    Bass(u32, u8, u8),
 }
 
 /// Where the plugin's `name` is, from `DRUMS_NM`.
@@ -839,7 +848,7 @@ fn play(m: &mut Machine, what: Play, fx: u8) -> String {
     let pats = bank + 4 + 16 * 84;
     let n = match what {
         Play::Nothing => return String::new(),
-        Play::Kit(n) => n - 1,
+        Play::Kit(n) | Play::Bass(n, ..) => n - 1,
         Play::Heavy | Play::Partials | Play::Metal => 15,
     };
     let p = pats + n * 226;
@@ -893,6 +902,19 @@ fn play(m: &mut Machine, what: Play, fx: u8) -> String {
     for step in 0..16 {
         m.bus
             .write8(p + 192 + step, if fx == 16 { 0xF0 } else { fx });
+    }
+    // struct bl_bank (bline.h): the sounds' settings, then a line for each pattern.
+    let lines = symbol("BB") + 4 + 16 * 12;
+    for step in 0..16 {
+        let at = lines + n * 68 + step * 4;
+        let note = if let Play::Bass(..) = what { 48 } else { 0 };
+        for (i, v) in (0u32..).zip([note, 1, (step & 1) as u8, 100]) {
+            m.bus.write8(at + i, v);
+        }
+    }
+    if let Play::Bass(_, sound, wave) = what {
+        m.bus.write8(lines + n * 68 + 64, sound);
+        m.bus.write8(symbol("BB") + 4 + u32::from(sound) * 12, wave);
     }
     m.bus.write8(pats + 16 * 226 + 40, n as u8); // the chain: this pattern
     m.bus.write8(e + 1438, n as u8); // and now
@@ -982,6 +1004,16 @@ fn estimated_cycles() {
     for (with, m) in [("", &on), (", 12 pads", &on_pads)] {
         for n in 1..=8 {
             all.push((format!("pattern {n}{with}"), m, Play::Kit(n), 0));
+        }
+        for (what, sound, wave) in [("two waves", 8, 0), ("acid", 14, 0), ("a supersaw", 14, 4)] {
+            for n in [4, 6] {
+                all.push((
+                    format!("bass, {what}, pattern {n}{with}"),
+                    m,
+                    Play::Bass(n, sound, wave),
+                    0,
+                ));
+            }
         }
         for fx in 0..=16 {
             all.push((format!("heaviest, effect {fx}{with}"), m, Play::Heavy, fx));
