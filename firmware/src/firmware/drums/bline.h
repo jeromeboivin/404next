@@ -71,14 +71,15 @@ static int bl_plays(const struct bl *l, int s, int chance) {
     return (int)((x >> 16) * 100u >> 16) < chance;
 }
 
-/* A key: note 0 lets it go. */
-static void bl_hand(struct bl *l, int note, int hot) {
+/* A key: note 0 lets it go. slide: from the one held before, without a new attack. */
+static void bl_hand(struct bl *l, int note, int hot, int slide) {
     if (!note) { if (l->hand) { l->hand = l->now = 0; bv_off(&l->v); } return; }
+    slide = slide && l->hand;
     l->hand = 1;
     l->left = 0;
     l->slide = 0;
     bl_prepare(l);
-    bv_on(&l->v, note, hot, 0);
+    bv_on(&l->v, note, hot, slide);
     l->now = (u8)note;
 }
 
@@ -88,7 +89,13 @@ static __attribute__((noinline)) void bl_rest(struct bl *l) { l->left = 0; l->sl
 static void bl_start(struct bl *l) {
     l->round = 0; l->bar = 0; l->skip = 0;
     bl_rest(l);
-    if (!bv_active(&l->v)) { bv_init(&l->v); l->dirty = 1; }
+    if (!bv_active(&l->v)) {
+        float bend = l->v.bendw, open = l->v.openw;
+        bv_init(&l->v);
+        l->v.bend = l->v.bendw = bend;
+        l->v.open = l->v.openw = open;
+        l->dirty = 1;
+    }
 }
 
 /* Tick `tick` of pattern pat, the bar-th since the start. swing: how many ticks late the off steps are; off: another

@@ -102,6 +102,11 @@ pad is cut to its bars and loops.
 **NOTE:** If pressing the effect's button again does not turn it off, play a pad that has a sample on the sampler's own
 screen, then press the button until it goes off.
 
+## Playing by MIDI
+
+A keyboard plays the bass on MIDI channel 11, with its pitch bend and its modulation: see
+[Drums and bass by MIDI](16-midi.md).
+
 ## With the rest
 
 - The drums' effects ([HOLD] + a key) do not change the bass.

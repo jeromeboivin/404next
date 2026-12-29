@@ -382,9 +382,9 @@ CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 EXTRAM, EXTRAM_LEN, EXT_MAX = CHOPRAM + CHOPRAM_LEN, 0x2F000, 0x4000
 PLUGINS = (('sidechain', 'SIDECHN.PLG', 0x0CE38C54, 0x1000),
            ('steps', 'STEPS.PLG', 0x0CE39C54, 0x4000),
-           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x1A800),
-           ('render', 'RENDER.PLG', 0x0CE58454, 0x3000),
-           ('generator', 'GENERATE.PLG', 0x0CE5B454, 0x6800),
+           ('drums', 'DRUMS.PLG', 0x0CE3DC54, 0x1BC00),
+           ('render', 'RENDER.PLG', 0x0CE59854, 0x2400),
+           ('generator', 'GENERATE.PLG', 0x0CE5BC54, 0x6000),
            ('convert', 'CONVERT.PLG', 0x0CE61C54, 0x2000))
 # 404Next 3.10, live resample: four rules of 1.07's resampling changed in place, no code added (docs/plans/
 # pattern-render-milestone.md, L1; ADR 0008). Each entry is (address, our halfword). The stock halfwords are checked

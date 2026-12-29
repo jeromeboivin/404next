@@ -44,6 +44,8 @@ struct bv {
     unsigned char st, on, hot;                   /* on: a note is held; hot: the note is accented */
     unsigned char next, nhot;                    /* the note a fade makes way for */
     float pitch, want;                           /* octaves above 1 Hz, now and where it glides to */
+    float bend, bendw, open, openw;              /* played over MIDI, in octaves, now and where they go: the pitch's, and what
+                                                    opens the filter further. Not the sound's: never saved nor rendered */
     float lev, loud, m, mm, fall, cap;           /* the level, and an accent's part in it; the filter's envelope and it smoothed; the pitch's; an accent's
                                                     charge, which the next one finds */
     float f[4], lp;                              /* the filter's stages, and the feedback's low end */
@@ -323,18 +325,20 @@ static __attribute__((noinline)) void bv_render(struct bv *v, float *out, int nb
         v->fall -= v->fall * v->kdrop;
         v->pitch += (v->want - v->pitch) * v->kglide;
         v->cut += (v->cutw - v->cut) * 0.01f;
+        v->bend += (v->bendw - v->bend) * 0.03f;                       /* 3 ms */
+        v->open += (v->openw - v->open) * 0.01f;
         /* An accent opens the filter by its envelope; the more it rings the more by way of a capacitor (147 ms), which the
            next accent finds charged still. */
         am = v->hot ? v->mm * v->acc : 0.0f;
         l *= v->loud;                                                  /* and is louder by its envelope */
         v->loud = 1.0f + (v->diode ? 1.5f : 0.6f) * am;
         v->cap += (am - v->cap) * (BV_BLK / 0.147f);
-        w = v->cut + v->env * v->mm + (1.0f - v->res) * 0.6f * am + v->res * (0.55f * am + 1.0f * v->cap);
+        w = v->cut + v->open + v->env * v->mm + (1.0f - v->res) * 0.6f * am + v->res * (0.55f * am + 1.0f * v->cap);
         w = de_exp2(dm_min(w, 14.1f)) * (0.5f / BV_SR);
         bv_coefs(&c, w, v->diode);
 
         /* the oscillators */
-        w = de_exp2(v->pitch + v->drop * v->fall) * (0.5f / BV_SR);
+        w = de_exp2(v->pitch + v->bend + v->drop * v->fall) * (0.5f / BV_SR);
         for (i = 0; i < 8; i++) x[i] = 0.0f;
         if (v->w1 == BW_SUPER) bv_super(x, v->ph, v->spread, w);
         else {

@@ -47,3 +47,6 @@ path and one address, which was ADR 0007's reason against a second file.
   audio interrupt.
 - Step entry's pitch view took 4 KB from the sidechain's place, which used 2.8 of its 8 KB: 4 KB and 16 KB now. Nothing else moves, and the reserved
   RAM and the versions stay as they are.
+- MIDI for the drums and the bass took 5 KB more: 3 from the render's place and 2 from the generator's, now 9 and 24 KB, and the drums'
+  is 111 KB. The reserved RAM and the versions stay, so a file of an older build does not fit its place and is left out: all the files on
+  the card must be of one build.

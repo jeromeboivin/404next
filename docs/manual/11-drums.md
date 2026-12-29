@@ -176,6 +176,11 @@ sampler's patterns. Do it again to go back to their own tempo (`INT`).
 
 ![Synchronized](images/drums-sync.png)
 
+## Playing by MIDI
+
+A keyboard or a sequencer can play the drums, start them and set their tempo: see
+[Drums and bass by MIDI](16-midi.md) (not released yet).
+
 ## Exchanging with a PO-32
 
 > **Not tried with a real PO-32 yet.**

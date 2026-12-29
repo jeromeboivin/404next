@@ -40,9 +40,9 @@ Code: `crates/four0four-next-machine/src/scif.rs` (the serial port), `midi.rs` (
   file is as deterministic as any other: the trace hash covers it. On the command line, `run --midi <file>`
   starts the file 3.5 s after power-on, which `--midi-at <ms>` changes. `debug` replays the file after every
   reset.
-- **Host ports**: the debugger window lists the host's MIDI inputs (through midir: ALSA sequencer ports on
-  Linux). Messages from the port are handed to the machine once per frame, at the machine time it has reached.
-  So live sessions are not deterministic.
+- **Host ports**: the play window's settings and the debugger window list the host's MIDI inputs (through midir: ALSA
+  sequencer ports on Linux). Messages from the port are handed to the machine between two runs (in the debugger, once
+  per frame), at the machine time it has reached. So live sessions are not deterministic.
 
 ## What 1.07 does with MIDI
 
@@ -66,8 +66,14 @@ Checked in the emulator and against the owner's manual (p. 47–48):
   up gives `oFF`. REC saves it. With Off, clock leaves the tempo alone.
 - **The display**: the Play page shows the tempo of the current pad's sample, not the clock's.
 
+- **Where the bytes go**: the parser holds a pointer to the routine that takes each byte, a word at 0x0C130B0C. `scif0_rxi` calls
+  it with the parser in r4 and the byte in r5. The drums put their own there when their page first opens
+  (`firmware/src/firmware/drums/mpage.h`), and hand on what is not theirs. RXI0 and the audio interrupt are both of level 7: neither
+  breaks into the other.
+- **The setting MIDI SYNC** is the halfword 52 bytes into the block the word at 0x0C13B230 points to: 0 `AUt`, 1 `tMP`, 2 `oFF`.
+
 ## Tests
 
 `crates/four0four-next-machine/tests/midi.rs`: notes to pads, note 46, clock from a MIDI file at 150 and 90 BPM, and
-MIDI SYNC Off. The tests are skipped without `official/`. `scif.rs` and `midi.rs` have unit tests that run
+MIDI SYNC Off. `drums_midi.rs`: the drums and the bass played by MIDI. The tests are skipped without `official/`. `scif.rs` and `midi.rs` have unit tests that run
 everywhere.

@@ -5,7 +5,7 @@
    The keys. The PO-32 has 16 in four columns; here BANK A..D stand for the fourth row: pads 1..12 are keys 1..12 and
    BANK A..D keys 13..16. A column is still a voice. CTRL 1 and CTRL 2 are its two knobs, CTRL 3 the drums' level.
 
-   The bass is the page's other side: bpage.h.
+   The bass is the page's other side: bpage.h. MIDI plays both: mpage.h.
 
    Tasks. The sound is made in the audio interrupt: dr_hook runs 1.07's mixer (or the hook after ours), then dr_mix adds
    the drums to the first stereo bus, where a pad's sound goes: the effects and a resample hear them. The UI task never
@@ -23,6 +23,7 @@
 #include "bass_kit.h"
 #include "extra_kit.h"
 #include "api.h"
+#include "midi.h"
 
 #define BTN_FX1    25            /* FX 1..5 and MFX: 25..30, left to 1.07 */
 #define BTN_RESAMPLE 33
@@ -38,6 +39,9 @@
 #define R_PLAYEV   ((evfn)0x0C0C5384)           /* 1.07's own Play page event */
 #define IN         ((volatile unsigned char *)0x0C179330)      /* the stream object of the input: as OUT, and its
                                                                   blocks counted at word 3 */
+
+typedef int (*bytefn)(void *ctx, int c);
+#define MIDI_BYTE  ((bytefn volatile *)0x0C130B0C)     /* 1.07's MIDI input: what each byte is given to */
 
 #define FRAMES     32            /* a block of the mixer's */
 #define DR_QUIET   500           /* ms after the last change before the file is written */
@@ -68,7 +72,7 @@ static u8 frame[MD_FRAME];
 static float buf[FRAMES];
 unsigned dr_stack[768] __attribute__((aligned(8)));     /* 3 KB: dr_render needs under 1 */
 
-enum { C_PLAY = 1, C_STOP, C_HIT, C_PUNCH, C_TOUCH, C_PATTERN, C_BASS, C_BPUNCH, C_BTOUCH };
+enum { C_PLAY = 1, C_STOP, C_HIT, C_PUNCH, C_TOUCH, C_PATTERN, C_BASS, C_BPUNCH, C_BTOUCH, C_UNBEND };
 static struct { volatile u8 rd, wr; volatile u8 q[32][4]; } cmd;
 
 /* Shared with the interrupt: bytes and words set by one side only. */
@@ -113,49 +117,72 @@ __asm__(
 
 static void md_record(struct md_rx *r, int tag, const u8 *d, int n) { (void)r; md_apply(&N, tag, d, n); }
 
+/* What MIDI is at (mpage.h). */
+enum { ARM_START = 1, ARM_ON, ARM_PAD };         /* they start with the next clock: from the top, from where they stopped, for SUB PAD */
+static struct {
+    struct mi_parse in;
+    struct mi_clock clock;
+    bytefn next;                                 /* 1.07's own reading, and what it is called with */
+    void *ctx;
+    int ticks;                                   /* this block's, by the clock; -1: at the drums' own tempo */
+    u16 at;                                      /* the tick they go on from */
+    volatile u8 page, arm;                       /* the drums' page is on; ARM_, 0 none */
+    volatile u8 n, wstep;                        /* the notes held, in order; the step the last one was written on + 1, */
+    u8 held[8], wpat, wbar;                      /* its pattern, and E.bar then */
+} mi;
+static struct { volatile u8 rd, wr; volatile u8 q[64][4]; } mq;        /* what came, for mi_run */
+static void mi_run(void);
+static void dr_go(void);
+static void dr_halt(void);
+
 /* A hit played by hand goes into the pattern, on the nearest step. */
-static void dr_punch(int snd) {
+static __attribute__((noinline)) void dr_punch(int snd, int hot) {
     struct dr_pattern *p = &B.pat[E.pat];
     int l = snd & 3, now, s, i;
     if (!E.playing || E.tick < 0) return;
     now = E.tick / DR_TICKS;
     s = (E.tick + DR_TICKS / 2) / DR_TICKS & 15;
     if (s != now) E.skip[l] = (u8)(s + 1);                             /* it has just sounded */
-    p->lane[l].trig[s] = (u8)((snd >> 2) << 4 | 1);
+    p->lane[l].trig[s] = (u8)((snd >> 2) << 4 | 1 | (hot ? DR_ACCENT : 0));
     for (i = 0; i < 2; i++) p->lock[i][l] &= (u16)~(1u << s);
-    p->accent[s >> 3] &= (u8)~(1u << (s & 7));
+    if (hot) p->accent[s >> 3] |= (u8)(1u << (s & 7)); else p->accent[s >> 3] &= (u8)~(1u << (s & 7));
     a.changed = 1;
 }
 
-/* A bass note played by hand goes into the line, on the nearest step, a new one. */
-static void dr_bass_punch(int note, int hot) {
+/* A bass note played by hand goes into the line, on the nearest step, a new one: which. */
+static __attribute__((noinline)) int dr_bass_punch(int note, int hot) {
     struct bl_step *x;
     int now, s;
-    if (!E.playing || E.tick < 0) return;
+    if (!E.playing || E.tick < 0) return -1;
     now = E.tick / DR_TICKS;
     s = (E.tick + DR_TICKS / 2) / DR_TICKS & 15;
     if (s != now || E.tick - now * DR_TICKS < (now & 1 ? B.swing * 4 : 0)) E.bass.skip = (u8)(s + 1);     /* it sounds already */
     x = &BB.line[E.pat & 15].step[s];
     x->note = (u8)note; x->len = 1; x->flags = hot ? BL_ACCENT : 0; x->chance = 100;
     a.bassed = 1;
+    return s;
 }
 
-static void dr_command(const volatile u8 *c) {
-    int i;
+static __attribute__((noinline)) void dr_hit(int snd, int vel) { de_sound(&E, snd, vel, 0, 0); de_hit(&E, &E.lane[snd & 3]); }
+/* The chain changed: from its start at the next bar; until then pattern `until` - 1, 0 the one there is. */
+static __attribute__((noinline)) void dr_rechain(int until) {
+    E.chainpos = 255;
+    if (!E.playing) { E.chainpos = 0; E.pat = E.b->chain[0] & 15; }
+    else if (until) E.pat = (u8)(until - 1);
+}
+
+static __attribute__((noinline)) void dr_command(const volatile u8 *c) {
     switch (c[0]) {
-    case C_PLAY: E.bass.mute &= 3; for (i = 0; i < DR_LANES; i++) E.skip[i] = 0; a.step = -1; de_start(&E); break;
-    case C_STOP: E.bass.mute &= 3; de_stop(&E); a.locked = 0; break;
-    case C_PUNCH: dr_punch(c[1]);   /* and is heard */
-    case C_HIT: de_sound(&E, c[1], c[2], 0, 0); de_hit(&E, &E.lane[c[1] & 3]); break;
+    case C_PLAY: dr_go(); break;
+    case C_STOP: dr_halt(); break;
+    case C_PUNCH: dr_punch(c[1], c[2] == 127);   /* and is heard */
+    case C_HIT: dr_hit(c[1], c[2]); break;
     case C_TOUCH: de_touch(&E, c[1] == 255 ? -1 : c[1]); break;
-    case C_PATTERN:                              /* the chain changed: from its start at the next bar */
-        E.chainpos = 255;
-        if (!E.playing) { E.chainpos = 0; E.pat = E.b->chain[0] & 15; }
-        else if (c[1]) E.pat = (u8)(c[1] - 1);   /* until then */
-        break;
+    case C_PATTERN: dr_rechain(c[1]); break;
     case C_BPUNCH: dr_bass_punch(c[1], c[2]);    /* and is heard */
-    case C_BASS: if (!E.playing) E.bass.line = E.pat; bl_hand(&E.bass, c[1], c[2]); break;
+    case C_BASS: if (!E.playing) E.bass.line = E.pat; bl_hand(&E.bass, c[1], c[2], 0); break;
     case C_BTOUCH: E.bass.dirty = 1; break;
+    case C_UNBEND: E.bass.v.bendw = 0.0f; break;
     }
 }
 
@@ -228,6 +255,7 @@ static void dr_mix(int block, int n) {
     short *out = (short *)block;
     float g = (float)(int)B.level * UNIT;
     int i, v, t;
+    mi_run();
     if (cap.on) { cap_mix(out, n); return; }
     if (a.made) { a.made = 0; de_touch(&E, -1); }
     while (cmd.rd != cmd.wr) { dr_command(cmd.q[cmd.rd & 31]); cmd.rd++; }
@@ -235,6 +263,7 @@ static void dr_mix(int block, int n) {
     if (a.sending) modem_send(n);
     else {
         t = dr_follow();
+        if (t < 0) t = mi.ticks;
         de_render(&E, buf, n >> 2, g, t);
         dr_record();
     }
@@ -249,7 +278,7 @@ static void dr_mix(int block, int n) {
 }
 
 static int dr_busy(void) {
-    return cmd.rd != cmd.wr || cap.on || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
+    return cmd.rd != cmd.wr || mq.rd != mq.wr || mi.arm || cap.on || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
 }
 
 /* Pads read from the card, drums and a bass can take all the time between them: the panel's task gets next to none, and the buttons
@@ -384,6 +413,17 @@ static void clear_pattern(struct dr_pattern *p) {
 
 #include "bpage.h"
 
+/* CTRL 1 and 2, as a sound's pitch, 15 semitones each way, and morph keep them. */
+static u8 pitch_of(int v) {
+    static const u8 semi[31] = { 0, 9, 17, 26, 34, 43, 51, 60, 68, 77, 85, 94, 102, 111, 119, 128, 137, 145, 154, 162, 171,
+                                 179, 188, 196, 205, 213, 222, 230, 239, 247, 255 };
+    return semi[(v * 31) >> 7];
+}
+static u8 morph_of(int v) { return (u8)(v * 2 + (v >> 6)); }
+
+#define BUSY (u.bn >= 3 || u.xfer)               /* the patterns are being made into a pad, or sent: nothing changes them */
+#include "mpage.h"
+
 static void key_down(int k) {
     struct dr_pattern *p = cur();
     int l = a.sel & 3, i;
@@ -461,6 +501,7 @@ static void key_up(int k) {
 }
 
 static void set_bpm(int n) {
+    if (mi_leads()) { say(num(' ', B.bpm)); return; }                  /* it is the MIDI clock's */
     B.bpm = (u8)(n < 60 ? 60 : n > 240 ? 240 : n);
     changed();
     say(num(' ', B.bpm));
@@ -478,9 +519,7 @@ static void tap(void) {
 
 /* CTRL 1 and 2: a sound's pitch, in semitones, 15 each way, and morph; or a step's own. */
 static void knob(int which, int v) {
-    static const u8 semi[31] = { 0, 9, 17, 26, 34, 43, 51, 60, 68, 77, 85, 94, 102, 111, 119, 128, 137, 145, 154, 162, 171,
-                                 179, 188, 196, 205, 213, 222, 230, 239, 247, 255 };
-    int s = (v * 31) >> 7, x = which ? v * 2 + (v >> 6) : semi[s];
+    int s = (v * 31) >> 7, x = which ? morph_of(v) : pitch_of(v);
     struct dr_pattern *p = cur();
     if (u.write && u.step >= 0 && here(u.step)) {
         p->lane[a.sel & 3].pm[u.step][which] = (u8)x;
@@ -541,6 +580,7 @@ static void leave(void) {
     static const u8 ids[] = { LED_REC, LED_SUBPAD, LED_EXT, LED_PTN, LED_BPM, LED_HOLD, LED_RESAMPLE, LED_ACC, LED_LOFI };
     int i;
     xfer_stop();
+    mi_leave();
     b_silence();
     a.fxrec = a.knobrec = 0;
     E.hold = 0; E.mute = 0;
@@ -556,6 +596,7 @@ static int dr_event(void *page, struct event *e) {
         if (v < 0) v = 0;
         if (u.bn) { if (u.bsound != 1 && u.bn < 3 && id == KNOB_CTRL1) { u.bars = 1 << (v >> 5); say(num('N', u.bars)); } return 0; }
         if (u.xfer) return 0;
+        if (R_HELD(BTN_CHANNEL)) { if (id == KNOB_CTRL3) mi_channel(v); return 0; }
         if (b_here() && !(R_HELD(BTN_BPM) && id != KNOB_CTRL3)) b_knob(id, v);
         else if (id == KNOB_CTRL3) { B.level = (u8)v; changed(); say(num('L', (v * 100 + 63) >> 7)); }
         else if (R_HELD(BTN_BPM)) {
@@ -616,6 +657,7 @@ static int dr_event(void *page, struct event *e) {
         else if (R_HELD(BTN_ACC)) xfer_receive();
         break;
     case BTN_TAP: tap(); break;
+    case BTN_CHANNEL: mi_channel(-1); break;
     case BTN_MARK:
         if (H->plugin(PG_GENERATE)) { leave(); H->go(PG_GENERATE); }
         break;
@@ -668,7 +710,7 @@ static void leds(void) {
     led(LED_SUBPAD, E.playing);
     led(LED_EXT, u.xfer ? 2 : 0);
     led(LED_PTN, B.nchain > 1);
-    led(LED_BPM, B.follow);
+    led(LED_BPM, B.follow ? 1 : mi_leads() ? 2 : 0);
     led(LED_HOLD, E.fx != 0);
     led(LED_RESAMPLE, 0);
     led(LED_LOFI, bp.side);
@@ -721,7 +763,7 @@ static int dr_refresh(void *page) {
 
 static void dr_open(void) {
     int i;
-    if (!u.hooked) { H->mix_link(&dr_link); u.hooked = 1; }
+    if (!u.hooked) { H->mix_link(&dr_link); mi_hook(); u.hooked = 1; }
     for (i = 0; i < (int)sizeof u.led; i++) u.led[i] = 0;
     u.req = *REQ_PTR;
     *REQ_PTR = dr_request;
@@ -731,6 +773,7 @@ static void dr_open(void) {
     bp.side = 0; bp.step = -1; bp.n = bp.hear = 0;
     bp.lofi = 1;
     if (!bp.note) { bp.note = 36; bp.base = 36; }  /* C2 */
+    mi.page = 1;
     ME(me_open();)
 }
 
@@ -1064,6 +1107,8 @@ static void fast_load(void) {
 
 static int dr_init(const struct host *h) {
     if (u.hooked) H->mix_unlink(&dr_link);       /* after a Backup Load: silent meanwhile */
+    mi.clock.on = mi.arm = 0;
+    mi.at = 0;
     fast_load();                                 /* first: the FPU's stack is there too */
     H = h;
     load();
@@ -1087,9 +1132,10 @@ static int api_pattern(void) { return E.pat & 15; }
 static int api_sounds(int k) { return E.lane[k & 3].snd == k && de_sounds(&E, k & 3); }
 static unsigned api_clock(void) { return a.clock; }
 static void api_keep(const struct dr_bank *b, int chain) {
-    u8 n = B.nchain;
+    u8 n = B.nchain, ch = B.midi;
     copy(&B, b, chain ? (int)sizeof B : (int)sizeof B - DR_CHAIN);
     if (!chain) B.nchain = n;
+    B.midi = ch;
     put(C_TOUCH, 255, 0);
     changed();
 }
