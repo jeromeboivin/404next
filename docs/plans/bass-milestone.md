@@ -3,9 +3,8 @@
 A bass synthesizer in the drums plugin: a line of 16 steps for each of the drums' 16 patterns. What it does for the player is in
 [the manual](../manual/15-bass.md). This is how it is built, what was checked, and what was not.
 
-**State, 2026-12-29:** built, and run twice on an SP-404A by [a test robot](hardware-test-bass.md): the sound is right, and what the first run
-found is corrected, but for the buttons that stop answering with 12 pads. That is corrected again since, in the emulator. **Not judged by
-ear yet.**
+**State, 2026-12-29:** built, and run three times on an SP-404A by [a test robot](hardware-test-bass.md): what the first two runs found is
+corrected, and all 30 checks are good in the third. **Not judged by ear yet.**
 
 ## Where it is
 
@@ -76,7 +75,9 @@ SP-404A (2026-12-29), 1.07's mixer included, beside what the model gave for the 
   was left: four seconds of the panel's took three to eight minutes. The drums now watch whether the panel's task gets its turn (`dr_guard`,
   `drums.c`): after a second and more with hardly any, the bass goes silent until the next start. If that isn't enough, the drums stop. The
   display says `CPU`. **The first guard didn't act on the SP-404A**: the panel was still scanned about once a second, and the guard took the
-  timer's task for a sign of life too. The second one looks at the panel's own flag.
+  timer's task for a sign of life too. The second one looks at the panel's own flag, and
+  acts there: four seconds take 4.5 to 4.7. **So with 12 pads and the heaviest drums there is no bass.** How many pads leave room for one
+  isn't known.
 - **A dry render** takes the time it needs, but held the audio interrupt off for 32 frames at a time: 119 blocks lost, and holes in a pad that
   played. It now does 4 at a time: 0.79 ms at most from one block to the next in the emulator, 1.08 before.
 - **A render through an effect** played the bass and drums as they were made, and failed (`Err`) with the heaviest: one lost block ends it. They
@@ -100,10 +101,11 @@ SP-404A (2026-12-29), 1.07's mixer included, beside what the model gave for the 
 
 - **On the SP-404A, second run:** no block lost in any render, dry or through an effect, the latest 0.28 ms late; a pad that plays stays pure
   through a render; the heaviest pattern through the delay; an acid line live, the same as on the pad.
+- **On the SP-404A, third run:** all 30 checks, the guard and the generator beside the bass among them.
 
 ## Not checked
 
-- The guard's second version on a sampler: the third run of the robot. The other corrections passed the second one.
+- With how many pads the bass has to go silent: only none and 12 were tried.
 - The sounds, by a musician's ear.
 
 ## Left for later

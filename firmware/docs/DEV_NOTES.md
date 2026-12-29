@@ -3649,7 +3649,7 @@ generator makes is never the same twice, so its checks compare the machine's rec
     bass, which takes longer. `h_import` now lets that tick pass first, 20 ms. None in 24 renders since;
     `a_render_leaves_the_sound_alone` (`tests/bass.rs`) watches it.
 
-## The bass's test, two runs (SP-404A, 2026-12-29)
+## The bass's test, three runs (SP-404A, 2026-12-29)
 
 Figures and corrections: [`docs/plans/bass-milestone.md`](../../docs/plans/bass-milestone.md), "The processor's time". What it taught about 1.07:
 
@@ -3658,7 +3658,9 @@ Figures and corrections: [`docs/plans/bass-milestone.md`](../../docs/plans/bass-
 - **The buttons can be dead without the lower tasks being so.** The timer's task (8) also holds the panel's (10) up, with the plugins' ticks, and
   on the SP-404A the panel was still scanned once in 0.4 to 1.3 s: a guard that took any task from 8 down for a sign of life never acted.
   1.07 sets bit 2 of the panel task's flags every 10 ms to have it scan; the bit still set, block after block, tells. When the sample task holds
-  everything, what sets the flag is held up too, so both signs are needed. The robot's clock now writes down whose time it was.
+  everything, what sets the flag is held up too, so both signs are needed. The robot's clock now writes down whose time it was:
+  with 12 pads and the heaviest drums, once the bass is silent, the sample task has 57 to 59 blocks in 100, the panel or nobody 40, and the flag waits
+  in 21. Without pads: 0, 99 and at most 1.
 - **Each pad with a sample keeps some 600 bytes of 1.07's heap, from the moment it is loaded or made.** Made while something large is there, it can
   land under it and leave the heap in two pieces. The robot did that: it had a pad made while its own recording took 132 KB, and the
   generator, which needs 723 KB in one piece, said `FUL`. A render gives its memory back before its pad is opened, so by hand it doesn't happen. (The

@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-Tested on the computer and in the emulator, and twice on an SP-404A; what was corrected since, in the emulator only. The version screen still shows `3.20`.
+Tested on the computer, in the emulator and by a robot on an SP-404A. The version screen still shows `3.20`.
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a

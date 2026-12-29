@@ -13,7 +13,10 @@ the delay failed; the first note of an acid line depended on what had played bef
 and a bass: the guard didn't act, and is corrected. `FUL` again on the generator: the robot's own doing, which had a pad made while its recording
 was in memory. The generator now comes before that, as part 13.
 
-**Third run:** not done yet. Only `DRUMS.PLG` has changed, on the card: no update to install.
+**Third run, 2026-12-29:** `End`, all 30 checks good. With 12 pads four seconds now take 4.5 to 4.7, with the drums alone as with a bass: the guard had
+silenced each bass before the measure began. The generator has 812 KB in one piece, of the 723 it needs.
+
+**Left:** section 3, by ear.
 
 The machine gets an update: the bass takes 12 KB more of the memory that 3.20 leaves to 1.07. The way back to 3.20 is planned for. The
 version screen shows `3.20` with both: this build has no number of its own.
