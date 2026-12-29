@@ -7,9 +7,13 @@ script and a meter for the processor's load. What it can't do is say what sounds
 **First run, SP-404A, 2026-12-29:** `E 2`. The sound is right: on a pad, the bass is the emulator's to the bit. Four faults: no button answered
 while 12 pads, the heaviest drums and a bass played, for up to seven minutes; blocks lost during renders; the heaviest render through
 the delay failed; the first note of an acid line depended on what had played before. All are corrected
-([The processor's time](bass-milestone.md#the-processors-time)). `FUL` in part 12 was the script's own fault.
+([The processor's time](bass-milestone.md#the-processors-time)).
 
-**Second run:** not done yet. Only `DRUMS.PLG` has changed, on the card: no update to install.
+**Second run, 2026-12-29:** `E 1`. Renders, dry and through the delay, and the acid line are right. The buttons still didn't answer with 12 pads
+and a bass: the guard didn't act, and is corrected. `FUL` again on the generator: the robot's own doing, which had a pad made while its recording
+was in memory. The generator now comes before that, as part 13.
+
+**Third run:** not done yet. Only `DRUMS.PLG` has changed, on the card: no update to install.
 
 The machine gets an update: the bass takes 12 KB more of the memory that 3.20 leaves to 1.07. The way back to 3.20 is planned for. The
 version screen shows `3.20` with both: this build has no number of its own.
@@ -46,7 +50,8 @@ If nothing moves for two minutes, switch off and run `python3 card.py`.
 | 7, 8 | A line written on the page, note, length, chance, accent, slide; the mute |
 | 9 | A pad goes on without a hole while a render is made |
 | 10, 11 | Renders through the delay and the filter: their length, where they start, no block lost |
-| 12 | With the effects off a render is dry again; the generator leaves the bass alone; the memory; silence |
+| 12 | With the effects off a render is dry again; silence |
+| 13 | Between 8 and 9: the generator opens, plays and closes beside the bass; the memory |
 
 ## 3. To listen to yourself (15 min)
 

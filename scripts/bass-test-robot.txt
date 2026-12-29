@@ -196,6 +196,29 @@ else
   quiet
 end
 
+part 13                         # before part 9: the generator, which must leave the bass alone. It needs 723 KB in one piece. 1.07 keeps some
+                                # 600 bytes for each pad's file, and part 9 has a pad made while the robot's recording takes 132 KB: it
+                                # can leave the memory in two pieces
+side B b14
+heap 1
+press LOFI
+wait 500
+press MARK
+until P14 20000
+press SUB
+wait 3000
+press SUB
+wait 1000
+press CANCEL
+wait 1500
+heap 2
+leave
+else
+  press CANCEL CANCEL
+  leave
+  quiet
+end
+
 part 9                          # a steady tone, read from the card, while a render is made
 press B A 1                     # B first: a bank's button pressed again goes to F to J
 wait 1000
@@ -263,21 +286,9 @@ else
   switch FILTER
 end
 
-part 12                         # both effects off: dry again, with a sound part 7 left alone. Then the generator, which must leave the bass alone
+part 12                         # both effects off: dry again, with a sound part 7 left alone
 side B b14
-heap 1
 alone 11 b11
-press LOFI
-wait 500
-press MARK
-until P14 20000
-press SUB
-wait 3000
-press SUB
-wait 1000
-press CANCEL
-wait 1500
-heap 2
 leave
 wait 1000
 peak 1 500

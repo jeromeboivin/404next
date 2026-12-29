@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use four0four_next_machine::Machine;
-use four0four_next_machine::card::{Card, DEFAULT_SIZE};
+use four0four_next_machine::card::Card;
 use four0four_next_machine::clock::ms;
 use four0four_next_machine::machine::Stop;
 use four0four_next_machine::operate::{display, lit, power_on, wait};
@@ -458,7 +458,8 @@ fn watched(m: &mut Machine, millis: u64) {
 /// The test robot (`firmware/src/firmware/robot/robot.c`) on this card, opened as its owner does, until it says it is over:
 /// what it showed, and the card's content afterwards. The effects are on only while FILTER+DRIVE or DELAY is lit: they are slow here.
 fn robot(build: &Build, from: &Path, out: &Path, latency: u64) {
-    let mut m = on(build, Card::from_dir(from, DEFAULT_SIZE).unwrap());
+    // 16 GB: 1.07 keeps some 4 KB of memory more for each GB.
+    let mut m = on(build, Card::from_dir(from, 16 << 30).unwrap());
     m.bus.sdhi.latency = ms(1) * latency / 1000;
     let m = &mut m;
     let start = m.bus.now;

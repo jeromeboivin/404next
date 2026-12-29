@@ -226,6 +226,7 @@ class Notes:
         data = path.read_bytes() if path.is_file() else b""
         self.there = data[:4] == b"RBO1" and len(data) > 8
         self.parts, self.failed, self.levels, self.clocks, self.loads, self.heap, self.ended, self.stopped = [], {}, {}, {}, {}, {}, False, False
+        self.tasks = {}
         for i in range(8, len(data) - 7, 8):
             op, a, n, v = struct.unpack(">BBHI", data[i:i + 8])
             if op == 10:
@@ -236,6 +237,8 @@ class Notes:
                 self.clocks.setdefault(a, []).append(v)
             elif op == 17:
                 self.loads.setdefault(a, []).append(v)
+            elif op == 18:
+                self.tasks.setdefault(a, []).append(v)
             elif op == 15:
                 self.heap[a] = v
             elif op == 13 and a:

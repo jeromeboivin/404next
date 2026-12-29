@@ -3649,15 +3649,23 @@ generator makes is never the same twice, so its checks compare the machine's rec
     bass, which takes longer. `h_import` now lets that tick pass first, 20 ms. None in 24 renders since;
     `a_render_leaves_the_sound_alone` (`tests/bass.rs`) watches it.
 
-## The bass's test, first run (SP-404A, 2026-12-29)
+## The bass's test, two runs (SP-404A, 2026-12-29)
 
 Figures and corrections: [`docs/plans/bass-milestone.md`](../../docs/plans/bass-milestone.md), "The processor's time". What it taught about 1.07:
 
 - **The task that runs:** its priority is the byte at `0x0CDB06E8` (1 samples, 3 card, 8 timer, 10 panel, 11 nobody). Read in the audio interrupt
   it tells who has the time: 11 in 95 blocks of 100 when all is well, 1 in all of them when the buttons are dead.
-- **A pad that plays keeps some 550 bytes of 1.07's heap, taken from the top down.** One that starts while something large is there (a render's
-  memory, the robot's recording) lands under it, and leaves the heap in two pieces until it stops. The generator, which needs 723 KB in
-  one piece, then says `FUL`. That was the robot's doing, a looped pad left on; it can happen by hand, and stopping the pads is the cure.
+- **The buttons can be dead without the lower tasks being so.** The timer's task (8) also holds the panel's (10) up, with the plugins' ticks, and
+  on the SP-404A the panel was still scanned once in 0.4 to 1.3 s: a guard that took any task from 8 down for a sign of life never acted.
+  1.07 sets bit 2 of the panel task's flags every 10 ms to have it scan; the bit still set, block after block, tells. When the sample task holds
+  everything, what sets the flag is held up too, so both signs are needed. The robot's clock now writes down whose time it was.
+- **Each pad with a sample keeps some 600 bytes of 1.07's heap, from the moment it is loaded or made.** Made while something large is there, it can
+  land under it and leave the heap in two pieces. The robot did that: it had a pad made while its own recording took 132 KB, and the
+  generator, which needs 723 KB in one piece, said `FUL`. A render gives its memory back before its pad is opened, so by hand it doesn't happen. (The
+  looped pad blamed after the first run had nothing to do with it.) The drums' loops of noise are kept as well, made in the first seconds
+  after their page opens.
+- **1.07 keeps more memory for a larger card**, in the emulator: 1,217 KB free on 4 GB, 1,172 on 16, 1,113 on 32. With 32 GB and nearly all the 120
+  pads full, the generator could lack room: not tried.
 - **The emulator forgives late blocks:** it keeps the WSP's requests, where the chip loses them. So a test must look at how late a block is, not only
   whether one is lost. `Machine::slowness` makes its processor slower: at 130 a render's lost blocks appear, from 165 the dead buttons.
 - **A converted sound that is cut at full scale** was counted as loud as before the cut, so its plain hits came out too soft

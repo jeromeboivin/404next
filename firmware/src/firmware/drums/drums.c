@@ -83,7 +83,7 @@ static struct {
     unsigned seqt, inn;          /* 1.07's sequencer tick, and the input's block count, last seen */
     int idle, locked;            /* blocks since that tick moved; the drums run on it */
     int step;                    /* the last step seen */
-    int starved;                 /* blocks in which the buttons' task and those near it had no time */
+    int starved;                 /* blocks in which the panel waited to be scanned */
     volatile u8 shed;            /* 1: something was silenced for it, not shown yet */
 } a;
 
@@ -252,13 +252,17 @@ static int dr_busy(void) {
     return cmd.rd != cmd.wr || cap.on || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
 }
 
-/* Pads read from the card, drums and a bass can take all the time between them: 1.07's sample task then never ends, the panel's
-   gets none, and no button answers any more (12 pads and the heaviest patterns, on the SP-404A). The priority of the task
-   that each block interrupts tells: the timer's is 8, the panel's 10, and 11 is nobody. After a second with hardly any of
-   those the bass goes silent until the next start; if that isn't enough, the drums stop. */
-#define TASK_NOW (*(const volatile u8 *)0x0CDB06E8)
+/* Pads read from the card, drums and a bass can take all the time between them: the panel's task gets next to none, and the buttons
+   take seconds to answer (12 pads and the heaviest patterns, on the SP-404A). The priority of the task each block interrupts tells:
+   the timer's is 8, the panel's 10, and 11 is nobody. The timer's may be the one that holds the panel up: the flag that has the panel
+   scanned every 10 ms then waits. After a second and more with hardly a scan the bass goes silent until the next start; if that
+   isn't enough, the drums stop. */
+#define TASK_NOW   (*(const volatile u8 *)0x0CDB06E8)
+#define W(a)       (*(const volatile unsigned *)(a))
+#define PANEL_FLAG (W(0x0CDB0898u + 4 * W(0x0C138E2Cu + 24 * W(0x0CDB24D4u + 40) + 8)) + 4)      /* 1.07's own way there, 0x0C0EE4F4 */
+#define SCAN_DUE   4u
 static void dr_guard(void) {
-    if (TASK_NOW >= 8) { a.starved = a.starved > 32 ? a.starved - 32 : 0; return; }
+    if (TASK_NOW >= 10 || (TASK_NOW >= 8 && !(W(PANEL_FLAG) & SCAN_DUE))) { a.starved = a.starved > 8 ? a.starved - 8 : 0; return; }
     if (++a.starved < 1378) return;
     a.starved = 0;
     if (!E.playing) return;

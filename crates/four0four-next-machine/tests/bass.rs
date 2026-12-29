@@ -455,6 +455,17 @@ fn a_render_never_holds_the_sound_up() {
 /// and the panel's gets no time. The drums give way, say so, and the buttons answer again.
 #[test]
 fn the_drums_give_way_before_the_buttons_die() {
+    give_way(0);
+}
+
+/// The same with 50 ms to breathe after each 1.2 s, as on the SP-404A: its panel was still scanned, once a second.
+#[test]
+fn the_drums_give_way_when_the_buttons_only_crawl() {
+    give_way(50);
+}
+
+/// `breath`: how long the processor is quick again after each 1.2 s, in ms.
+fn give_way(breath: u64) {
     let Some(mut file) = original() else { return };
     let build = common::build().unwrap();
     let all: Vec<Step> = (0..16).map(|s| (s, 48, 1, 0, 100)).collect();
@@ -484,7 +495,16 @@ fn the_drums_give_way_before_the_buttons_die() {
     with(&mut m, "PATTERN SELECT", &["6"]);
     m.slowness = 185;
     tap(&mut m, b("SUB PAD")).unwrap();
-    let seen = watch(&mut m, ms(9000)).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        m.slowness = 185;
+        seen.extend(watch(&mut m, ms(1200)).unwrap());
+        if breath > 0 {
+            m.slowness = 20;
+            seen.extend(watch(&mut m, ms(breath)).unwrap());
+        }
+    }
+    m.slowness = 185;
     assert!(seen.iter().any(|d| d.reads("CPU")), "{seen:?}");
     tap(&mut m, b("LO-FI")).unwrap();
     let seen = watch(&mut m, ms(1000)).unwrap();

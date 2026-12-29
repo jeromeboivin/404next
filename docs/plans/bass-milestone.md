@@ -3,8 +3,9 @@
 A bass synthesizer in the drums plugin: a line of 16 steps for each of the drums' 16 patterns. What it does for the player is in
 [the manual](../manual/15-bass.md). This is how it is built, what was checked, and what was not.
 
-**State, 2026-12-29:** built, and run once on an SP-404A by [a test robot](hardware-test-bass.md): the sound is right, and four faults
-came out, corrected since in the emulator. The second run is to come. **Not judged by ear yet.**
+**State, 2026-12-29:** built, and run twice on an SP-404A by [a test robot](hardware-test-bass.md): the sound is right, and what the first run
+found is corrected, but for the buttons that stop answering with 12 pads. That is corrected again since, in the emulator. **Not judged by
+ear yet.**
 
 ## Where it is
 
@@ -19,7 +20,7 @@ came out, corrected since in the emulator. The second run is to come. **Not judg
 `bass.h` and `bline.h` know nothing of the sampler: the same code runs in the tests on the computer.
 
 The bass is not a plugin of its own. It runs on the drums' sequencer, in their share of the audio interrupt, and uses their page and
-their render. The drums' place in memory grew by 12 KB for it ([ADR 0009](../adr/0009-plugins-on-the-card.md)). About 740 bytes of it are left.
+their render. The drums' place in memory grew by 12 KB for it ([ADR 0009](../adr/0009-plugins-on-the-card.md)). About 230 bytes of it are left.
 
 ## The voice
 
@@ -71,10 +72,11 @@ SP-404A (2026-12-29), 1.07's mixer included, beside what the model gave for the 
 | a supersaw | 89 %, 68 | 88 % | **108 %**, 78 | 96 % |
 
 - **Without pads the model holds**, and nothing is lost.
-- **With 12 pads the buttons died.** No sound was lost, but 1.07's sample task, which reads the pads from the card, took all the time that was
-  left: four seconds of the panel's took three to seven minutes. The drums now watch which task each block interrupts (`dr_guard`,
-  `drums.c`): after a second with hardly any time for the tasks from the timer's down, the bass goes silent until the next start. If that
-  isn't enough, the drums stop. The display says `CPU`.
+- **With 12 pads the buttons died.** No sound was lost, but 1.07's sample task, which reads the pads from the card, took nearly all the time that
+  was left: four seconds of the panel's took three to eight minutes. The drums now watch whether the panel's task gets its turn (`dr_guard`,
+  `drums.c`): after a second and more with hardly any, the bass goes silent until the next start. If that isn't enough, the drums stop. The
+  display says `CPU`. **The first guard didn't act on the SP-404A**: the panel was still scanned about once a second, and the guard took the
+  timer's task for a sign of life too. The second one looks at the panel's own flag.
 - **A dry render** takes the time it needs, but held the audio interrupt off for 32 frames at a time: 119 blocks lost, and holes in a pad that
   played. It now does 4 at a time: 0.79 ms at most from one block to the next in the emulator, 1.08 before.
 - **A render through an effect** played the bass and drums as they were made, and failed (`Err`) with the heaviest: one lost block ends it. They
@@ -96,9 +98,12 @@ SP-404A (2026-12-29), 1.07's mixer included, beside what the model gave for the 
   The chances, a line written on the page, the mute, the backup, and the renders through the delay and the filter are right.
 - **With a slower processor in the emulator** (`Machine::slowness`), the machine's faults appear there too, and tests hold their corrections.
 
+- **On the SP-404A, second run:** no block lost in any render, dry or through an effect, the latest 0.28 ms late; a pad that plays stays pure
+  through a render; the heaviest pattern through the delay; an acid line live, the same as on the pad.
+
 ## Not checked
 
-- The four corrections on a sampler: the second run of the robot.
+- The guard's second version on a sampler: the third run of the robot. The other corrections passed the second one.
 - The sounds, by a musician's ear.
 
 ## Left for later

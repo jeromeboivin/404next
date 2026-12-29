@@ -25,7 +25,7 @@ kit.LEFT = ("DRUMS.BIN", "BASS.BIN", "ROBOT.OUT")
 kit.RUN = kit.RUN.replace("about 5 minutes", "about 6 minutes")
 
 BLOCK = 3023.4                                               # the robot's clock, in one block of 32 frames
-ANSWERS = 9000                                               # ms: the drums' guard acts within a second or two
+ANSWERS = 12_000                                             # ms: the drums' guard acts in two steps of a second and a half or more
 LIMIT = 92                                                   # per cent of a block: over it, one was lost on the machine
 BAR = 88_200                                                 # frames: the card's patterns are at 120
 BASS = "404NEXT/BASS.BIN"
@@ -46,6 +46,10 @@ def busy(n, name, may_lose=False):
         if over:
             read += f", over {LIMIT} % {over} times in {blocks}"
         lost, restarts = clock[2], clock[3]
+        tasks = r.notes.tasks.get(n)
+        if tasks and sum(tasks[:3]):             # whose time it was: 1.07's sound, its timer, the buttons or nobody
+            read += "; {:.0f}, {:.0f} and {:.0f} % of the time".format(*(100 * t / sum(tasks[:3]) for t in tasks[:3]))
+            read += f", the buttons waited {100 * tasks[3] / sum(tasks[:3]):.0f} %"
         if clock[0] > ANSWERS:                   # they were 4 s of the robot's, which waits by the panel's own task
             return WRONG, f"{read}; no button answered for {seconds(clock[0] - 4000)}"
         if lost or restarts:
@@ -230,7 +234,8 @@ def t_heap(r):
     a, b = r.notes.heap.get(1), r.notes.heap.get(2)
     if a is None or b is None:
         return NONE, ""
-    need = 192 * 1024 + 40 * 1024                # the render's, through an effect
+    models = sum((kit.HERE / "test/404NEXT" / f).stat().st_size for f in ("GENDRUMS.MDL", "GENPATS.MDL"))
+    need = models + 40 * 1024                    # the generator's: a render through an effect takes 192 KB
     read = f"{min(a, b) / 1024:.0f} KB in one piece, {need / 1024:.0f} needed"
     return (OK if min(a, b) >= need else WRONG), read
 
@@ -257,6 +262,7 @@ kit.TESTS = [
     (6, "Chances over 8 rounds", t_chance),
     (7, "A line written on the page", t_file),
     (8, "Muted, the bass isn't rendered", t_muted),
+    (13, "The generator, and the memory left", t_heap),
     (9, "A steady tone during a render", t_tone),
     (9, "The sound meanwhile", sound_held(10)),
     (10, "Through the delay: acid", through(8, 10, 1, True)),
@@ -265,7 +271,6 @@ kit.TESTS = [
     (11, "Through the filter: two waves", through(10, 11, 2, True)),
     (11, "The sound meanwhile", sound_held(13)),
     (12, "Effects off: dry again", t_dry_again),
-    (12, "Memory left", t_heap),
     (12, "Silence at the end", t_silence),
 ]
 

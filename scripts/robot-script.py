@@ -19,7 +19,7 @@ FONT = {"_": 0, "0": 0x3F, "1": 0x06, "2": 0x5B, "3": 0x4F, "4": 0x66, "5": 0x6D
         "r": 0x50, "S": 0x6D, "t": 0x78, "U": 0x3E, "-": 0x40}
 # Step entry's ratchets, in CTRL 2's order (firmware/src/firmware/steps/steps.h).
 MOTIFS = ("o... o.o. ooo oooo oo.. o..o ooo. oo.o o.oo .o.. ..o. ...o .oo. .o.o ..oo .ooo o.. oo. o.o .o. ..o .oo").split()
-MAX = (0x3000 - 8) // 8
+MAX = (0x3400 - 8) // 8                          # robot.c: IN_MAX
 
 
 def segments(text):
