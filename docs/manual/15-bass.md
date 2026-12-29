@@ -108,6 +108,8 @@ screen, then press the button until it goes off.
 - [Turning the drums into samples and a pattern](11-drums.md#turning-it-into-samples-and-a-pattern) leaves the bass out.
 - The [generator](14-generator.md) never changes the bass, which is silent on its screen.
 - The PO-32 gets the drums only.
+- **`CPU`:** with many pads playing beside busy drums, the processor may not follow. The bass goes silent, and if that is not enough the
+  drums stop, so that the buttons go on answering. Stop some pads and start the drums again.
 
 ## Saving
 

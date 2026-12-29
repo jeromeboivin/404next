@@ -2,13 +2,15 @@
 
 ## Not released yet
 
-Tested on the computer and in the emulator only. The version screen still shows `3.20`.
+Tested on the computer and in the emulator, and once on an SP-404A; what was corrected since, in the emulator only. The version screen still shows `3.20`.
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
   resonant filter, drive and glide. Saved in `/404NEXT/BASS.BIN`, and in the backups.
 - **Drums and bass on a pad:** with one of the sampler's effects on, the sample is made through it, in stereo.
-- **Drums:** a pad that plays while a pattern is put on a pad could have a very short hole. It goes on without one.
+- **Drums:** a pad that plays while a pattern is put on a pad could have very short holes. It goes on without any.
+- **Drums:** with many pads playing, the heaviest patterns could leave no time for the buttons. The bass, then the drums, now give way, and the
+  display shows `CPU`.
 - The files on the card use 188 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
   build.
 

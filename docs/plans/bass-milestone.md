@@ -3,8 +3,8 @@
 A bass synthesizer in the drums plugin: a line of 16 steps for each of the drums' 16 patterns. What it does for the player is in
 [the manual](../manual/15-bass.md). This is how it is built, what was checked, and what was not.
 
-**State, 2026-12-29:** built, tested on the computer and in the emulator. **Not heard on a sampler, and not judged by ear yet.** The
-[test on the machine](hardware-test-bass.md), with a robot, is ready.
+**State, 2026-12-29:** built, and run once on an SP-404A by [a test robot](hardware-test-bass.md): the sound is right, and four faults
+came out, corrected since in the emulator. The second run is to come. **Not judged by ear yet.**
 
 ## Where it is
 
@@ -60,19 +60,26 @@ Known limits:
 
 ## The processor's time
 
-From the emulator's model of the processor, not from a sampler. A block is lost above about 92 % (measured for
-[the drums](drums-performance.md)). The longest output interrupt:
+A block is lost above about 92 % (measured for [the drums](drums-performance.md)). The longest block, and the mean, over four seconds on the
+SP-404A (2026-12-29), 1.07's mixer included, beside what the model gave for the longest:
 
-| Drums' pattern | Bass | No pad | 12 pads ringing |
-|---|---|---|---|
-| 4 | Two waves | 72 % | 82 % |
-| 6, the heaviest | Two waves | 87 % | **94 %** |
-| 6 | Acid | 85 % | 91 % |
-| 6 | Supersaw | 88 % | **96 %** |
+| Drums' pattern 6, the heaviest, and | No pad | Estimated | 12 pads read from the card | Estimated |
+|---|---|---|---|---|
+| no bass | 70 %, 52 | | 84 %, 62 | |
+| two waves | 87 %, 66 | 87 % | **106 %**, 76 | 94 % |
+| acid | 84 %, 64 | 85 % | **107 %**, 74 | 91 % |
+| a supersaw | 89 %, 68 | 88 % | **108 %**, 78 | 96 % |
 
-So the heaviest drum pattern with 12 pads ringing is expected to lose a block now and then while it plays live. A dry render is not
-concerned: it takes the time it needs. A render through an effect has the bass and drums alone, at up to 88 %, and about 2 % more, estimated, for
-the recording.
+- **Without pads the model holds**, and nothing is lost.
+- **With 12 pads the buttons died.** No sound was lost, but 1.07's sample task, which reads the pads from the card, took all the time that was
+  left: four seconds of the panel's took three to seven minutes. The drums now watch which task each block interrupts (`dr_guard`,
+  `drums.c`): after a second with hardly any time for the tasks from the timer's down, the bass goes silent until the next start. If that
+  isn't enough, the drums stop. The display says `CPU`.
+- **A dry render** takes the time it needs, but held the audio interrupt off for 32 frames at a time: 119 blocks lost, and holes in a pad that
+  played. It now does 4 at a time: 0.79 ms at most from one block to the next in the emulator, 1.08 before.
+- **A render through an effect** played the bass and drums as they were made, and failed (`Err`) with the heaviest: one lost block ends it. They
+  are now made half a second ahead, outside the interrupt. The longest block goes from 82 % to 21 % in the emulator. It takes 192 KB of
+  1.07's heap while it lasts, 128 before.
 
 ## Checked
 
@@ -84,12 +91,14 @@ the recording.
 - **The drums without a bass line** give the same bytes as before.
 
 - **By the test robot, in the emulator:** the whole hardware test. It found that a pad that plays could have a hole of up to a block as a render
-  ended, with the drums alone too, but more often with a bass. Corrected in the host's import (`firmware/docs/DEV_NOTES.md`, "The generator's
-  test, and what it found").
+  ended (`firmware/docs/DEV_NOTES.md`, "The generator's test, and what it found").
+- **On the SP-404A, first run:** the acid, two waves and supersaw on a pad are the emulator's to the bit, and what is heard live is the same.
+  The chances, a line written on the page, the mute, the backup, and the renders through the delay and the filter are right.
+- **With a slower processor in the emulator** (`Machine::slowness`), the machine's faults appear there too, and tests hold their corrections.
 
 ## Not checked
 
-- Anything on a sampler: the time, the effect's delay, the card's speed during a render.
+- The four corrections on a sampler: the second run of the robot.
 - The sounds, by a musician's ear.
 
 ## Left for later

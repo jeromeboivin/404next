@@ -3648,6 +3648,18 @@ generator makes is never the same twice, so its checks compare the machine's rec
     during the render then gave two looks in a row: a hole in a pad that plays, in 1 render of 6 with the drums alone and most of them with a
     bass, which takes longer. `h_import` now lets that tick pass first, 20 ms. None in 24 renders since;
     `a_render_leaves_the_sound_alone` (`tests/bass.rs`) watches it.
+
+## The bass's test, first run (SP-404A, 2026-12-29)
+
+Figures and corrections: [`docs/plans/bass-milestone.md`](../../docs/plans/bass-milestone.md), "The processor's time". What it taught about 1.07:
+
+- **The task that runs:** its priority is the byte at `0x0CDB06E8` (1 samples, 3 card, 8 timer, 10 panel, 11 nobody). Read in the audio interrupt
+  it tells who has the time: 11 in 95 blocks of 100 when all is well, 1 in all of them when the buttons are dead.
+- **A pad that plays keeps some 550 bytes of 1.07's heap, taken from the top down.** One that starts while something large is there (a render's
+  memory, the robot's recording) lands under it, and leaves the heap in two pieces until it stops. The generator, which needs 723 KB in
+  one piece, then says `FUL`. That was the robot's doing, a looped pad left on; it can happen by hand, and stopping the pads is the cure.
+- **The emulator forgives late blocks:** it keeps the WSP's requests, where the chip loses them. So a test must look at how late a block is, not only
+  whether one is lost. `Machine::slowness` makes its processor slower: at 130 a render's lost blocks appear, from 165 the dead buttons.
 - **A converted sound that is cut at full scale** was counted as loud as before the cut, so its plain hits came out too soft
   (`bounce_block`, `drums/drums.c`). What goes past full scale is still lost: loud generated drums convert up to about 4 dB softer.
 - **New sounds heard on their accents alone.** The model puts a plain hit (velocity 64) as far under an accent as down to nothing: one new

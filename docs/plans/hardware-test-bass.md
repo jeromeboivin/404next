@@ -4,7 +4,12 @@ A robot does most of it: a file on the card that presses the buttons, listens to
 program on the computer then reads the result. It is the robot of [the generator's test](hardware-test-generator.md), with another
 script and a meter for the processor's load. What it can't do is say what sounds good.
 
-**Result:** not done yet.
+**First run, SP-404A, 2026-12-29:** `E 2`. The sound is right: on a pad, the bass is the emulator's to the bit. Four faults: no button answered
+while 12 pads, the heaviest drums and a bass played, for up to seven minutes; blocks lost during renders; the heaviest render through
+the delay failed; the first note of an acid line depended on what had played before. All are corrected
+([The processor's time](bass-milestone.md#the-processors-time)). `FUL` in part 12 was the script's own fault.
+
+**Second run:** not done yet. Only `DRUMS.PLG` has changed, on the card: no update to install.
 
 The machine gets an update: the bass takes 12 KB more of the memory that 3.20 leaves to 1.07. The way back to 3.20 is planned for. The
 version screen shows `3.20` with both: this build has no number of its own.
@@ -35,7 +40,7 @@ If nothing moves for two minutes, switch off and run `python3 card.py`.
 | Part | What it checks |
 |---|---|
 | 1 | A Backup Save holds `BASS.BIN` |
-| 2, 3 | The processor: the heaviest drums alone, then with two waves, acid and a supersaw; the same while 12 pads ring. In part 3 a lost block is noted, not counted as a failure |
+| 2, 3 | The processor: the heaviest drums alone, then with two waves, acid and a supersaw; the same while 12 pads ring. There the display may show `CPU`, and the bass or the drums stop: that is the guard. The buttons must go on answering |
 | 4, 5 | The bass sounds as in the emulator, as it plays and on a pad. On a pad and alone, it should be the same nearly to the bit |
 | 6 | A chance is drawn again in each round |
 | 7, 8 | A line written on the page, note, length, chance, accent, slide; the mute |

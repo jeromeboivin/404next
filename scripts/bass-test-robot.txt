@@ -214,10 +214,9 @@ else
   press 1
 end
 
-macro switch NAME               # an effect on or off: the button acts on the current pad, which a render changes, so A1 again
-  press B A 1
-  wait 300
-  press 1
+macro switch NAME               # an effect on or off: the button acts on the current pad, which a render changes, so A2 again. It is
+                                # over at once: a pad that plays while a render has its memory leaves that memory in two pieces
+  press B A 2
   wait 500
   press NAME
   wait 500

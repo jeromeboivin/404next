@@ -360,7 +360,10 @@ fn bass(build: &Build, out: &Path) {
         ..Sound::new(pad, audio)
     };
     let names: Vec<String> = (1..=12).map(|n| format!("C{n}")).collect();
-    let mut sounds = vec![looped("A1", tone(220.0, 12, 2, 6000.0))];
+    let mut sounds = vec![
+        looped("A1", tone(220.0, 12, 2, 6000.0)),
+        Sound::new("A2", tone(440.0, 1, 1, 900.0)), // short, to be the current pad
+    ];
     for (i, name) in names.iter().enumerate() {
         sounds.push(looped(name, tone(110.0 + 55.0 * i as f64, 4, 1, 900.0)));
     }

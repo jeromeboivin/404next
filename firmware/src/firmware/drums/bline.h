@@ -84,7 +84,12 @@ static void bl_hand(struct bl *l, int note, int hot) {
 
 static __attribute__((noinline)) void bl_rest(struct bl *l) { l->left = 0; l->slide = 0; if (!l->hand) { l->now = 0; bv_off(&l->v); } }
 
-static void bl_start(struct bl *l) { l->round = 0; l->bar = 0; l->skip = 0; bl_rest(l); }
+/* A line that starts out of silence starts as a render does: nothing is left in the filter from what played before. */
+static void bl_start(struct bl *l) {
+    l->round = 0; l->bar = 0; l->skip = 0;
+    bl_rest(l);
+    if (!bv_active(&l->v)) { bv_init(&l->v); l->dirty = 1; }
+}
 
 /* Tick `tick` of pattern pat, the bar-th since the start. swing: how many ticks late the off steps are; off: another
    column is heard alone. */

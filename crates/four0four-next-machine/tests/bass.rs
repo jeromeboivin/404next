@@ -4,11 +4,13 @@
 
 use four0four_next_machine::Machine;
 use four0four_next_machine::clock::ms;
-use four0four_next_machine::operate::{display, lit, tap, wait, watch};
+use four0four_next_machine::operate::{display, lit, power_on, tap, wait, watch};
 use four0four_next_machine::panel::Display;
 use four0four_next_machine::wav;
 
 mod common;
+#[path = "common/render_kit.rs"]
+mod render_kit;
 use common::drums::*;
 
 const FILE: &str = "/404NEXT/BASS.BIN";
@@ -16,6 +18,8 @@ const LINES: usize = 4 + 16 * 12;
 const LEVEL: usize = LINES + 16 * 68;
 /// 1.07's word for what comes back from the WSP: 0 the input, 2 what is played.
 const ROUTE: u32 = 0x0CDA_A060;
+/// 1.07's audio interrupt, once for each block of 32 frames.
+const BLOCK: u32 = 0x0C09_48D4;
 const ACCENT: u8 = 1;
 const SLIDE: u8 = 2;
 
@@ -418,6 +422,73 @@ fn a_render_leaves_the_sound_alone() {
         println!("{pad}: {} restarts", restarts(&m) - before);
     }
     assert_eq!(restarts(&m), before);
+}
+
+/// Nor does a render make a block of sound late: the machine loses one that comes half a block after its time, which the
+/// emulator forgives. The heaviest drums, with a supersaw.
+#[test]
+fn a_render_never_holds_the_sound_up() {
+    let Some(mut file) = original() else { return };
+    let all: Vec<Step> = (0..16).map(|s| (s, 48, 1, 0, 100)).collect();
+    set(&mut file, 6, 9, &all);
+    let mut m = machine_with(&[("BASS.BIN", &file)]).unwrap();
+    open(&mut m);
+    wait(&mut m, ms(4000)).unwrap();
+    with(&mut m, "PATTERN SELECT", &["6"]);
+    for k in ["RESAMPLE", "3", "RESAMPLE"] {
+        tap(&mut m, b(k)).unwrap();
+    }
+    let (end, mut last, mut worst) = (m.bus.now + ms(1500), m.bus.now, 0);
+    while m.bus.now < end {
+        m.run(end - m.bus.now, &[BLOCK]);
+        if m.cpu.pc == BLOCK {
+            worst = worst.max(m.bus.now - last);
+            last = m.bus.now;
+        }
+    }
+    let worst = worst as f64 / ms(1) as f64;
+    println!("the longest from one block to the next: {worst:.3} ms, of 0.726");
+    assert!(worst < 0.9, "{worst}");
+}
+
+/// Twelve pads read from the card, the heaviest drums and a supersaw, on a slow processor: 1.07's sample task never ends
+/// and the panel's gets no time. The drums give way, say so, and the buttons answer again.
+#[test]
+fn the_drums_give_way_before_the_buttons_die() {
+    let Some(mut file) = original() else { return };
+    let build = common::build().unwrap();
+    let all: Vec<Step> = (0..16).map(|s| (s, 48, 1, 0, 100)).collect();
+    set(&mut file, 6, 9, &all);
+    let names: Vec<String> = (1..=12).map(|n| format!("A{n}")).collect();
+    let sounds: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| render_kit::Sound {
+            looped: true,
+            ..render_kit::Sound::new(
+                name,
+                render_kit::sound(i as u32 + 1, 110.0 + 55.0 * i as f64, 4.0, 1, 900.0),
+            )
+        })
+        .collect();
+    let mut card = render_kit::card(build, &sounds, &[]);
+    card.write_file(FILE, &file).unwrap();
+    let mut m = power_on(&build.update, Some(card), &[]).unwrap();
+    m.bus.wsp.set_effects(false);
+    wait(&mut m, ms(3200)).unwrap();
+    for n in 1..=12 {
+        tap(&mut m, b(&n.to_string())).unwrap();
+    }
+    open(&mut m);
+    wait(&mut m, ms(4000)).unwrap();
+    with(&mut m, "PATTERN SELECT", &["6"]);
+    m.slowness = 185;
+    tap(&mut m, b("SUB PAD")).unwrap();
+    let seen = watch(&mut m, ms(9000)).unwrap();
+    assert!(seen.iter().any(|d| d.reads("CPU")), "{seen:?}");
+    tap(&mut m, b("LO-FI")).unwrap();
+    let seen = watch(&mut m, ms(1000)).unwrap();
+    assert!(seen.iter().any(|d| d.reads("b 6")), "{seen:?}");
 }
 
 /// How far `b` is behind `a`, in frames, -4,000 to 4,000, and how alike they are there, 0 to 1.

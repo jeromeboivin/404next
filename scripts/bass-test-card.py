@@ -25,6 +25,7 @@ kit.LEFT = ("DRUMS.BIN", "BASS.BIN", "ROBOT.OUT")
 kit.RUN = kit.RUN.replace("about 5 minutes", "about 6 minutes")
 
 BLOCK = 3023.4                                               # the robot's clock, in one block of 32 frames
+ANSWERS = 9000                                               # ms: the drums' guard acts within a second or two
 LIMIT = 92                                                   # per cent of a block: over it, one was lost on the machine
 BAR = 88_200                                                 # frames: the card's patterns are at 120
 BASS = "404NEXT/BASS.BIN"
@@ -45,6 +46,8 @@ def busy(n, name, may_lose=False):
         if over:
             read += f", over {LIMIT} % {over} times in {blocks}"
         lost, restarts = clock[2], clock[3]
+        if clock[0] > ANSWERS:                   # they were 4 s of the robot's, which waits by the panel's own task
+            return WRONG, f"{read}; no button answered for {seconds(clock[0] - 4000)}"
         if lost or restarts:
             read += f"; {lost} blocks lost, the sound restarted {restarts} times"
         return (WRONG if (lost or restarts) and not may_lose else OK), read
@@ -227,7 +230,7 @@ def t_heap(r):
     a, b = r.notes.heap.get(1), r.notes.heap.get(2)
     if a is None or b is None:
         return NONE, ""
-    need = 128 * 1024 + 40 * 1024                # the render's, through an effect
+    need = 192 * 1024 + 40 * 1024                # the render's, through an effect
     read = f"{min(a, b) / 1024:.0f} KB in one piece, {need / 1024:.0f} needed"
     return (OK if min(a, b) >= need else WRONG), read
 

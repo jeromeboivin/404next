@@ -47,7 +47,7 @@
 static const char dr_path[] = "/404NEXT/DRUMS.BIN";
 static const char wav_path[] = "/404NEXT/BOUNCE.WAV";
 static const char t_ful[] = "FUL", t_prt[] = "PRT", t_ejc[] = "EJC", t_rep[] = "REP", t_snd[] = "SND", t_rdy[] = "RDY",
-                  t_ok[] = "DON", t_err[] = "ERR", t_end[] = "END", t_clr[] = "CLR", t_cpy[] = "CPY", t_fol[] = "SYN",
+                  t_ok[] = "DON", t_err[] = "ERR", t_cpu[] = "CPU", t_end[] = "END", t_clr[] = "CLR", t_cpy[] = "CPY", t_fol[] = "SYN",
                   t_own[] = "INT", t_bnc[] = "BNC";
 /* The display has no K, V, W or X, and one letter for M and N. */
 static const char fx_name[16][4] = { "LO ", "DST", "LNG", "DLY", "LFO", "EQ ", "PHR", "UP ", "NOI", "6-8", "TRI", "RPT",
@@ -83,6 +83,8 @@ static struct {
     unsigned seqt, inn;          /* 1.07's sequencer tick, and the input's block count, last seen */
     int idle, locked;            /* blocks since that tick moved; the drums run on it */
     int step;                    /* the last step seen */
+    int starved;                 /* blocks in which the buttons' task and those near it had no time */
+    volatile u8 shed;            /* 1: something was silenced for it, not shown yet */
 } a;
 
 /* ------------------------------------------------------------------ the audio interrupt */
@@ -141,8 +143,8 @@ static void dr_bass_punch(int note, int hot) {
 static void dr_command(const volatile u8 *c) {
     int i;
     switch (c[0]) {
-    case C_PLAY: for (i = 0; i < DR_LANES; i++) E.skip[i] = 0; a.step = -1; de_start(&E); break;
-    case C_STOP: de_stop(&E); a.locked = 0; break;
+    case C_PLAY: E.bass.mute &= 3; for (i = 0; i < DR_LANES; i++) E.skip[i] = 0; a.step = -1; de_start(&E); break;
+    case C_STOP: E.bass.mute &= 3; de_stop(&E); a.locked = 0; break;
     case C_PUNCH: dr_punch(c[1]);   /* and is heard */
     case C_HIT: de_sound(&E, c[1], c[2], 0, 0); de_hit(&E, &E.lane[c[1] & 3]); break;
     case C_TOUCH: de_touch(&E, c[1] == 255 ? -1 : c[1]); break;
@@ -170,7 +172,7 @@ static int dr_follow(void) {
     }
     a.idle = 0;
     if (a.locked && d < 24) return (int)d * 2;
-    if (!E.playing) de_start(&E);                                      /* it started, or jumped */
+    if (!E.playing) { E.bass.mute &= 3; de_start(&E); }                /* it started, or jumped */
     a.locked = 1;
     x = (int)(t * 2 % DR_BAR);
     if (x > 12) { E.tick = x - 1; return 1; }
@@ -249,6 +251,21 @@ static void dr_mix(int block, int n) {
 static int dr_busy(void) {
     return cmd.rd != cmd.wr || cap.on || E.playing || a.sending || a.receiving || E.fx || E.hold || B.follow || de_active(&E) || bv_active(&E.bass.v);
 }
+
+/* Pads read from the card, drums and a bass can take all the time between them: 1.07's sample task then never ends, the panel's
+   gets none, and no button answers any more (12 pads and the heaviest patterns, on the SP-404A). The priority of the task
+   that each block interrupts tells: the timer's is 8, the panel's 10, and 11 is nobody. After a second with hardly any of
+   those the bass goes silent until the next start; if that isn't enough, the drums stop. */
+#define TASK_NOW (*(const volatile u8 *)0x0CDB06E8)
+static void dr_guard(void) {
+    if (TASK_NOW >= 8) { a.starved = a.starved > 32 ? a.starved - 32 : 0; return; }
+    if (++a.starved < 1378) return;
+    a.starved = 0;
+    if (!E.playing) return;
+    a.shed = 1;
+    if (E.b == &B && E.bass.b && !E.bass.mute) E.bass.mute |= 4;
+    else { de_stop(&E); a.locked = 0; }
+}
 #ifdef DRUMS_MEASURE             /* a test build, with a stopwatch: ../drumtest */
 #define ME(x) x
 static struct mixhook dr_link;
@@ -258,6 +275,7 @@ static struct mixhook dr_link;
 __attribute__((used, noinline)) static void dr_hook(void *voices, int n) {
     dr_link.next(voices, n);
     a.clock += (unsigned)n;
+    dr_guard();
     if (dr_busy()) dr_fp(dr_mix, (int)(*(volatile unsigned *)(OUT + 4) + ((unsigned)OUT[0] << 10)), n);
 }
 #endif
@@ -658,6 +676,7 @@ static int dr_refresh(void *page) {
     (void)page;
     if (a.changed) { a.changed = 0; changed(); }
     if (a.bassed) { a.bassed = 0; b_changed(); }
+    if (a.shed) { a.shed = 0; say(t_cpu); }
     b_refresh();
     a.fxrec = (u8)(u.write && E.playing && R_HELD(BTN_HOLD));
     if (u.xfer == 1 && !a.sending) { u.xfer = 0; say(t_ok); }
@@ -742,28 +761,27 @@ static void save(void) {
 #define SHORTEST 8192            /* frames, with silence after: 1.07's import refuses a sample of a few hundredths of a second */
 static struct { short *w; int n, left, pre, at; u8 bar; struct dr_take *one; } bo;     /* one: the sound alone, or 0; at: its
                                                                                           frames so far */
+/* One piece of 4 frames a call: the audio interrupt waits no longer than that, or a pad that plays would lose blocks. */
 static void bounce_block(int x, int y) {
     float g = (float)(int)B.level * LOUD;
-    int i, b, v;
+    int i, v;
     (void)x; (void)y;
-    for (b = 0; b < 8 && bo.left; b++) {
-        for (i = 0; i < 4; i++) buf[i] = 0.0f;
-        bo.bar = E2.bar;
-        de_render(&E2, buf, 1, g, -1);
-        if (bo.one) { bo.at += 4; if (!de_active(&E2) && bo.at >= SHORTEST) bo.left = 0; }
-        else if (E2.bar != bo.bar) {                                   /* this block begins a bar */
-            if (bo.pre) bo.pre = 0;
-            else if (!--bo.left) break;
-        }
-        if (bo.pre) continue;
-        for (i = 0; i < 4; i++) {
-            if (E2.bass.b) buf[i] = bend(buf[i]);
-            v = (int)buf[i];
-            if (bo.one && (v < 0 ? -v : v) > bo.one->peak) bo.one->peak = v < 0 ? -v : v;
-            v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
-            bo.w[bo.n++] = (short)v;
-            if (bo.one) bo.one->loud += (unsigned)(v < 0 ? -v : v) >> 4;             /* as loud as the file is */
-        }
+    for (i = 0; i < 4; i++) buf[i] = 0.0f;
+    bo.bar = E2.bar;
+    de_render(&E2, buf, 1, g, -1);
+    if (bo.one) { bo.at += 4; if (!de_active(&E2) && bo.at >= SHORTEST) bo.left = 0; }
+    else if (E2.bar != bo.bar) {                                       /* this piece begins a bar */
+        if (bo.pre) bo.pre = 0;
+        else if (!--bo.left) return;
+    }
+    if (bo.pre) return;
+    for (i = 0; i < 4; i++) {
+        if (E2.bass.b) buf[i] = bend(buf[i]);
+        v = (int)buf[i];
+        if (bo.one && (v < 0 ? -v : v) > bo.one->peak) bo.one->peak = v < 0 ? -v : v;
+        v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+        bo.w[bo.n++] = (short)v;
+        if (bo.one) bo.one->loud += (unsigned)(v < 0 ? -v : v) >> 4;   /* as loud as the file is */
     }
 }
 /* Whether the bass is in the bounce: a note somewhere in the chain, and it isn't muted, or it is asked for alone. */
@@ -818,7 +836,7 @@ static unsigned bars_blocks(int pre, int n) {
     }
 }
 
-#ifdef DRUMS_MEASURE             /* how long two bars of a bounce keep interrupts out, 32 frames at a time */
+#ifdef DRUMS_MEASURE             /* how long a piece of a bounce keeps interrupts out, over two bars */
 static void me_bounce(void) {
     static short w[FRAMES];
     unsigned t;
@@ -910,11 +928,12 @@ static int capture(void) {
     static u8 hd[44];
     int fd, i, n, late, pre, err = BE_LOST;
     short *w;
-    if (!(cap.ring = R_MALLOC(CAP_RING * 4))) return BE_FULL;
+    if (!(cap.ring = R_MALLOC(CAP_RING * 4 + CAP_DRY * 2))) return BE_FULL;
+    cap.dry = cap.ring + CAP_RING * 2;
     for (i = 0; i < 150 && (de_active(&E) || bv_active(&E.bass.v)); i++) R_DELAY(20);
     for (i = 0; i < 120; i++) R_STOPPAD(i);
     cap.quit = cap.lost = 0;
-    cap.clock = cap.got = cap.took = 0;
+    cap.clock = cap.got = cap.took = cap.made = cap.used = 0;
     R_FXSET(4, 2);
     cap.on = CAP_HEAR;
     R_DELAY(100);
@@ -936,6 +955,7 @@ static int capture(void) {
     if (n != 44) goto end;
     bo.one = 0;
     dr_fp(bounce_start, pre, 0);
+    cap_fill(CAP_DRY / 4);
     cap.on = CAP_HEAR;
     n = (int)cap.clock;
     while ((int)cap.clock == n) ;                /* a block just went by: there is time to say when it starts */
@@ -944,8 +964,12 @@ static int capture(void) {
     while (cap.took < cap.total) {
         err = cap.lost ? BE_LOST : BE_QUIT;
         if (cap.lost || cap.quit) goto end;
+        cap_fill(256);
         n = (int)(cap.got - cap.took);
-        if (n < 4096 && cap.got < cap.total) { R_DELAY(10); continue; }
+        if (n < 4096 && cap.got < cap.total) {
+            if (cap.made - cap.used >= CAP_DRY / 2) R_DELAY(10);       /* enough ahead for CANCEL to be read */
+            continue;
+        }
         i = (int)(cap.took & (CAP_RING - 1));
         if (n > 4096) n = 4096;
         if (n > CAP_RING - i) n = CAP_RING - i;
