@@ -12,3 +12,6 @@ __pycache__/
 
 # Local planning maps and tickets: may hold notes on Roland's code, never committed
 /.scratch/
+
+# Three.js, for the tutorials
+node_modules/

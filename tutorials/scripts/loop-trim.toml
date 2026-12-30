@@ -1,0 +1,161 @@
+# The pilot: the loop trim. What the voice says, in order, and what is done, seen and heard with it.
+#   text     the words, as the subtitles show them; a line without words only plays
+#   say      how the voice reads them, where that isn't how they are written
+#   hear     what the unit plays once they are said, for so many `seconds`. It never plays under the voice: session.py checks it
+#   unseen   steps done before the line starts, which the video leaves out
+#   do       what happens in the line, each `at` some of its words, at its "end", or at a time in seconds from its start; `after`
+#            moves that by some seconds. It is a step of a scripted session (tests/scripts/README.md), and it may have a
+#            caption = "SHIFT + SUB PAD": the names of the buttons, beside the unit. A `caption` can also stand alone, with its `seconds`
+title = "Trim a clean loop on your SP-404SX or SP-404A | 404Next"
+view = "overhead"                                         # the camera, for the whole film: it never moves (shots.js)
+voice = "am_michael"
+speed = 1.22
+sample = "beat/lofi/sample.wav"                           # on pad A5, in out/tutorials (beats/lofi.py)
+
+# Said otherwise than the voice's own rules would, in its phonemes. In this script "record" is always the button.
+[sounds]
+"ɹˈɛkɚd" = "ɹᵻkˈɔːɹd"
+"ɔnðə" = "ˌɔn ðə"
+"ðə wˌʌn" = "ðə wˈʌn"
+"ˈɔn wˌʌn" = "ˌɔn wˈʌn"
+
+# The sessions: each is run from power-on, and has these lines, in the order they happen on the unit.
+[[session]]
+name = "trim"
+lines = ["hello", "sample", "round", "trips", "menu", "reading", "bars", "seam", "from-the-top", "wrong", "mark", "again", "keep", "delete", "out", "bye"]
+setup = [
+  { tap = "5" }, { wait = "300ms" }, { tap = "LOOP" }, { wait = "300ms" }, { expect_lit = "LOOP" }, { expect_dark = "GATE" },
+  { tap = "5" }, { wait = "300ms" },                      # it plays on by itself now: stopped
+]
+
+[[line]]
+id = "hello"
+text = "Alright, so today I want to show you loop trim, which is a new thing in 404Next, and it's really handy. Because if you make loops on the SX, or on the A, you know how this goes. You sample something, you loop it, it doesn't come back round right, and then you're stuck in start and end, turning two little knobs forever."
+say = "Alright, so today I want to show you loop trim, which is a new thing in four oh four next, and it's really handy. Because if you make loops on the S X, or on the A, you know how this goes. You sample something, you loop it, it doesn't come back round right, and then you're stuck in start and end, turning two little knobs forever."
+
+[[line]]
+id = "sample"
+text = "So I've got this little beat here on pad five. I started it a bit early, and I let it run on too long. So let's just loop it, and see what happens."
+hear = "the sample's messy start"
+seconds = 4.0
+do = [{ at = "end", tap = "5" }]
+
+[[line]]
+id = "round"
+hear = "the untrimmed sample going round, over its bad seam"
+unseen = [{ wait = "19.5s" }]
+seconds = 8.5
+do = [{ at = 8.0, tap = "5" }]
+
+[[line]]
+id = "trips"
+text = "Yeah, so you hear that? It trips over itself every time it comes round. OK, let's fix it."
+
+[[line]]
+id = "menu"
+text = "So pad five's still selected. I'm gonna hold shift, and press sub pad, and that's the features menu. If you're on the SX, shift is the one that says function. Then control one, all the way up, until it says cut, and I press record."
+say = "So pad five's still selected. I'm gonna hold shift, and press sub pad, and that's the features menu. If you're on the S X, shift is the one that says function. Then control one, all the way up, until it says cut, and I press record."
+do = [
+  { at = "hold shift", hold = "FUNC", caption = "SHIFT + SUB PAD", seconds = 3.2 },
+  { at = "sub pad", tap = "SUB PAD" },
+  { at = "that's the", release = "FUNC" },
+  { at = "control one", turn = "CTRL 1", to = 1000, over = "1.6s", caption = "CTRL 1" },
+  { at = "and I press", expect_display = "CUt" },
+  { at = "record", tap = "REC", caption = "REC" },
+]
+
+[[line]]
+id = "reading"
+text = "So now it's going through the sample and finding the beats. That number's just how far it's got."
+do = [{ at = "end", until_display = "  8", within = "40s" }]
+
+[[line]]
+id = "bars"
+text = "And there we go, eight bars. I only want four of those, so control three, down to four."
+do = [
+  { at = "control three", turn = "CTRL 3", to = 356, over = "1.0s", caption = "CTRL 3" },
+  { at = "end", after = 0.4, expect_display = "  4" },
+]
+
+[[line]]
+id = "seam"
+text = "OK, this is the bit I like. If I press loop, it only plays the join. So that's the last bar, going straight into the first one."
+hear = "the seam: last bar, first bar, then the last one again"
+seconds = 9.2
+do = [
+  { at = "end", tap = "LOOP", caption = "LOOP" },
+  { at = "end", after = 1.0, expect_lit = "LOOP" },
+  { at = "end", after = 8.6, tap = "LOOP", caption = "LOOP" },
+]
+
+[[line]]
+id = "from-the-top"
+text = "Nice, that's clean. So now let's play it from the start."
+hear = "the loop from its start, on beat three"
+seconds = 6.4
+do = [
+  { at = "end", tap = "5" },
+  { at = "end", after = 5.8, tap = "5" },
+]
+
+[[line]]
+id = "wrong"
+text = "Hmm, no. So it loops fine, but it's starting on the three, not on the one. And you can see why, because on this beat the bass hits just as hard on both."
+
+[[line]]
+id = "mark"
+text = "So all you do is play it, and when you hear the one, you hit mark."
+hear = "the loop; MARK is pressed on the second beat one"
+seconds = 8.4
+do = [
+  { at = "end", tap = "5" },
+  { at = "end", after = 4.33, tap = "MARK", caption = "MARK" },
+  { at = "end", after = 7.8, tap = "5" },
+]
+
+[[line]]
+id = "again"
+text = "And you don't have to be dead on, it snaps to the beat. So, from the start again."
+hear = "the loop from its start, now on beat one"
+seconds = 6.4
+do = [
+  { at = "end", tap = "5" },
+  { at = "end", after = 5.8, tap = "5" },
+]
+
+[[line]]
+id = "keep"
+text = "There it is. So I'm happy with that, and I press record to keep it. Up until then, nothing on your pad has changed. And now it's saved, and it's got the right tempo on it as well."
+do = [{ at = "record to", tap = "REC", caption = "REC" }]
+
+[[line]]
+id = "delete"
+text = "Now you can see delete's flashing. That's because the bits we cut off are still on the card. So if you want that space back, it's delete, and then delete again. Just make sure you're happy first, because you can't undo that one."
+do = [
+  { at = 0.3, expect_blinking = "DEL" },
+  { at = "delete, and", tap = "DEL", caption = "DEL x 2", seconds = 2.6 },
+  { at = "then delete", expect_display = "trC" },
+  { at = "delete again", tap = "DEL" },
+  { at = "end", until_display = "  4", within = "30s" },
+]
+
+[[line]]
+id = "out"
+text = "So I'll hit cancel twice to come out of there, and this is what's on the pad now."
+hear = "the trimmed loop, all four bars, and over its seam"
+seconds = 15.6
+do = [
+  { at = "cancel", tap = "CANCEL", caption = "CANCEL x 2", seconds = 2.2 },
+  { at = "cancel", after = 0.9, tap = "CANCEL" },
+  { at = "end", expect_lit = "LOOP" },
+  { at = "end", tap = "5" },
+  { at = "end", after = 15.0, tap = "5" },
+]
+
+[[line]]
+id = "bye"
+text = "And that just goes round and round. So that's loop trim. No computer, and you don't touch start and end at all. There's a bit more in the manual, like tapping in the tempo yourself. 404Next is free, and the link's down below. Alright, go and make some loops, and I'll see you in the next one."
+say = "And that just goes round and round. So that's loop trim. No computer, and you don't touch start and end at all. There's a bit more in the manual, like tapping in the tempo yourself. Four oh four next is free, and the link's down below. Alright, go and make some loops, and I'll see you in the next one."
+hear = "the loop, which fades"
+seconds = 4.5
+do = [{ at = "end", tap = "5" }]
