@@ -118,6 +118,16 @@ static void page(void) {
     for (i = 0; i < 6; i++) tr_tap(&r, 90000 + fr(truth[i] - truth[0]) + (i & 1) * 5, fr(truth[i]));
     CHECK(abs(r.p - k) < k / 10, "tapped: %d, not %d", r.p, k); span(8, 16, 0, 0, "4 bars at the tapped tempo");
     tr_tap(&r, 1000, 0); CHECK(r.taps == 1, "a tap long after starts over");
+    /* tapped before there is enough read to find a beat in, a little too slowly: as exact once there is */
+    for (k = TD_RATE; k <= 14 * TD_RATE; k += TD_RATE) {
+        tr_begin(&r, det, N / TD_HOP + 16, N / TD_HOP, -1, -1);
+        td_feed(&r.d, x, k); tr_look(&r, 0);
+        for (i = 0; i < 6; i++) tr_tap(&r, 5000 + fr((truth[i] - truth[0]) * 1.02), fr(truth[i]));
+        for (i = k; i < N; i += 2048) { td_feed(&r.d, x + i, N - i < 2048 ? N - i : 2048); tr_look(&r, 0); }
+        td_feed(&r.d, x, 1024); tr_look(&r, 1);
+        CHECK(!r.even, "%d s read, then tapped: even beats", k / TD_RATE);
+        tr_mark(&r, fr(truth[8])); tr_bars(&r, 6); span(8, 32, 0, 0, "tapped early, 8 bars");
+    }
     /* a sample cut to its loop: all of it, and again when it is opened with those points */
     from = truth[8] - .01;
     for (i = 1; i < 11; i++) {
@@ -148,6 +158,19 @@ static void page(void) {
     tr_mark(&r, 100); tr_move(&r, 3); tr_twice(&r, 1); tr_bars(&r, 5); CHECK(!r.sel, "bars of noise");
     for (i = 0; i < 5; i++) tr_tap(&r, 1000 + 100 * i, 200 + 100 * i);
     tr_bars(&r, 2); CHECK(r.p && tr_points(&r, &a, &b) && abs(b - a - 800) < 40, "tapped, 2 bars of noise: %d", b - a);
+    /* tapped where there is no beat: the tempo is the taps', and the beats are even */
+    for (k = 0; k < 6; k++) {
+        clear(.1); sample(0, 26 * TD_RATE, -1, -1);
+        for (i = 0; i < 6; i++) tr_tap(&r, 5000 + fr(i * 60 / 74.), 300 + fr(i * 60 / 74.));
+        tr_bars(&r, 4); i = tr_points(&r, &a, &b);
+        CHECK(i && fabs((double)(b - a) * TD_HOP / TD_RATE - 16 * 60 / 74.) < .05, "4 bars of noise tapped at 74 BPM: %.3f s, not %.3f", (double)(b - a) * TD_HOP / TD_RATE, 16 * 60 / 74.);
+        CHECK(abs(tr_bpm(&r) - 740) < 4, "noise tapped at 74 BPM: %d x 10", tr_bpm(&r));
+        for (i = 1; i < r.n; i++) CHECK(abs((r.beat[i] - r.beat[i - 1]) * 16 - r.p) <= 16, "noise: beat %d is %d long, not %d/16", i, r.beat[i] - r.beat[i - 1], r.p);
+    }
+    k = b - a; tr_move(&r, 3); tr_mark(&r, r.start + 400); CHECK(tr_points(&r, &a, &b) && abs(b - a - k) < 2, "noise, the start moved: %d long, not %d", b - a, k);
+    tr_twice(&r, 1); tr_bars(&r, 6); CHECK(tr_points(&r, &a, &b) && abs(b - a - k) < 2, "noise at twice the tempo, 8 bars: %d long, not %d", b - a, k);
+    for (i = 0; i < 4; i++) tr_tap(&r, 9000 + fr(i * 60 / 45.), 300 + fr(i * 60 / 45.));
+    tr_bars(&r, 3); CHECK(tr_points(&r, &a, &b) && abs(b - a - fr(12 * 60 / 45.)) < 8, "3 bars of noise tapped at 45 BPM: %d long, not %d", b - a, fr(12 * 60 / 45.));
     /* almost nothing */
     clear(0); sample(0, 2 * TD_HOP, -1, -1); CHECK(!r.sel, "bars of nothing"); (void)tr_points(&r, &a, &b);
     tr_mark(&r, 0); tr_move(&r, 1); tr_adjust(&r, 1); tr_bars(&r, 3); CHECK(!r.sel, "bars of nothing, asked for");
