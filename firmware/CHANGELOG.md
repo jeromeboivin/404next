@@ -6,7 +6,8 @@ The version screen shows `3.21`. Output `sp404sx_up.bin` SHA-256 `548b8adc2b4825
 are release assets, their SHA-256 in [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card).
 
 Tested on the computer and in the emulator. The bass, the pitch of steps and the loop trim also by a robot on an SP-404A, on earlier builds; MIDI and
-what comes from EXTRAfirmware 2.42 in the emulator only. This build itself hasn't been on a real unit ([STATUS](docs/STATUS.md)).
+what comes from EXTRAfirmware 2.42 in the emulator only. This build itself was installed on an SP-404A and used by hand for a short time
+([STATUS](docs/STATUS.md)).
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a

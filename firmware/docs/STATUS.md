@@ -14,7 +14,8 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 ## 404Next v3.21, a pre-release
 
-**This build (update file `548b8adc…`) has not been on a real unit.** In the emulator: every test, the flash gate with all its sessions, and the loop
+**This build (update file `548b8adc…`) was installed on the owner's SP-404A on 2026-12-30 and used by hand for a short time.** No problem was
+reported, but there is no list of what was tried, so nothing below counts as confirmed by it. In the emulator: every test, the flash gate with all its sessions, and the loop
 trim's robot on a build whose card files are the same to the byte.
 
 Confirmed by robot on the owner's SP-404A, 2026-12-29, on earlier builds, before MIDI and EXTRAfirmware v2.42 were added:
@@ -24,8 +25,8 @@ Confirmed by robot on the owner's SP-404A, 2026-12-29, on earlier builds, before
   ([`docs/plans/hardware-test-step-pitch.md`](../../docs/plans/hardware-test-step-pitch.md));
 - the loop trim: 24 checks ([`docs/plans/hardware-test-loop-trim.md`](../../docs/plans/hardware-test-loop-trim.md)). `TRIM.PLG` is the same file.
 
-Not on hardware: the drums and the bass by MIDI, and what comes from EXTRAfirmware v2.42 (below). Not judged by ear on the machine: the bass, the pitches and the
-loop trim. Not tried: an SP-404SX.
+Not confirmed on hardware: the drums and the bass by MIDI, and what comes from EXTRAfirmware v2.42 (below). No detailed listening test on the
+machine yet: the bass, the pitches and the loop trim. Not tried: an SP-404SX.
 
 ### The move to EXTRAfirmware v2.42
 
