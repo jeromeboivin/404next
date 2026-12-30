@@ -1,6 +1,6 @@
 # Changelog
 
-## v3.21 (pre-release)
+## v3.21
 
 The version screen shows `3.21`. Output `sp404sx_up.bin` SHA-256 `548b8adc2b482517bdcbdaf9ccbb8fa6776d5e194099f91fa28ad4d42df941e8`; the card's files
 are release assets, their SHA-256 in [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card).

@@ -29,7 +29,7 @@ This manual covers only what is new. Keep Roland's manuals at hand for sampling,
 | 17 | [Loop trim](17-loop-trim.md): cut a sample to a whole number of bars | 3.21 |
 | | [Other changes and limits](13-other-changes.md) | |
 
-This manual is for version 3.21, a pre-release. **Since** tells the first 404Next version with the function.
+This manual is for version 3.21. **Since** tells the first 404Next version with the function.
 
 ## How to read this manual
 

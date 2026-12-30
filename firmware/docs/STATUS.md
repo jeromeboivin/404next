@@ -12,7 +12,7 @@ version screen (one byte). Release v2.11 = the last fix test build plus the `2.1
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
-## 404Next v3.21, a pre-release
+## 404Next v3.21
 
 **This build (update file `548b8adc…`) was installed on the owner's SP-404A on 2026-12-30 and used by hand for a short time.** No problem was
 reported, but there is no list of what was tried, so nothing below counts as confirmed by it. In the emulator: every test, the flash gate with all its sessions, and the loop

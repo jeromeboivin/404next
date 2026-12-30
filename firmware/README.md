@@ -10,12 +10,9 @@ into equal slices across its bank's pads, per-pad **mute groups** (choke), per-p
 that plays WAV and AIFF files from a library on the card and loads them onto any pad, without a computer. Patterns
 record chromatic notes and slices, and Roland's backups keep these settings.
 
-> **Current release: v3.20** (the version screen shows `3.20`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16`.
-> The files for the card, `BROWSER.BIN`, the six `.PLG` and the two `.MDL`, are on the release page, with their SHA-256.
->
-> **Pre-release: v3.21** (`3.21`), what this source makes. Output file SHA-256 `548b8adc2b482517bdcbdaf9ccbb8fa6776d5e194099f91fa28ad4d42df941e8`;
-> the card's files, seven `.PLG` now, are in [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card). What was tested: [STATUS](docs/STATUS.md).
+> **Current release: v3.21** (the version screen shows `3.21`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `548b8adc2b482517bdcbdaf9ccbb8fa6776d5e194099f91fa28ad4d42df941e8`.
+> The files for the card, `BROWSER.BIN`, the seven `.PLG` and the two `.MDL`, are on the release page, with their SHA-256. What was tested: [STATUS](docs/STATUS.md).
 
 ## What it adds
 
