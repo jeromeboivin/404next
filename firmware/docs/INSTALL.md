@@ -2,7 +2,7 @@
 
 > The update file and the files in `/404NEXT` must be of the same version: those of 3.00, 3.10, 3.20 and 3.21 don't work together.
 >
-> **This page is for 3.21, a pre-release.** For the last full release, read [3.20's](https://github.com/jeromeboivin/404next/blob/v3.20/firmware/docs/INSTALL.md).
+> This page is for 3.21. Older versions have their own: [3.20](https://github.com/jeromeboivin/404next/blob/v3.20/firmware/docs/INSTALL.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A. It is not made or endorsed by Roland.
 
@@ -16,8 +16,6 @@
   (SHA-256 `be533c349cf248ed9bf7236c926b11bb58bafc7946e5314a8736391e7b71b13e`).
 
 ## 1. Make the firmware file
-
-**For 3.21, use Python** (below). The web patcher makes the last full release, 3.20, as long as 3.21 is a pre-release.
 
 **The web patcher.** Open the [web patcher](https://jeromeboivin.github.io/404next/), drop the official `sp404sx_up.bin`
 onto it and click **Download sp404sx_up.bin**. The page checks the file and the result exactly like the
@@ -120,7 +118,7 @@ backup made with 3.00 holds no settings: they go back to their defaults.
 ## Going back to 3.20
 
 Install 3.20's update file the same way (SHA-256 `6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16`, made by the
-[web patcher](https://jeromeboivin.github.io/404next/) or the [`patch.py` of 3.20](https://github.com/jeromeboivin/404next/tree/v3.20/firmware)), and put 3.20's `BROWSER.BIN` and
+[`patch.py` of 3.20](https://github.com/jeromeboivin/404next/tree/v3.20/firmware)), and put 3.20's `BROWSER.BIN` and
 six `.PLG` files back in `/404NEXT`. The models are the same. Your drums stay; 3.20 ignores `BASS.BIN` and `TRIM.PLG`. It plays a pattern's steps
 without their pitches, and its step entry removes them from a pattern that you save.
 

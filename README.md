@@ -9,8 +9,7 @@ pads with a sidechain, and add a drum synth that makes up its own sounds and pat
   <img src="firmware/docs/images/sample-browser.png" width="300" alt="An SP-404A running 404Next, with the sample browser open: P.1 on the display and seven file pads lit">
 </p>
 
-**[Get v3.20](https://github.com/jeromeboivin/404next/releases/tag/v3.20)** ·
-[Try v3.21, a pre-release](https://github.com/jeromeboivin/404next/releases/tag/v3.21) ·
+**[Get v3.21](https://github.com/jeromeboivin/404next/releases/tag/v3.21)** ·
 **[Make the update file in your browser](https://jeromeboivin.github.io/404next/)** ·
 [User manual](docs/manual/README.md) · [User guide](firmware/docs/USER_GUIDE.md)
 
@@ -30,9 +29,7 @@ scrolls across the display.
 
 A pad that already holds a sample asks before it is replaced, and protected banks stay protected.
 
-### New in 3.21, a pre-release
-
-Its parts were tested, but not all of them on a real sampler ([details](firmware/docs/STATUS.md)).
+### New in 3.21
 
 - **Loop trim.** Makes a clean loop of the sample on a pad: it finds the beats, follows them even if the band speeds up, and puts the end 1 to 128 bars
   after the start. Hear the seam, then keep it. In the menu of the browser, as `CUt`.
@@ -102,10 +99,10 @@ You need your SP-404SX or SP-404A, its AC adaptor and an SD card it formatted (b
    [Roland's support page](https://www.roland.com/us/support/by_product/sp-404sx/updates_drivers/39ba2f11-6740-46d0-9286-0229f3c71bf7/)
    (the SP-404A uses the same file) and unzip it.
 2. Drop its `sp404sx_up.bin` onto the **[web patcher](https://jeromeboivin.github.io/404next/)**. It makes the
-   404Next file right in your browser; nothing is uploaded. It makes 3.20: for the pre-release, see [INSTALL.md](firmware/docs/INSTALL.md).
-3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says the version, `3.20`.
-4. For the browser, step entry, the sidechain, the drums, the generator and the render, put `BROWSER.BIN`, every `.PLG` file and the two
-   `.MDL` files of the same version from the [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.20) in a `404NEXT` folder on the
+   404Next file right in your browser; nothing is uploaded.
+3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says the version, `3.21`.
+4. For the browser, step entry, the sidechain, the drums, the generator, the render and the loop trim, put `BROWSER.BIN`, every `.PLG` file and the two
+   `.MDL` files of the same version from the [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.21) in a `404NEXT` folder on the
    card, and your sounds in folders inside a `LIBRARY` folder.
 
 **Coming from an older version?** Change the update file and the files in `404NEXT` together: versions don't mix
@@ -118,9 +115,9 @@ mode off first). Never power off while the display shows `UPd`.
 
 ## Tested on real hardware, and on a virtual one
 
-The features are tested on an SP-404A. For the generator and the drums onto pads, a robot on the test card worked the panel through 20
-checks, all good, and the sampler's owner then tried them with their own sounds. That was a test build. The update file of 3.20
-itself, which differs from it by four bytes, went onto the same SP-404A without trouble ([details](firmware/docs/STATUS.md)). Every build runs first in
+The features are tested on an SP-404A. For the loop trim, the bass and the pitch of steps, robots on the test card worked the
+panel, with every check good. Those were test builds. The update file of 3.21 itself went onto the same SP-404A without trouble. Playing the drums and
+the bass by MIDI, and what comes from EXTRAfirmware 2.42, are confirmed in the emulator only so far ([details](firmware/docs/STATUS.md)). Every build runs first in
 **an emulator of the whole machine** that we wrote for this project. It plays the firmware with sound, replays a set of
 recorded sessions (press this pad, turn that knob, expect this sound) and only then does a build go
 near a real sampler. It comes with a debugger, too.

@@ -1,6 +1,6 @@
 # 404Next user guide
 
-> This guide is for 3.21, a pre-release. Older versions have their own:
+> This guide is for 3.21. Older versions have their own:
 > [3.20](https://github.com/jeromeboivin/404next/blob/v3.20/firmware/docs/USER_GUIDE.md),
 > [3.10](https://github.com/jeromeboivin/404next/blob/v3.10/firmware/docs/USER_GUIDE.md),
 > [3.00](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
