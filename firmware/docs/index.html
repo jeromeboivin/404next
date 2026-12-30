@@ -69,7 +69,7 @@
 <main>
   <header>
     <h1>404Next</h1>
-    <p>A sample browser that plays files from the card and loads them onto any pad, tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI, mono or chords), chop mode (equal slices across a bank&rsquo;s pads), mute groups, per-pad pan, chromatic notes and slices in patterns, resampling while a pattern plays, and settings kept in Roland&rsquo;s backups, on the Roland SP-404SX and SP-404A (same firmware, works the same on both). Built on EXTRAfirmware.</p>
+    <p>Free custom firmware for the Roland SP-404SX and SP-404A. Load sounds from the card onto any pad without a computer, write patterns step by step, trim loops to the bar, pump the pads with a sidechain, and play a drum machine and a bass synthesizer that run on the sampler itself. Also: varispeed, a chromatic keyboard with chords, chop mode, mute groups and pan for each pad, from EXTRAfirmware, on which 404Next is built.</p>
     <span class="badge" id="badge">Release &hellip;</span>
   </header>
 
@@ -101,30 +101,102 @@
       <li>The display shows <code>UPd</code> and then <code>Fin</code> after about ten seconds. Never power off while it says <code>UPd</code>.</li>
       <li>Power off, take out the card and delete <code>sp404sx_up.bin</code> from it on your computer (otherwise it updates again at every power-on), then put the card back in the SP-404SX/A.</li>
     </ol>
+    <p><strong>Coming from an older version?</strong> Change the files on the card too (step&nbsp;4): those of another version are ignored.</p>
     <p class="muted">To check the install, hold MARK while powering on: the display shows <code>3.21</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
   </section>
 
   <section>
     <h2><span class="n">4</span>Add the files on the card</h2>
-    <p>The sample browser, step entry, the sidechain, the drums, the generator, the pattern render and the loop trim are files on the card. Download <code>BROWSER.BIN</code>, every <code>.PLG</code> file and the two <code>.MDL</code> files, <strong>of the same version as the update file</strong>, from the <a href="https://github.com/jeromeboivin/404next/releases" rel="noopener">release page</a> and copy them into a folder named <code>404NEXT</code> at the root of the card: <code>/404NEXT/BROWSER.BIN</code> and so on. Do this on every card you use. Files of another version are ignored. Put your WAV and AIFF files in folders inside a <code>LIBRARY</code> folder at the root of the card.</p>
+    <p>The sample browser, step entry, the sidechain, the drums and their bass, the generator, the pattern render and the loop trim are files on the card. Download <code>BROWSER.BIN</code>, every <code>.PLG</code> file and the two <code>.MDL</code> files, <strong>of the same version as the update file</strong>, from the <a href="https://github.com/jeromeboivin/404next/releases" rel="noopener">release page</a> and copy them into a folder named <code>404NEXT</code> at the root of the card: <code>/404NEXT/BROWSER.BIN</code> and so on. Do this on every card you use. Files of another version are ignored. Put your WAV and AIFF files in folders inside a <code>LIBRARY</code> folder at the root of the card.</p>
   </section>
 
   <section>
     <h2>What it adds</h2>
+    <p><strong>New in 3.21:</strong> the <a href="#loop-trim">loop trim</a>, the <a href="#bass">bass</a>, the <a href="#midi">drums and bass by MIDI</a>, a pitch for each step in <a href="#step-entry">step entry</a>, and erasing single chromatic notes and slices in <a href="#patterns">patterns</a>.</p>
+    <p>The <a href="https://github.com/jeromeboivin/404next/blob/main/docs/manual/README.md" rel="noopener">user manual</a> shows each function step by step, with pictures.</p>
 
-    <h3>Sample browser</h3>
+    <h3>The features menu</h3>
+    <p>Press <strong>SHIFT&nbsp;+&nbsp;SUB&nbsp;PAD</strong> (FUNC on the SP-404SX) on the main screen, turn CTRL&nbsp;1 to choose, and press REC. CANCEL comes back to the menu, then closes it.</p>
+    <p><code>Lib</code> <a href="#sample-browser">sample browser</a>, <code>StP</code> <a href="#step-entry">step entry</a>, <code>SdC</code> <a href="#sidechain">sidechain</a>, <code>drU</code> <a href="#drums">drums</a> (with the <a href="#bass">bass</a> and the <a href="#generator">generator</a>), <code>rnd</code> <a href="#pattern-render">pattern render</a>, <code>CUt</code> <a href="#loop-trim">loop trim</a>.</p>
+
+    <h3 id="sample-browser">Sample browser</h3>
     <figure class="side">
       <img src="images/sample-browser.png" width="541" height="977" alt="The sample browser in 404Next's emulator: the display shows P.1 and the pads of seven files are lit">
       <figcaption>The sample browser, in the emulator: a folder&rsquo;s first page (<code>P&nbsp;1</code>), one lit pad per file.</figcaption>
     </figure>
     <ul>
-      <li>Press <strong>SHIFT&nbsp;+&nbsp;SUB&nbsp;PAD</strong> (FUNC on the SP-404SX) on the main screen, turn CTRL&nbsp;1 to <code>Lib</code> and press REC: the pads show the folders in <code>/LIBRARY</code>, then a folder&rsquo;s files, 12 to a page, each name scrolling on the display. The bank buttons choose the page, CTRL&nbsp;1 the group of 120.</li>
+      <li>The pads show the folders in <code>/LIBRARY</code>, then a folder&rsquo;s files, 12 to a page, each name scrolling on the display. Press a folder&rsquo;s pad twice to open it. The bank buttons choose the page, CTRL&nbsp;1 the group of 120.</li>
       <li>A file&rsquo;s pad plays the file once, as it is on the card; the same pad again or CANCEL stops it, another file&rsquo;s pad plays that one instead.</li>
       <li>Press a file&rsquo;s pad, REC, the destination pad, REC: the file is converted onto the pad as Roland&rsquo;s import does it, and stays in the library. A pad that has a sample asks for one more REC (<code>rEP</code>); protected banks are refused with <code>Prt</code>.</li>
       <li>Any WAV or AIFF file Roland&rsquo;s import accepts. While the browser is open the pads choose files and play no pad samples; MIDI still plays.</li>
     </ul>
 
-    <h3 class="clear">Varispeed</h3>
+    <h3 id="step-entry" class="clear">Step entry</h3>
+    <ul>
+      <li>Write a pattern one step at a time: choose a sample or a slice, then light the steps where it plays. The result is a normal pattern, 1 to 99 bars long.</li>
+      <li>Grids of 16th and 32nd notes and of triplets, with swing. You can change the steps while the pattern plays.</li>
+      <li>Each step can have its own volume, a ratchet (any rhythm of hits and silences in 3 or 4 parts), a probability for the step and one for its ratchet.</li>
+      <li><strong>New in 3.21, pitch:</strong> each step can play its sample up to 24 semitones lower or higher, so one sample is enough for a bass line or a melody.</li>
+    </ul>
+
+    <h3 id="sidechain">Sidechain</h3>
+    <ul>
+      <li>One or more <strong>key</strong> pads turn the other pads down while they sound, for the pumping of a kick under a loop. Each pad is a key, a target or left alone.</li>
+      <li>Threshold, ratio, release and gain are on the knobs. It works on pads, patterns and MIDI, before the effects, and resampling records it.</li>
+      <li>After power-on it starts once you have opened the menu.</li>
+    </ul>
+
+    <h3 id="drums">Drums (a prototype)</h3>
+    <ul>
+      <li>A drum machine inspired by and compatible with the PO-32: 16 sounds made live by the sampler, 16 patterns that chain, and 16 effects, on the 12 pads and four bank buttons. It plays on under your pads when you leave its page, and can follow the SP-404&rsquo;s own patterns.</li>
+      <li>It adds new synthesis of its own: a metal section (six square oscillators) for hats and cowbells, and a partials section (up to 96 decaying sines over bands of noise) for cymbals, tambourines and claves.</li>
+      <li><strong>Onto pads:</strong> RESAMPLE puts a pattern on a pad, cut to its bars. SHIFT&nbsp;+&nbsp;RESAMPLE makes a sample of each sound, and one of the SP-404&rsquo;s own patterns that plays them.</li>
+      <li>Sounds and patterns can go to and from a PO-32 as audio. This has not been tried with a real PO-32 yet.</li>
+    </ul>
+
+    <h3 id="bass">Bass (new in 3.21)</h3>
+    <ul>
+      <li>A bass synthesizer on the other side of the drums&rsquo; page: press <strong>LO-FI</strong>. Each of the 16 drum patterns gets a line of 16 steps, with note lengths, slides, accents and a chance for each step.</li>
+      <li>16 sounds for hip-hop, house, techno, electro and acid. You can change their waves, sub, filter, decay, drive and glide.</li>
+      <li>RESAMPLE puts the drums and the bass on a pad, or the bass alone, through the sampler&rsquo;s effects if one is on.</li>
+    </ul>
+
+    <h3 id="midi">Drums and bass by MIDI (new in 3.21)</h3>
+    <ul>
+      <li>While their page is open, play and record the drums (channel 10) and the bass (channel 11) from a keyboard or a sequencer. Program Change chooses the pattern, and Control Changes move the knobs.</li>
+      <li>They follow the MIDI clock, start and stop, as the MIDI SYNC setting says.</li>
+      <li>This works in the emulator. It has not been tried on a real SP-404 yet.</li>
+    </ul>
+
+    <h3 id="generator">Generator</h3>
+    <ul>
+      <li>Press <strong>MARK</strong> on the drums&rsquo; page: two small trained models make new drum sounds and sets of 12 patterns, on the SP-404 itself, in about a second.</li>
+      <li>The knobs choose the type of sound, how daring it is and how many hits the patterns have. MARK makes one pattern again.</li>
+      <li>Nothing changes until you press REC, and DEL takes the last REC back.</li>
+    </ul>
+
+    <h3 id="pattern-render">Pattern render</h3>
+    <ul>
+      <li>Puts a pattern onto an empty pad, 1, 2, 4 or 8 times round, ready to loop. It is silent, and faster than playing the pattern.</li>
+      <li>All the pads&rsquo; settings are in it, but no effects, sidechain or drums. To record those, resample while the pattern plays.</li>
+    </ul>
+
+    <h3 id="loop-trim">Loop trim (new in 3.21)</h3>
+    <ul>
+      <li>Finds the beats of the sample on a pad and cuts it to a whole number of bars, 1 to 128, so that it loops. It follows the music, also when the tempo drifts.</li>
+      <li>LOOP plays the seam, over and over. MARK, TAP TEMPO and the knobs put the start, the end and the tempo right by hand. It can also just take the silence off both ends.</li>
+      <li>REC keeps the loop. DEL can then delete the rest from the card, which can&rsquo;t be undone. About one loop in 20 comes out wrong, so listen to the seam first.</li>
+    </ul>
+
+    <h3 id="patterns">Patterns and resampling</h3>
+    <ul>
+      <li>Patterns record chromatic notes as pitches (pads, chords, MIDI on the bank&rsquo;s channel) and chop slices as slices, and play them on the bank as it is at playback. While chromatic or chop mode is off on that bank, those notes are silent.</li>
+      <li><strong>New in 3.21:</strong> while recording a pattern, press DEL (<code>ErS</code>) and hold a chromatic key or a slice&rsquo;s pad to erase its notes only. SHIFT&nbsp;+&nbsp;TIME/BPM shows the chromatic bank&rsquo;s octave there, and CTRL&nbsp;3 changes it. In our build this is tested in the emulator only.</li>
+      <li><strong>Resample while a pattern plays:</strong> it plays on, and is heard, while you choose the destination, through the recording and after it. The final REC records at once. Once the destination is chosen, PATTERN SELECT opens the patterns: the one pressed starts with the recording, or takes over if it already records.</li>
+      <li><strong>EXT SOURCE while resampling</strong> (as on the SP-303): once the destination is chosen, the input is heard and recorded with the pads and patterns, and its button lights. All 12 voices play while resampling, <code>POL</code> chords among them (Roland&rsquo;s firmware: 4 mono or 2 stereo).</li>
+    </ul>
+
+    <h3 id="varispeed">Varispeed</h3>
     <ul>
       <li><strong>CTRL&nbsp;3 on the TIME/BPM page</strong> sets each pad&rsquo;s speed, tape style (pitch and tempo together): fully left OFF, then &minus;12 to +7 semitones (centre = normal), fully right <strong>PTN</strong> to follow the pattern tempo live (0.25&times; to 4&times;).</li>
       <li>The display shows the BPM you hear. CTRL&nbsp;1 and CTRL&nbsp;2 also show their value &times; the pad&rsquo;s speed.</li>
@@ -139,24 +211,6 @@
       <li>HOLD latches every key, MARK keeps the note&rsquo;s pitch, varispeed moves the whole keyboard. Each key lights its own pad.</li>
       <li>Works while resampling, so you can record melodies and chords from the pads and MIDI.</li>
       <li>Turn it off with CTRL&nbsp;2 to <code>OFF</code>, or hold SHIFT&nbsp;+&nbsp;TIME/BPM and press CANCEL.</li>
-    </ul>
-
-    <h3>Patterns</h3>
-    <ul>
-      <li>Patterns record chromatic notes as pitches (pads, chords, MIDI on the bank&rsquo;s channel) and chop slices as slices, and play them on the bank as it is at playback. While chromatic or chop mode is off on that bank, those notes are silent.</li>
-      <li><strong>Resample while a pattern plays:</strong> it plays on, and is heard, while you choose the destination, through the recording and after it. The final REC records at once. Once the destination is chosen, PATTERN SELECT opens the patterns: the one pressed starts with the recording, or takes over if it already records.</li>
-      <li><strong>EXT SOURCE while resampling</strong> (as on the SP-303): once the destination is chosen, the input is heard and recorded with the pads and patterns, and its button lights. All 12 voices play while resampling, <code>POL</code> chords among them (Roland&rsquo;s firmware: 4 mono or 2 stereo).</li>
-    </ul>
-
-    <h3>In the same menu as the sample browser</h3>
-    <ul>
-      <li><strong>Step entry</strong> (<code>StP</code>): write a pattern step by step on the pads.</li>
-      <li><strong>Sidechain</strong> (<code>SdC</code>): one or more pads turn the others down while they sound.</li>
-      <li><strong>Drums</strong> (<code>drU</code>, a prototype): a drum machine inspired by and compatible with the PO-32, with 16 sounds, 16 patterns and 16 effects. It adds new synthesis of its own: a metal section (six square oscillators) for hats and cowbells, and a partials section (up to 96 decaying sines over bands of noise) for cymbals, tambourines and claves. Its patterns can become samples on the pads and one of the SP-404&rsquo;s own patterns. The exchange with a real PO-32 has not been tried yet.</li>
-      <li><strong>Bass</strong> (LO-FI on the drums&rsquo; page): a bass synthesizer with 16 sounds and a line for each drum pattern. The drums and the bass can also be played and recorded by MIDI, and follow its clock.</li>
-      <li><strong>Generator</strong> (MARK on the drums&rsquo; page): new drum sounds and patterns, made on the SP-404 itself by two small trained models.</li>
-      <li><strong>Pattern render</strong> (<code>rnd</code>): a pattern onto an empty pad, ready to loop, in silence. Dry: without effects, sidechain or drums.</li>
-      <li><strong>Loop trim</strong> (<code>CUt</code>): finds the beats of the sample on a pad and cuts it to a whole number of bars, so that it loops.</li>
     </ul>
 
     <h3>Chop mode</h3>
@@ -185,11 +239,11 @@
 
     <h3>Saving and stock behaviour</h3>
     <ul>
-      <li>Speeds, chromatic banks, chopped banks, mute groups and pans are saved on the card (<code>VARISPD.BIN</code>, <code>CHROMA.BIN</code>, <code>CHOP.BIN</code>, <code>MUTEGRP.BIN</code>, <code>PAN.BIN</code>) and come back at power-on.</li>
+      <li>Speeds, chromatic banks, chopped banks, mute groups and pans are saved on the card (<code>VARISPD.BIN</code>, <code>CHROMA.BIN</code>, <code>CHOP.BIN</code>, <code>MUTEGRP.BIN</code>, <code>PAN.BIN</code>) and come back at power-on. So are the sidechain (<code>SIDECHN.BIN</code>), the drums (<code>DRUMS.BIN</code>) and the bass (<code>BASS.BIN</code>).</li>
       <li>Speeds, mute groups and pans follow the sample: copy and exchange take them along; deleting, recording over or importing onto a pad resets them. A chromatic bank turns off if its source sample is deleted, recorded over or moved away.</li>
-      <li>Roland&rsquo;s Backup Save / Load include these files, so a Backup Load brings the settings back with the samples (a backup made with 3.00 or Roland&rsquo;s firmware loads with default settings). The sidechain&rsquo;s settings and the drums are in it too. Copy the card before a Backup Load: it deletes the samples on the card first.</li>
-      <li>Pads at normal speed / OFF, with no mute group and at pan C play bit-for-bit as with Roland&rsquo;s firmware.</li>
-      <li>Roland&rsquo;s factory hardware-test mode is removed to make room. Nothing else changes.</li>
+      <li>Roland&rsquo;s Backup Save / Load include these files, so a Backup Load brings the settings back with the samples (a backup made with 3.00 or Roland&rsquo;s firmware loads with default settings). The sidechain&rsquo;s settings, the drums and the bass are in it too, if <code>BROWSER.BIN</code> is on the card. Copy the card before a Backup Load: it deletes the samples on the card first.</li>
+      <li>Pads at normal speed / OFF, with no mute group, at pan C and with the sidechain off play bit-for-bit as with Roland&rsquo;s firmware.</li>
+      <li>Roland&rsquo;s factory hardware-test mode is removed to make room. What is not listed here works as Roland&rsquo;s manual says.</li>
     </ul>
   </section>
 
