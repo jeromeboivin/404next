@@ -20,6 +20,7 @@
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::fmt;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -31,6 +32,7 @@ use crate::clock::{CPU_HZ, ms};
 use crate::machine::{Machine, Options};
 use crate::operate::{display, format_card, lit, power_on, wait};
 use crate::panel::{Button, Display, KNOBS, button};
+use crate::timeline::Timeline;
 use crate::wav;
 use crate::wsp::RATE_1_07;
 use four0four_next_pads::{Hit, PadId, Pads, Pattern, parse_hit, pattern_path};
@@ -124,7 +126,11 @@ enum Action {
     Turn {
         knob: usize,
         to: u16,
+        /// How long it takes to get there; 0 at once.
+        over: u64,
     },
+    /// Names this time in the record of the session.
+    Cue(String),
     InsertCard(Source),
     RemoveCard,
     PowerCycle(Vec<&'static Button>),
@@ -205,7 +211,8 @@ impl fmt::Display for Action {
             Action::Tap(bs) => write!(f, "tap = {}", names(bs)),
             Action::Hold(bs) => write!(f, "hold = {}", names(bs)),
             Action::Release(bs) => write!(f, "release = {}", names(bs)),
-            Action::Turn { knob, to } => write!(f, "turn = {:?}, to = {to}", KNOBS[*knob].0),
+            Action::Turn { knob, to, .. } => write!(f, "turn = {:?}, to = {to}", KNOBS[*knob].0),
+            Action::Cue(name) => write!(f, "cue = {name:?}"),
             Action::InsertCard(s) => write!(f, "insert_card = {:?}", source(*s)),
             Action::RemoveCard => write!(f, "remove_card = true"),
             Action::PowerCycle(held) if held.is_empty() => write!(f, "power_cycle = true"),
@@ -304,7 +311,9 @@ struct RawSound {
     tone: Option<f64>,
     #[serde(default)]
     noise: bool,
-    seconds: f64,
+    /// A WAV file, by its path from the script's folder.
+    file: Option<String>,
+    seconds: Option<f64>,
     #[serde(default)]
     stereo: bool,
     amplitude: Option<f64>,
@@ -329,6 +338,8 @@ struct RawStep {
     release: Option<Names>,
     turn: Option<String>,
     to: Option<u16>,
+    over: Option<String>,
+    cue: Option<String>,
     insert_card: Option<String>,
     remove_card: Option<bool>,
     power_cycle: Option<bool>,
@@ -453,6 +464,7 @@ impl RawStep {
             ("hold", self.hold.is_some()),
             ("release", self.release.is_some()),
             ("turn", self.turn.is_some()),
+            ("cue", self.cue.is_some()),
             ("insert_card", self.insert_card.is_some()),
             ("remove_card", self.remove_card.is_some()),
             ("power_cycle", self.power_cycle.is_some()),
@@ -484,6 +496,7 @@ impl RawStep {
         };
         let modifiers = [
             ("to", self.to.is_some(), &["turn"][..]),
+            ("over", self.over.is_some(), &["turn"]),
             ("held", self.held.is_some(), &["power_cycle"]),
             (
                 "within",
@@ -559,10 +572,13 @@ impl RawStep {
                 .iter()
                 .position(|k| k.0.eq_ignore_ascii_case(&name))
                 .ok_or_else(|| format!("no knob {name:?}: CTRL 1, CTRL 2 or CTRL 3"))?;
+            let over = self.over.map_or(Ok(0), |t| parse_duration(&t))?;
             match self.to {
-                Some(to @ 0..=1023) => Action::Turn { knob, to },
+                Some(to @ 0..=1023) => Action::Turn { knob, to, over },
                 _ => return Err("`turn` needs `to`, from 0 to 1023".into()),
             }
+        } else if let Some(name) = self.cue {
+            Action::Cue(name)
         } else if let Some(c) = self.insert_card {
             Action::InsertCard(card_source(&c, true)?)
         } else if self.remove_card.is_some() {
@@ -675,7 +691,30 @@ impl Sound {
 }
 
 impl RawSound {
-    fn make(&self) -> Result<Sound, String> {
+    /// `dir` is the script's folder.
+    fn make(&self, dir: &Path) -> Result<Sound, String> {
+        if let Some(file) = &self.file {
+            let own = self.tone.is_some() || self.noise || self.seconds.is_some();
+            if own || self.amplitude.is_some() || self.rate.is_some() || self.bits.is_some() {
+                return Err("a `file` has its own length, level, rate and bits".into());
+            }
+            let path = dir.join(file);
+            let sound = std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|b| wav::read(&b))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            if sound.frames.len() <= 2 * FADE {
+                return Err(format!("{}: too short", path.display()));
+            }
+            return Ok(Sound {
+                frames: sound.frames,
+                stereo: self.stereo,
+                rate: sound.rate,
+                bits: 16,
+                aiff: self.aiff,
+            });
+        }
+        let seconds = self.seconds.ok_or("`seconds` is missing")?;
         let rate = self.rate.unwrap_or(RATE_1_07);
         if !(8_000..=192_000).contains(&rate) {
             return Err("`rate`: from 8000 to 192000 Hz".into());
@@ -684,8 +723,8 @@ impl RawSound {
         if ![8, 16, 24].contains(&bits) {
             return Err("`bits`: 8, 16 or 24".into());
         }
-        let frames = (self.seconds * f64::from(rate)).round();
-        if !(frames > 2.0 * FADE as f64 && self.seconds <= 60.0) {
+        let frames = (seconds * f64::from(rate)).round();
+        if !(frames > 2.0 * FADE as f64 && seconds <= 60.0) {
             return Err(format!(
                 "`seconds`: from {} ms to 60 s",
                 2 * FADE * 1000 / 44_100 + 1
@@ -724,7 +763,7 @@ impl RawSound {
                     })
                     .collect()
             }
-            _ => return Err("a sound is a `tone` (Hz) or `noise = true`".into()),
+            _ => return Err("a sound is a `tone` (Hz), `noise = true` or a `file`".into()),
         };
         Ok(Sound {
             frames,
@@ -753,9 +792,10 @@ impl Script {
             })
             .map_err(|e| format!("{file}: held: {e}"))?;
         let mut sounds = BTreeMap::new();
+        let dir = Path::new(file).parent().unwrap_or(Path::new("."));
         for (name, s) in &raw.sounds {
             let sound = s
-                .make()
+                .make(dir)
                 .map_err(|e| format!("{file}: sound {name:?}: {e}"))?;
             sounds.insert(name.clone(), sound);
         }
@@ -848,10 +888,14 @@ impl Script {
     }
 }
 
+/// Keeps the record of a session.
+pub type Keeper<'a> = &'a (dyn Fn(&Script, &Timeline) -> Result<(), String> + Sync);
+
 /// Runs scripts on one build. The card the build formats is made once and shared.
 pub struct Runner<'a> {
     build: &'a [u8],
     shooter: Option<Shooter<'a>>,
+    recorder: Option<Keeper<'a>>,
     sp404_card: OnceLock<Result<Card, String>>,
 }
 
@@ -883,6 +927,7 @@ impl<'a> Runner<'a> {
         Runner {
             build,
             shooter: None,
+            recorder: None,
             sp404_card: OnceLock::new(),
         }
     }
@@ -890,6 +935,12 @@ impl<'a> Runner<'a> {
     /// Saves the scripts' screenshots with `shooter`.
     pub fn shooter(mut self, shooter: Option<Shooter<'a>>) -> Runner<'a> {
         self.shooter = shooter;
+        self
+    }
+
+    /// Records the sessions, and gives `keep` each one's record, whether it passed or not.
+    pub fn recorder(mut self, keep: Option<Keeper<'a>>) -> Runner<'a> {
+        self.recorder = keep;
         self
     }
 
@@ -947,34 +998,53 @@ impl<'a> Runner<'a> {
         };
         let mut m = power_on(self.build, card, &script.held)
             .map_err(|e| format!("{}: {e}", script.file))?;
+        if self.recorder.is_some() {
+            m.timeline = Some(Box::default());
+            m.set_recording(false); // its hash and last steps, which nobody reads here
+        }
+        let mut m = Some(m);
+        let result = self.steps(&mut m, script);
+        if let (Some(keep), Some(t)) = (self.recorder, m.and_then(|m| m.timeline)) {
+            keep(script, &t).map_err(|e| format!("{}: its record: {e}", script.file))?;
+        }
+        Ok(format!(
+            "{} steps in {} of machine time",
+            script.steps.len(),
+            secs(result?)
+        ))
+    }
+
+    /// Runs the steps on the machine in `on`, which a power cycle replaces; gives the machine time they took.
+    fn steps(&self, on: &mut Option<Machine>, script: &Script) -> Result<u64, String> {
         let mut session = Session::default();
         let mut elapsed = 0;
         for s in &script.steps {
             let failed = |why: String| format!("{}:{}: {}: {why}", script.file, s.line, s.action);
+            let m = on.as_mut().expect("a power cycle puts one back");
+            if m.timeline.is_some() && matches!(s.action, Action::PowerCycle(_) | Action::Capture) {
+                return Err(failed("not in a session that is recorded".into()));
+            }
             if let Action::PowerCycle(held) = &s.action {
                 if let Some(c) = &mut session.captured {
                     c.extend(m.bus.wsp.take_output());
                 }
                 elapsed += m.bus.now;
-                m = m
-                    .power_cycle(&Options::default())
-                    .map_err(|e| failed(e.to_string()))?;
+                let off = on.take().expect("it was there");
+                let m = on.insert(
+                    off.power_cycle(&Options::default())
+                        .map_err(|e| failed(e.to_string()))?,
+                );
                 session.underruns = 0;
                 for b in held {
                     m.bus.button(b, true);
                 }
-                wait(&mut m, ACTION).map_err(failed)?;
+                wait(m, ACTION).map_err(failed)?;
             } else {
-                self.step(&mut m, &mut session, script, &s.action)
+                self.step(m, &mut session, script, &s.action)
                     .map_err(failed)?;
             }
         }
-        elapsed += m.bus.now;
-        Ok(format!(
-            "{} steps in {} of machine time",
-            script.steps.len(),
-            secs(elapsed)
-        ))
+        Ok(elapsed + on.as_ref().map_or(0, |m| m.bus.now))
     }
 
     fn step(
@@ -999,9 +1069,26 @@ impl<'a> Runner<'a> {
                 bs.iter().for_each(|b| m.bus.button(b, false));
                 wait(m, ACTION)
             }
-            Action::Turn { knob, to } => {
+            Action::Turn { knob, to, over } => {
+                let from = f64::from(m.bus.adc.inputs[KNOBS[*knob].1]);
+                for i in 1..=over / LOOK {
+                    let part = i as f64 / (over / LOOK) as f64;
+                    let eased = part * part * (3.0 - 2.0 * part);
+                    m.bus.knob(
+                        *knob,
+                        (from + (f64::from(*to) - from) * eased).round() as u16,
+                    );
+                    wait(m, LOOK)?;
+                }
                 m.bus.knob(*knob, *to);
                 wait(m, ACTION)
+            }
+            Action::Cue(name) => {
+                let now = m.bus.now;
+                if let Some(t) = &mut m.timeline {
+                    t.cue(now, name);
+                }
+                Ok(())
             }
             Action::InsertCard(source) => {
                 if m.bus.sdhi.card.is_some() {
@@ -1305,8 +1392,9 @@ pub fn run_all<'a>(
     build: &'a [u8],
     scripts: &[Script],
     shooter: Option<Shooter<'a>>,
+    recorder: Option<Keeper<'a>>,
 ) -> Vec<Result<String, String>> {
-    let runner = Runner::new(build).shooter(shooter);
+    let runner = Runner::new(build).shooter(shooter).recorder(recorder);
     let next = AtomicUsize::new(0);
     let results = Mutex::new(vec![None; scripts.len()]);
     let workers = std::thread::available_parallelism()
@@ -1485,6 +1573,38 @@ holds = "noise"
         );
         s.load_build_files(|name| (name == "A.BIN").then(|| vec![1, 2]));
         assert_eq!(s.build_files[0].2, Some(vec![1, 2]));
+    }
+
+    #[test]
+    fn a_sound_can_be_a_file_and_a_turn_can_take_time() {
+        let dir = std::env::temp_dir().join(format!("script-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let samples: Vec<i16> = (0..600).collect();
+        std::fs::write(dir.join("beat.wav"), wav::write(44_100, 1, &samples)).unwrap();
+        let file = dir.join("s.toml");
+        let read = |more: &str| {
+            let text = format!(
+                "name = \"x\"\nstep = [{{ turn = \"CTRL 3\", to = 5, over = \"1s\" }}, {{ cue = \"here\" }}]\n\
+                 [sounds.beat]\nfile = \"beat.wav\"\n{more}"
+            );
+            Script::parse(file.to_str().unwrap(), &text)
+        };
+        let s = read("").unwrap();
+        assert_eq!(s.sounds["beat"].frames.len(), 600);
+        assert_eq!(s.sounds["beat"].frames[7], [7, 7]);
+        assert!(matches!(s.steps[0].action, Action::Turn { over, .. } if over == ms(1000)));
+        assert!(matches!(&s.steps[1].action, Action::Cue(name) if name == "here"));
+        assert!(
+            read("seconds = 1.0\n")
+                .unwrap_err()
+                .contains("its own length")
+        );
+        assert!(
+            read("[sounds.no]\nfile = \"no.wav\"\n")
+                .unwrap_err()
+                .contains("no.wav")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

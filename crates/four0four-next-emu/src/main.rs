@@ -63,10 +63,12 @@ const USAGE: &str = "usage:
       --stock <file>     Roland's 1.07 file (default: official/sp404sx_sys_v107/sp404sx_up.bin)
       --scripts <dir>    the sessions to run: every .toml file in it (default: tests/scripts);
                          give it again for more folders, as firmware/tests/scripts for the fork
-  four0four-next-emu script <update-file> [--shots <dir>] <script.toml>...
+  four0four-next-emu script <update-file> [--shots <dir>] [--record <dir>] <script.toml>...
       Runs scripted panel sessions (format: tests/scripts/README.md) on the build and prints
       pass or FAIL for each, with the reason. Exit status 0 only if all pass. With --shots, each
-      `screenshot` step saves a PNG of the panel into <dir>.
+      `screenshot` step saves a PNG of the panel into <dir>. With --record, each script leaves
+      <its name>.json, the panel's lights, display, buttons and knobs against machine time, and
+      <its name>.wav, what the SP-404 played, in <dir>.
   four0four-next-emu play <update-file> [--card <dir|image|blank>] [--card-size <MB>] [--card-out <file>]
                 [--put <dir>] [--pad <A1=file>]... [--midi <file.mid>] [--midi-at <ms>] [--line-in <file.wav>]
                 [--line-in-at <ms>] [--audio-out <file.wav>] [--no-effects]
@@ -134,10 +136,7 @@ fn main() -> ExitCode {
         ["play", file, opts @ ..] => play(file, opts),
         ["debug", file, opts @ ..] => debug(file, opts),
         ["gate", file, opts @ ..] => gate(file, opts),
-        ["script", file, "--shots", dir, scripts @ ..] if !scripts.is_empty() => {
-            script(file, scripts, Some(dir))
-        }
-        ["script", file, scripts @ ..] if !scripts.is_empty() => script(file, scripts, None),
+        ["script", file, opts @ ..] => script(file, opts),
         ["wsp-run", file, opts @ ..] => wsp_run::wsp_run(file, opts),
         ["pads", card, cmd @ ..] => pads_cmd(card, cmd),
         ["image", "info", file] => info(file),
@@ -629,7 +628,18 @@ fn gate(path: &str, opts: &[&str]) -> Result<()> {
     }
 }
 
-fn script(path: &str, files: &[&str], shots: Option<&str>) -> Result<()> {
+fn script(path: &str, opts: &[&str]) -> Result<()> {
+    let (mut shots, mut record, mut files) = (None, None, opts);
+    loop {
+        match files {
+            ["--shots", dir, more @ ..] => (shots, files) = (Some(*dir), more),
+            ["--record", dir, more @ ..] => (record, files) = (Some(*dir), more),
+            _ => break,
+        }
+    }
+    if files.is_empty() {
+        return Err(format!("no script given\n\n{USAGE}").into());
+    }
     let files: Vec<String> = files.iter().map(ToString::to_string).collect();
     let scripts = with_build_files(path, scripts(&files)?);
     let started = std::time::Instant::now();
@@ -637,7 +647,23 @@ fn script(path: &str, files: &[&str], shots: Option<&str>) -> Result<()> {
     let shooter = save
         .as_ref()
         .map(|s| s as four0four_next_machine::script::Shooter);
-    let results = four0four_next_machine::script::run_all(&read(path)?, &scripts, shooter);
+    let keep = record.map(|dir| {
+        move |s: &Script, t: &four0four_next_machine::timeline::Timeline| {
+            let stem = Path::new(&s.file).file_stem().unwrap_or_default();
+            let to = Path::new(dir).join(stem);
+            let save = |ext: &str, bytes: &[u8]| {
+                let to = to.with_extension(ext);
+                std::fs::write(&to, bytes).map_err(|e| format!("{}: {e}", to.display()))
+            };
+            save("json", t.json().as_bytes())?;
+            save("wav", &wav::write_frames(wsp::RATE_1_07, &t.audio))
+        }
+    });
+    let recorder = keep
+        .as_ref()
+        .map(|k| k as four0four_next_machine::script::Keeper);
+    let results =
+        four0four_next_machine::script::run_all(&read(path)?, &scripts, shooter, recorder);
     let mut failed = 0;
     for (s, r) in scripts.iter().zip(&results) {
         match r {
