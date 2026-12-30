@@ -6,8 +6,8 @@
 > [3.00](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds thirteen things, each with its own controls;
-everything else works as with Roland's firmware. The last seven are in one [menu](#the-features-menu):
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds fifteen things, each with its own controls;
+everything else works as with Roland's firmware. The last nine are in one [menu](#the-features-menu):
 
 | Feature | How to open it | Control |
 |---|---|---|
@@ -20,6 +20,8 @@ everything else works as with Roland's firmware. The last seven are in one [menu
 | [Sample browser](#sample-browser) | **SHIFT + SUB PAD**, CTRL 1 to `Lib`, **REC** | Pads, bank buttons, CTRL 1, REC, CANCEL |
 | [Step entry](#step-entry) | **SHIFT + SUB PAD**, CTRL 1 to `StP`, **REC** | Pads (steps), CTRL 1–3, REC, CANCEL |
 | [Drums](#drums) | **SHIFT + SUB PAD**, CTRL 1 to `drU`, **REC** | 12 pads and BANK A–D (16 keys), CTRL 1–3 |
+| [Bass](#bass) | **LO-FI** on the drums' page | The same 16 keys, CTRL 1–3 |
+| [Drums and bass by MIDI](#drums-and-bass-by-midi) | Open the drums' page or the bass's | Notes, Program Change, Control Changes, MIDI clock |
 | [Generator](#generator) | **MARK** on the drums' page | Keys, PATTERN SELECT, MARK, CTRL 1–3, REC, DEL |
 | [Pattern render](#pattern-render) | **SHIFT + SUB PAD**, CTRL 1 to `rnd`, **REC** | Pads, bank buttons, CTRL 1 (passes), CTRL 2 (tempo), STEREO, REC, CANCEL |
 | [Sidechain](#sidechain) | **SHIFT + SUB PAD**, CTRL 1 to `SdC`, **REC** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
@@ -407,24 +409,25 @@ lights. Press it again to switch the input off.
 ## Backups
 
 Roland's **Backup Save** includes the settings files (`VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`,
-`PAN.BIN`), the sidechain's settings (`SIDECHN.BIN`) and the drums' sounds and patterns (`DRUMS.BIN`). **Backup Load**
+`PAN.BIN`), the sidechain's settings (`SIDECHN.BIN`), the drums' sounds and patterns (`DRUMS.BIN`) and the bass's sounds and lines (`BASS.BIN`). **Backup Load**
 restores them along with the samples, straight away (no power cycle needed). A change made just before Backup Save is
 written first, so it is in the backup. Drums that play stop at the end of a Backup Load.
 
 - **A backup made with 3.00 or Roland's firmware has no settings files:** loading it brings back its samples with every
   setting at its default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`, the sidechain off with
-  no key). **The drums stay as they are.**
-- **The sidechain and the drums need `BROWSER.BIN`** in `/404NEXT`, of the same version as the update file: without it, a Backup Save
+  no key). **The drums and the bass stay as they are.**
+- **The sidechain, the drums and the bass need `BROWSER.BIN`** in `/404NEXT`, of the same version as the update file: without it, a Backup Save
   leaves them out.
 - **Copy the card to a computer before a Backup Load:** it deletes all the samples and patterns on the card before it brings the backup's back.
 - **Loading such a backup with Roland's firmware** brings back the samples and patterns. If the card has no `404NEXT`
-  folder, the drums are left out, and the unit must be switched off and on afterwards.
+  folder, the drums and the bass are left out, and the unit must be switched off and on afterwards.
 - **With 3.00, a Backup Load erases the settings on the card**, also when the backup was made with 3.10. On 3.00, copy the
   whole card to a computer before a Backup Load.
 
 ## The features menu
 
-The sample browser, step entry, the sidechain, the drums and the pattern render are reached from one menu:
+The sample browser, step entry, the sidechain, the drums (with the bass and the generator), the pattern render and the loop trim are reached
+from one menu:
 
 1. Press **SHIFT + SUB PAD**. The display shows a feature and REC blinks.
 2. Turn **CTRL 1** to choose the feature:
@@ -779,6 +782,7 @@ The four sounds of a column share one voice: one at a time sounds.
 | **TIME/BPM** held + a key | level, in 16 steps |
 | **TAP TEMPO** | tempo, from your taps |
 | **FX 1–5**, **MFX** | the SP-404's own effects, as always |
+| **LO-FI** | the other side of the page, the [bass](#bass) |
 
 ### Writing patterns
 
@@ -791,7 +795,7 @@ plays. REC again goes back to playing.
 | A key held + **CTRL 1** or **CTRL 2** | give that step a pitch or morph of its own |
 | A key held + **TIME/BPM** | hits in the step: `N 1`, `2`, `3`, `4`, `6`, `8` |
 | **BANK E** held + a key | an accent on that step |
-| **SHIFT** held + a key, playing | record the sound as you play it, on the nearest step |
+| **SHIFT** held + a key, playing | record the sound as you play it, on the nearest step; with **BANK E** held too, with an accent |
 | **HOLD** held + a key, playing | record the effect into the steps that go by |
 | **HOLD** held alone, playing | remove the effects from the steps that go by |
 | **REC** held + **CTRL 1** or **CTRL 2**, playing | record the knob into the sound's steps that go by |
@@ -823,6 +827,8 @@ The display draws M as N.
   once more (`rEP`); CANCEL goes back.
 - **EXT SOURCE** held + **RESAMPLE**: the chosen sound alone, as a single hit recorded until it goes silent, not its part
   of the pattern.
+- **The bass** is in what you get, unless it is muted.
+- **With one of the SP-404's effects on**, the pattern goes through it: it plays as it records, and the pad is in stereo. CANCEL stops it.
 - **As it plays:** press CANCEL twice with the drums playing, and use the SP-404's own resampling. It records them with your
   pads and effect.
 
@@ -835,7 +841,7 @@ The display draws M as N.
 
 - It asks (`rEP`) before it replaces a pad or a pattern. The pattern, or the whole chain, as a bounce takes it.
 - Sounds 1 to 8 always go to pads 1 to 8, so the patterns of a kit can share a bank. 9 to 16 go to the pads left, if they are played.
-- Accents become volumes, repeats notes, and the columns mute groups. The 16 effects are not carried over. A plain hit is the accented
+- Accents become volumes, repeats notes, and the columns mute groups. The 16 effects and the bass are not carried over. A plain hit is the accented
   sample played softer, so it can sound a little different.
 - The tempo becomes the one of all the SP-404's patterns, 200 at most.
 - `Prt`: the bank is protected. `CHP`: it is chopped. `EnP`: the pattern is empty. `FUL`: more than 12 sounds, or no room.
@@ -861,6 +867,153 @@ the chain, tempo and swing. It takes about 35 seconds.
 
 Everything is saved on the card by itself, half a second after your last change, in `/404NEXT/DRUMS.BIN`. Copy that file
 to keep a set; delete it to go back to the first sounds and patterns. [Backups](#backups) hold it.
+
+**`CPU`** on the display: with many pads playing beside a busy pattern, the processor can't follow. The bass goes silent, and if that is not
+enough the drums stop, so that the buttons go on answering. Stop some pads and start the drums again.
+
+## Bass
+
+> New in 3.21. A test by robot on an SP-404A was good, on an earlier build. It has not been judged by ear on the machine yet.
+
+A bass synthesizer inside the [drums](#drums): each of the 16 patterns gets a bass line of 16 steps, which plays with it. 16 sounds, one
+note at a time. It needs what the drums need, `BROWSER.BIN` and `DRUMS.PLG`.
+
+**LO-FI** on the drums' page opens it (lit; the display shows the pattern, `b 1`). LO-FI again, or **CANCEL**, goes back to the drums. The bass
+plays on with the pattern.
+
+### Playing the bass
+
+The 16 keys are a keyboard, a semitone each; pad 1 is a C at first. The last key pressed wins. What isn't in this table works as on the
+drums' page.
+
+| Do | To |
+|---|---|
+| A key | play a note |
+| **BANK E** held + a key | play it with an accent |
+| **LO-FI** held + keys | play the bass from the drums' side, or while writing |
+| **LO-FI** held + **CTRL 1** | move the keyboard by octaves: pad 1 is `C-0` to `C-3` |
+| **SUB PAD** | play, stop, the drums and the bass together |
+| **LO-FI** held + **SUB PAD** | mute the bass (`oFF`), or bring it back (`on`) |
+
+### Writing a line
+
+**REC** on the bass side (lit): the keys are now the 16 steps, and the display shows the note the next step gets. Notes go from C0 to D#4;
+`C.-2` is C#2.
+
+| Do | To |
+|---|---|
+| A key | put a note on that step, or take it off |
+| A step held + **CTRL 1** | its note, by semitones |
+| A step held + **CTRL 3** | its chance to play, `P 0` to `100` |
+| A step held + a later step | make the note last until there |
+| **LENGTH** held + a step | slide from this note into the next one |
+| **BANK E** held + a step | an accent |
+| **LO-FI** held + a key | choose the note the next steps get |
+| **SHIFT** held + a key, playing | record a note as you play it |
+| **REC** held + **PATTERN SELECT** + a key | copy the pattern to another, its bass line too |
+| **DEL** + a step | remove its note |
+| **DEL** + **PATTERN SELECT** | clear the bass line; the drums stay |
+
+- LENGTH or BANK E held shows the steps that slide or are accented. While stopped, steps with a chance under 100 blink.
+- A step left out by chance is silent, and ends the note before it too.
+
+### The sound
+
+**EXT SOURCE** held + a key chooses the sound of this pattern's line:
+
+| Keys | Style | Sounds |
+|---|---|---|
+| 1–4 | Hip-hop | `SUb` clean sub, `808` long, `FAt` two saws, `boo` short |
+| 5–8 | House | `PLC` pluck, `orG` organ, `rUb` rubber, `dEP` deep |
+| 9–12 | Techno | `tEC` driven, `rbL` rumble, `dro` drone, `HrD` hard |
+| 13–16 | Electro and acid | `Sqr` square, `ELC` saw, `ACd` acid, `2AP` zap |
+
+| Do | To set |
+|---|---|
+| **CTRL 1**, **2**, **3** | filter cutoff, resonance, the bass's level |
+| **SHIFT** held + **CTRL 1**, **2**, **3** | decay, how far each note opens the filter, drive |
+| **EXT SOURCE** held + **CTRL 1** | the first wave: `SA1` saw, `Sq1` square, `tr1` triangle, `SI1` sine, `SU1` supersaw |
+| **EXT SOURCE** held + **CTRL 2** | the second wave, or `oF2` for none; with a supersaw, how wide it is |
+| **EXT SOURCE** held + **CTRL 3** | the sub, a sine an octave below |
+| **LENGTH** held + **CTRL 1** | glide: how long a slide takes |
+| **BANK E** held + **CTRL 1** | how strong accents are |
+| **DEL** + **EXT SOURCE** + a key | the sound that key had at first |
+
+The settings belong to the sound: every pattern that uses it changes with it.
+
+### The bass on a pad
+
+**RESAMPLE**, a pad and **REC** work [as for the drums](#putting-it-on-a-pad), with the drums and the bass together. On the bass side, **EXT SOURCE** held +
+**RESAMPLE** takes the bass line alone. Steps with a chance are drawn again for each round: 2, 4 or 8 rounds give variations.
+
+With an effect on, turn EXT SOURCE off first, or the input is recorded too.
+
+### With the rest
+
+- The drums' 16 effects don't change the bass.
+- The [generator](#generator) never changes it, and it is silent on the generator's page.
+- A PO-32 gets the drums only.
+- Everything is saved on the card by itself in `/404NEXT/BASS.BIN`. Delete that file to go back to the first sounds and empty lines.
+  [Backups](#backups) hold it.
+
+## Drums and bass by MIDI
+
+> New in 3.21. It works in the emulator. It has not been tried on a real unit or with a real keyboard.
+
+A keyboard or a sequencer on MIDI IN plays the [drums](#drums) and the [bass](#bass) **while their page is open**, on either side. On the SP-404's
+other screens MIDI plays the pads as always; drums that already play stay in time with the MIDI clock there, and stop with it.
+
+| | Channel at first | Notes |
+|---|---|---|
+| Drums | 10 | 36 to 51 (C2 to D#3): the 16 keys in order |
+| Bass | 11 | 12 to 63 (C0 to D#4); others are moved by octaves until they fit |
+
+- **Channels:** open the side to change, hold **QUANTIZE** and turn **CTRL 3** (`C10`). If both have the same one, the side that is open plays.
+  Notes on these two channels don't reach the pads while the page is open.
+- **Velocity** sets the level of a drum sound. From 100 up, the note is accented, for the bass too.
+- **Slides:** hold a bass note and play the next one. Let the second go, and the bass slides back to the first.
+- Middle C is C4 here. Some instruments call it C3.
+- **Recording:** REC on the side to write, start the pattern, and play. Each note goes on the nearest step with its accent; bass notes keep
+  their length and slides.
+- **Program Change** 1 to 16, on either channel, chooses the pattern, at the next bar while playing. It replaces the chain. Some instruments
+  count from 0.
+
+### Clock
+
+The SP-404's own **MIDI SYNC** setting (SHIFT + pad 10) decides:
+
+| MIDI SYNC | The drums and the bass |
+|---|---|
+| `AUt` | follow the MIDI clock, and start, stop and continue with the sender |
+| `tMP` | follow the clock; SUB PAD starts and stops them |
+| `oFF` | keep their own tempo |
+
+- TIME/BPM blinks while the MIDI clock leads. If the clock goes away, the pattern plays on at the same tempo.
+- Start plays the pattern's bass line too. To play the bass yourself over the drums, mute the line (LO-FI held + SUB PAD).
+- With `SYN` on ([With the SP-404's patterns](#with-the-sp-404s-patterns)), the SP-404's patterns lead, not MIDI.
+
+### Control Changes
+
+| On the drums' channel | Sets |
+|---|---|
+| 7 | the drums' level |
+| 16 to 31 | the pitch of sounds 1 to 16 |
+| 102 to 117 | the morph of sounds 1 to 16 |
+
+| On the bass's channel | Sets |
+|---|---|
+| Pitch bend | the pitch, 2 semitones each way |
+| 1 (modulation) | opens the filter, up to 4 octaves |
+| 5 | glide |
+| 7 | the bass's level |
+| 71, 74 | resonance, filter cutoff |
+| 75 | decay |
+| 76 | how far each note opens the filter |
+| 77 | drive |
+| 78 | how strong accents are |
+| 79 | sub |
+
+They change the same settings as the panel's knobs and are saved like them, but for pitch bend and modulation.
 
 ## Generator
 
