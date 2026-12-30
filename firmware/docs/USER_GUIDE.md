@@ -1,12 +1,13 @@
 # 404Next user guide
 
-> This guide is for 3.20. Older versions have their own:
+> This guide is for 3.21, a pre-release. Older versions have their own:
+> [3.20](https://github.com/jeromeboivin/404next/blob/v3.20/firmware/docs/USER_GUIDE.md),
 > [3.10](https://github.com/jeromeboivin/404next/blob/v3.10/firmware/docs/USER_GUIDE.md),
 > [3.00](https://github.com/jeromeboivin/404next/blob/v3.00/firmware/docs/USER_GUIDE.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A, built on EXTRAfirmware. Everything here applies to
-both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds twelve things, each with its own controls;
-everything else works as with Roland's firmware. The last six are in one [menu](#the-features-menu):
+both alike. SHIFT is the button labelled FUNC on the SP-404SX. 404Next adds thirteen things, each with its own controls;
+everything else works as with Roland's firmware. The last seven are in one [menu](#the-features-menu):
 
 | Feature | How to open it | Control |
 |---|---|---|
@@ -22,6 +23,7 @@ everything else works as with Roland's firmware. The last six are in one [menu](
 | [Generator](#generator) | **MARK** on the drums' page | Keys, PATTERN SELECT, MARK, CTRL 1–3, REC, DEL |
 | [Pattern render](#pattern-render) | **SHIFT + SUB PAD**, CTRL 1 to `rnd`, **REC** | Pads, bank buttons, CTRL 1 (passes), CTRL 2 (tempo), STEREO, REC, CANCEL |
 | [Sidechain](#sidechain) | **SHIFT + SUB PAD**, CTRL 1 to `SdC`, **REC** | Pads (roles), REC (on / off), CTRL 1–3, SHIFT + CTRL 3 |
+| [Loop trim](#loop-trim) | **SHIFT + SUB PAD**, CTRL 1 to `CUt`, **REC** | The pad, CTRL 1–3, MARK, TAP TEMPO, LOOP, REC, DEL |
 
 Also: chromatic notes and chop slices [in patterns](#chromatic-notes-and-slices-in-patterns), and the settings files [in
 Roland's backups](#backups).
@@ -931,6 +933,7 @@ still gets a right end, even 64 bars on. It needs `/404NEXT/BROWSER.BIN` and `/4
 - Another pad takes the place of the first one; CANCEL leaves. What wasn't stored stays as it was.
 - `---`: no beat was found. Tap one, or choose `oFF`.
 - `Prt`: the bank is protected. `CHP`: it is chopped. `EJC`, `Err`: the card. `FUL`: no memory left.
+- **Fewer bars than expected:** when the first and the third beat sound alike, the start can be on the wrong one. Move it with CTRL 1 or MARK.
 - About one loop in 20 is wrong by a quarter of a second or more, so listen to the seam before you delete.
 - The first 10 minutes of a sample at most.
 
@@ -939,7 +942,7 @@ still gets a right end, even 64 bars on. It needs `/404NEXT/BROWSER.BIN` and `/4
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `3.20` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `3.21` instead of `1.07`.
 
 ## Limits and notes
 

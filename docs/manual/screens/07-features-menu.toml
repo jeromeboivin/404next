@@ -14,18 +14,21 @@ step = [
   { turn = "CTRL 1", to = 100 },
   { until_display = "Lib", within = "1s" },
   { screenshot = "menu-lib", mark = ["CTRL 1", "REC"], crop = "display" },
-  { turn = "CTRL 1", to = 380 },
+  { turn = "CTRL 1", to = 260 },
   { until_display = "StP", within = "1s" },
   { screenshot = "menu-stp", mark = ["CTRL 1"], crop = "display" },
-  { turn = "CTRL 1", to = 512 },
+  { turn = "CTRL 1", to = 430 },
   { until_display = "SdC", within = "1s" },
   { screenshot = "menu-sdc", mark = ["CTRL 1"], crop = "display" },
-  { turn = "CTRL 1", to = 716 },
+  { turn = "CTRL 1", to = 600 },
   { until_display = "drU", within = "1s" },
   { screenshot = "menu-dru", mark = ["CTRL 1"], crop = "display" },
-  { turn = "CTRL 1", to = 1000 },
+  { turn = "CTRL 1", to = 770 },
   { until_display = "rnd", within = "1s" },
   { screenshot = "menu-rnd", mark = ["CTRL 1"], crop = "display" },
+  { turn = "CTRL 1", to = 1000 },
+  { until_display = "CUt", within = "1s" },
+  { screenshot = "menu-cut", mark = ["CTRL 1"], crop = "display" },
   { turn = "CTRL 1", to = 100 },
   { tap = "REC" },
   { screenshot = "menu-entered", mark = ["CANCEL"] },
@@ -48,3 +51,4 @@ seconds = 0.5
 "/404NEXT/SIDECHN.PLG" = "SIDECHN.PLG"
 "/404NEXT/DRUMS.PLG" = "DRUMS.PLG"
 "/404NEXT/RENDER.PLG" = "RENDER.PLG"
+"/404NEXT/TRIM.PLG" = "TRIM.PLG"

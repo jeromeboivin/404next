@@ -4,7 +4,8 @@
 
 > **New in 3.10.** In version 3.00, [SHIFT] + [SUB PAD] opens the sample browser directly.
 
-The sample browser, step entry, the sidechain, the drums and the pattern render are all opened from one menu.
+The sample browser, step entry, the sidechain, the drums, the pattern render and the loop trim are all opened from one
+menu.
 
 ## Using the menu
 
@@ -21,6 +22,7 @@ The sample browser, step entry, the sidechain, the drums and the pattern render 
    | `SdC` | [Sidechain](10-sidechain.md) |
    | `drU` | [Drums](11-drums.md) |
    | `rnd` | [Pattern render](12-pattern-render.md) |
+   | `CUt` | [Loop trim](17-loop-trim.md) (from version 3.21) |
 
    ![Sample browser](images/menu-lib.png)
 
@@ -31,6 +33,8 @@ The sample browser, step entry, the sidechain, the drums and the pattern render 
    ![Drums](images/menu-dru.png)
 
    ![Pattern render](images/menu-rnd.png)
+
+   ![Loop trim](images/menu-cut.png)
 
 3. Press **[REC]** to enter the function.
 
