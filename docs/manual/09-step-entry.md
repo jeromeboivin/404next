@@ -2,8 +2,8 @@
 
 [Contents](README.md)
 
-> **New in 3.10.** The volume view, the ratchet patterns and the probabilities are new in 3.20. The [pitch view](#pitch) is not in a
-> release yet.
+> **New in 3.10.** The volume view, the ratchet patterns and the probabilities are new in 3.20, the
+> [pitch view](#pitch) in 3.21.
 
 Write a pattern one step at a time: choose a sample, then light the steps where it plays. The result is a normal
 pattern that you can play, keep and record over in real time.

@@ -12,7 +12,22 @@ version screen (one byte). Release v2.11 = the last fix test build plus the `2.1
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
-## Not released yet: the move to EXTRAfirmware v2.42
+## 404Next v3.21, a pre-release
+
+**This build (update file `548b8adc…`) has not been on a real unit.** In the emulator: every test, the flash gate with all its sessions, and the loop
+trim's robot on a build whose card files are the same to the byte.
+
+Confirmed by robot on the owner's SP-404A, 2026-12-29, on earlier builds, before MIDI and EXTRAfirmware v2.42 were added:
+
+- the bass ([`docs/plans/hardware-test-bass.md`](../../docs/plans/hardware-test-bass.md));
+- the pitch of steps, and long samples' high notes on time: 15 checks
+  ([`docs/plans/hardware-test-step-pitch.md`](../../docs/plans/hardware-test-step-pitch.md));
+- the loop trim: 24 checks ([`docs/plans/hardware-test-loop-trim.md`](../../docs/plans/hardware-test-loop-trim.md)). `TRIM.PLG` is the same file.
+
+Not on hardware: the drums and the bass by MIDI, and what comes from EXTRAfirmware v2.42 (below). Not judged by ear on the machine: the bass, the pitches and the
+loop trim. Not tried: an SP-404SX.
+
+### The move to EXTRAfirmware v2.42
 
 **In the emulator only.** Not on hardware: what the section of v2.42 below confirms was seen by upstream, on their build; here their
 functions are cut up and sit at other addresses. Checked by `crates/four0four-next-machine/tests/new_base.rs`: a chromatic key and a slice

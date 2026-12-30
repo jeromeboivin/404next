@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Not in a release yet.** It works in the emulator, and a test by robot on an SP-404A was good.
+> **New in 3.21.** A test by robot on an SP-404A was good, on an earlier build. Nobody has judged it by ear on the machine yet.
 
 A bass synthesizer inside the [drums](11-drums.md). Each of the 16 drum patterns gets a bass line of 16 steps, and the two
 play together. There are 16 sounds: hip-hop, house, techno, electro and acid.

@@ -1,6 +1,8 @@
 # Installing 404Next
 
-> The update file and the files in `/404NEXT` must be of the same version: those of 3.00, 3.10 and 3.20 don't work together.
+> The update file and the files in `/404NEXT` must be of the same version: those of 3.00, 3.10, 3.20 and 3.21 don't work together.
+>
+> **This page is for 3.21, a pre-release.** For the last full release, read [3.20's](https://github.com/jeromeboivin/404next/blob/v3.20/firmware/docs/INSTALL.md).
 
 404Next is custom firmware for the Roland SP-404SX and SP-404A. It is not made or endorsed by Roland.
 
@@ -15,7 +17,9 @@
 
 ## 1. Make the firmware file
 
-**Easiest: the web patcher.** Open the [web patcher](https://jeromeboivin.github.io/404next/), drop the official `sp404sx_up.bin`
+**For 3.21, use Python** (below). The web patcher makes the last full release, 3.20, as long as 3.21 is a pre-release.
+
+**The web patcher.** Open the [web patcher](https://jeromeboivin.github.io/404next/), drop the official `sp404sx_up.bin`
 onto it and click **Download sp404sx_up.bin**. The page checks the file and the result exactly like the
 Python patcher, and nothing leaves your computer.
 
@@ -29,8 +33,8 @@ python3 patch.py path/to/sp404sx_up.bin
 It prints
 
 ```
-404Next v3.20 written to out/sp404sx_up.bin
-SHA-256 6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16
+404Next v3.21 written to out/sp404sx_up.bin
+SHA-256 548b8adc2b482517bdcbdaf9ccbb8fa6776d5e194099f91fa28ad4d42df941e8
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -48,27 +52,29 @@ a file with exactly that name.
 
 ## 3. Check it
 
-Power off, then hold **MARK** while powering on: the display shows the version, **`3.20`**
+Power off, then hold **MARK** while powering on: the display shows the version, **`3.21`**
 (Roland's firmware shows `1.07`). You can also select a pad, press **TIME/BPM** and turn **CTRL 3**: the
 display shows a BPM that changes as you turn it.
 
 The firmware keeps its settings in `/ROLAND/SP-404SX/SMPL/` on the card, creating each file the first time you
 use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `CHOP.BIN` (chop mode), `MUTEGRP.BIN` (mute
-groups), `PAN.BIN` (pans) and `SIDECHN.BIN` (the sidechain). The drums keep theirs in `/404NEXT/DRUMS.BIN`.
+groups), `PAN.BIN` (pans) and `SIDECHN.BIN` (the sidechain). The drums keep theirs in `/404NEXT/DRUMS.BIN`, their bass in
+`/404NEXT/BASS.BIN`.
 
 ## 4. Add the files on the card
 
 The features of the [menu](USER_GUIDE.md#the-features-menu) are files of their own on the card, so the update file stays the size it was:
 
-| File | Gives you | SHA-256 in 3.20 |
+| File | Gives you | SHA-256 in 3.21 |
 |---|---|---|
-| `BROWSER.BIN` | The menu and the sample browser. The others need it | `dff4ad08d8dd417d41f3cc7f73c55b22453c1758ae58f3105c5b82c88650e10b` |
-| `STEPS.PLG` | Step entry | `f6698e971eeaeaf5bac0dcd65317a1bfc2dbc3c6b2a8c5c63bd0eb51144b7ee5` |
-| `SIDECHN.PLG` | The sidechain | `bb3c9e30c79e66829350e442cdfafcac3446c39890da05dd85dea4da23819349` |
-| `DRUMS.PLG` | The drums | `e8db8e08891058cb53ec25e0a2cd4c2c49a2f9d2c6877a0b48dc19e468beee82` |
-| `CONVERT.PLG` | The drums turned into samples and a pattern | `18112558bf2ce8809de2bf589c4bb9310fdd9c4d8f50d88f4f51cd9d14bc220f` |
-| `RENDER.PLG` | The pattern render | `17785337ab3d2bd7e363e425970a1a03c0e9ffefab9b3e66d99014d3d5f98125` |
-| `GENERATE.PLG` | The generator, with the two files below | `d58c31aeaaeb2a2bcb01df7249ce8032e39a762bc0c9d51cb874859cf52c3d3d` |
+| `BROWSER.BIN` | The menu and the sample browser. The others need it | `960c33a2196824cdce621d39ee87462d877510f72b820aed0fff15c13eda86e2` |
+| `STEPS.PLG` | Step entry | `d334dc058196d13790e691837656e9046235b085e72a4ba95f713810d0c43646` |
+| `SIDECHN.PLG` | The sidechain | `249a419edfc88b7f8fc21766da770c750d7c23b22cc6c99731ba97956bcb5685` |
+| `DRUMS.PLG` | The drums, their bass, and both by MIDI | `afc6c370269130bac66abef52d884f908373b6d3a7a56d9066fcb20d8ba8893a` |
+| `CONVERT.PLG` | The drums turned into samples and a pattern | `622a4e43384e9c8317a36ef747fad4f6a3f0a33301218a9d9c01e8ebc7de130a` |
+| `RENDER.PLG` | The pattern render | `51bec0267bc258ce2464ce2e2f76d32c41b23f1dd781deabe871ac819960984b` |
+| `TRIM.PLG` | The loop trim | `93225d2966db44bbe6ab98d2d039349c6261ed36d99112d52e9039f1ba0373f0` |
+| `GENERATE.PLG` | The generator, with the two files below | `07d9753d9ee496b015969a3623d8f7bffe00bf5c38e3f18d35302dcb8a70d63f` |
 | `GENDRUMS.MDL` | Its model for sounds | `e6fa16f7385fee73c83840fd9dc0b994bd684446e4d543e774166e240e44aecb` |
 | `GENPATS.MDL` | Its model for patterns | `1eeeceb15acf13c8bd090fe0c68de0b0fb772735b54dc083a51a3460d55ee3c1` |
 
@@ -97,11 +103,11 @@ Files that don't go together do no harm, but they are ignored:
 
 Without a matching `BROWSER.BIN` a Backup Save also leaves the sidechain and the drums out.
 
-## Coming from 3.10 or 3.00
+## Coming from an older version
 
 1. Copy the whole card to a computer.
-2. Install the 3.20 update file (section 2).
-3. Copy all of 3.20's files into `/404NEXT`, over the older ones (section 4).
+2. Install the 3.21 update file (section 2).
+3. Copy all of 3.21's files into `/404NEXT`, over the older ones (section 4).
 
 Your samples, patterns, settings, drums and library stay as they are.
 
@@ -110,6 +116,13 @@ the browser.
 
 **Copy the card before a Backup Load, always.** It deletes all the samples and patterns on the card, then brings the backup's back. A
 backup made with 3.00 holds no settings: they go back to their defaults.
+
+## Going back to 3.20
+
+Install 3.20's update file the same way (SHA-256 `6ce3e74ac1ad48d5af763b0a140c5d15467e67a1ed73645cff4558535ea4cb16`, made by the
+[web patcher](https://jeromeboivin.github.io/404next/) or the [`patch.py` of 3.20](https://github.com/jeromeboivin/404next/tree/v3.20/firmware)), and put 3.20's `BROWSER.BIN` and
+six `.PLG` files back in `/404NEXT`. The models are the same. Your drums stay; 3.20 ignores `BASS.BIN` and `TRIM.PLG`. It plays a pattern's steps
+without their pitches, and its step entry removes them from a pattern that you save.
 
 ## Going back to 3.10
 

@@ -78,6 +78,8 @@ The octave setting applies to the pads only.
 - In version 3.00, patterns record pads, not notes.
 - **New in 3.10:** patterns record the notes you play on the pads and over MIDI, chords too. They are silent while the
   bank is not chromatic, and stop with the pattern. Each key lights its own pad, and [SUB PAD] plays the last note again.
+- **New in 3.21:** while you record a pattern, press [DEL] (`ErS`) and hold a key to erase its notes only, at the octave set. [SHIFT] + [TIME/BPM] shows the
+  octave there, and [CTRL 3] changes it.
 
 The settings are saved on the card. If the sample is deleted, replaced or recorded over, the bank stops being
 chromatic.

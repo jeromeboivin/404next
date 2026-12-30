@@ -2,7 +2,7 @@
 
 [Contents](README.md)
 
-> **Not in a release yet.** It works in the emulator. It has not been tried on a real unit or with a real keyboard.
+> **New in 3.21.** It works in the emulator. It has not been tried on a real unit or with a real keyboard.
 
 Play the [drums](11-drums.md) and the [bass](15-bass.md) from a keyboard or a sequencer connected to MIDI IN: notes, knobs,
 patterns, start, stop and tempo.

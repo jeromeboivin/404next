@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. 404Next (EXTRAfirmware v2.42 and our 
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `3.20` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `3.21` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -147,7 +147,7 @@ src/firmware/core/            tick.c, store.c (the settings table: files, load, 
 src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup, resmp, diag (.c; their state in .h)
 src/firmware/ext.c, ext.h     our loader: SHIFT + SUB PAD loads /404NEXT/BROWSER.BIN from the card
 src/firmware/browser/         the menu, the plugins' host and the sample browser (BROWSER.BIN)
-src/firmware/sidechain/, steps/, drums/, render/, generator/, convert/   the plugins (.PLG), with plugin.h and plugin.ld
+src/firmware/sidechain/, steps/, drums/, render/, generator/, convert/, trim/   the plugins (.PLG), with plugin.h and plugin.ld
 src/firmware/probe/           the pattern render's measuring build (`build.py --probe`), never a release
 src/firmware/robot/           the test robot, which works the panel by itself (`build.py --robot`), never a release
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
@@ -190,7 +190,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41 and v2.42 with GCC 13.3.0 /
-binutils 2.42 built from source on macOS, 404Next v3.00, v3.10 and v3.20 with the same versions
+binutils 2.42 built from source on macOS, 404Next v3.00, v3.10, v3.20 and v3.21 with the same versions
 (they rebuild v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -266,8 +266,7 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 2. Run the flash gate (`sh ../scripts/flash-gate.sh`), then test the file on hardware (3.10's kit:
    [`docs/plans/hardware-test-3.10.md`](../../docs/plans/hardware-test-3.10.md); the generator's:
    [`docs/plans/hardware-test-generator.md`](../../docs/plans/hardware-test-generator.md)).
-3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
-   `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
+3. `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it records
    the card's files' hashes; set the new version in build.py's `VERSION_TEXT` and the version site in
    `baseline.json` before the build); `../scripts/reproduce-release.sh` checks all the files against the data. With Node
    installed it also runs `check_web_patch.js` against the build, and with Playwright `check_web_page.js`.

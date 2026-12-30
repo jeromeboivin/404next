@@ -3,7 +3,7 @@
 This directory is a hard fork of **SP-404SX/A EXTRAfirmware** (MIT, see `LICENSE` here):
 
 - Upstream: https://github.com/good-scoop-labs/sp-404sx-extrafirmware
-- Base: commit `4b0e6c2401c1f367afa365fbd20d6efdfc61e6d4`, release v2.42, from the release after 3.20: their changes since v2.41
+- Base: commit `4b0e6c2401c1f367afa365fbd20d6efdfc61e6d4`, release v2.42, for 404Next 3.21: their changes since v2.41
   put onto our code, some of their functions cut into smaller ones to fit
 - Before that: commit `7da413f00bdcb88ed97c1a53965b065ff4ffc741` (2026-12-21), release v2.41, for 404Next 3.10 and 3.20. Imported
   unchanged in one commit of this repository's history ("Import EXTRAfirmware v2.41, unchanged"), our changes after it

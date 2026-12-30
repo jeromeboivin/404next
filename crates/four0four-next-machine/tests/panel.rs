@@ -93,7 +93,7 @@ fn mark_at_power_on_shows_3_10_on_the_release() {
     std::fs::remove_dir_all(&dir).ok();
     let mut m = power_on(&build, Some(sp404_card(&stock)), &[b("MARK")]).unwrap();
     let seen = watch(&mut m, ms(4000)).unwrap();
-    assert!(shows(&seen, "3.20"), "{:?}", texts(&seen));
+    assert!(shows(&seen, "3.21"), "{:?}", texts(&seen));
 }
 
 #[test]

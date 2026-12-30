@@ -10,6 +10,7 @@ pads with a sidechain, and add a drum synth that makes up its own sounds and pat
 </p>
 
 **[Get v3.20](https://github.com/jeromeboivin/404next/releases/tag/v3.20)** ·
+[Try v3.21, a pre-release](https://github.com/jeromeboivin/404next/releases/tag/v3.21) ·
 **[Make the update file in your browser](https://jeromeboivin.github.io/404next/)** ·
 [User manual](docs/manual/README.md) · [User guide](firmware/docs/USER_GUIDE.md)
 
@@ -28,6 +29,17 @@ scrolls across the display.
 - **Big libraries welcome**: 12 files a page, ten pages on the bank buttons, and more groups of 120 on CTRL 1.
 
 A pad that already holds a sample asks before it is replaced, and protected banks stay protected.
+
+### New in 3.21, a pre-release
+
+Its parts were tested, but not all of them on a real sampler ([details](firmware/docs/STATUS.md)).
+
+- **Loop trim.** Makes a clean loop of the sample on a pad: it finds the beats, follows them even if the band speeds up, and puts the end 1 to 128 bars
+  after the start. Hear the seam, then keep it. In the menu of the browser, as `CUt`.
+- **Bass.** A bass synthesizer on the other side of the drums, with 16 sounds and a line for each pattern.
+- **Drums and bass by MIDI.** Play and record them from a keyboard, or have them follow a clock.
+- **A pitch for each step** in step entry, two octaves up or down.
+- **From EXTRAfirmware 2.42:** erase the notes of one chromatic key or one slice in a pattern, and change the octave while recording.
 
 ### New in 3.20
 
@@ -52,8 +64,7 @@ The first four are in the same menu as the browser: **SHIFT + SUB PAD**, then CT
   Sounds and patterns can go to and from a PO-32 as audio, in its own format. The new sections stay on the SP-404: a PO-32 gets
   a version without them. The exchange has not been tried with a real PO-32 yet.
 - **Live resample.** Press RESAMPLE while a pattern plays: it plays on while you record it, with all 12 voices, your pads, effects and the input over it.
-- **From EXTRAfirmware 2.40 to 2.42:** chords on a chromatic bank, chromatic notes and slices recorded in patterns and erased from them, the
-  octave while recording, and settings kept in Roland's backups, the sidechain's and the drums' too.
+- **From EXTRAfirmware 2.40 and 2.41:** chords on a chromatic bank, chromatic notes and slices recorded in patterns, and settings kept in Roland's backups, the sidechain's and the drums' too.
 
 ### From EXTRAfirmware
 
@@ -78,7 +89,7 @@ by **good-scoop-labs**. They did the hard part: working out how the sampler's fi
 inside it, and adding varispeed, chromatic mode, chop mode, mute groups and pan, each one checked on real
 hardware and sounding bit-for-bit like stock when switched off. That is amazing work. 404Next is built on their v2.42,
 which also brought chords, chromatic notes and slices in patterns, and settings kept in Roland's backups. The sample browser,
-step entry, the pattern render, live resample, the sidechain, the drums and the generator are ours ([what comes from where](firmware/FORK.md)).
+step entry, the pattern render, live resample, the sidechain, the drums, the bass, the generator and the loop trim are ours ([what comes from where](firmware/FORK.md)).
 
 If you enjoy these features, go give their repository a star, and support them through
 [GitHub Sponsors](https://github.com/sponsors/good-scoop-labs).
@@ -91,14 +102,14 @@ You need your SP-404SX or SP-404A, its AC adaptor and an SD card it formatted (b
    [Roland's support page](https://www.roland.com/us/support/by_product/sp-404sx/updates_drivers/39ba2f11-6740-46d0-9286-0229f3c71bf7/)
    (the SP-404A uses the same file) and unzip it.
 2. Drop its `sp404sx_up.bin` onto the **[web patcher](https://jeromeboivin.github.io/404next/)**. It makes the
-   404Next file right in your browser; nothing is uploaded.
-3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says `3.20`.
-4. For the browser, step entry, the sidechain, the drums, the generator and the render, put `BROWSER.BIN`, the six `.PLG` files and the two
-   `.MDL` files from the [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.20) in a `404NEXT` folder on the
+   404Next file right in your browser; nothing is uploaded. It makes 3.20: for the pre-release, see [INSTALL.md](firmware/docs/INSTALL.md).
+3. Copy the new file to the card, power on, and wait for `Fin`. Hold MARK at power-on: the display says the version, `3.20`.
+4. For the browser, step entry, the sidechain, the drums, the generator and the render, put `BROWSER.BIN`, every `.PLG` file and the two
+   `.MDL` files of the same version from the [release page](https://github.com/jeromeboivin/404next/releases/tag/v3.20) in a `404NEXT` folder on the
    card, and your sounds in folders inside a `LIBRARY` folder.
 
 **Coming from an older version?** Change the update file and the files in `404NEXT` together: versions don't mix
-([how](firmware/docs/INSTALL.md#coming-from-310-or-300)).
+([how](firmware/docs/INSTALL.md#coming-from-an-older-version)).
 
 Step by step, with what the display shows at each step: [INSTALL.md](firmware/docs/INSTALL.md).
 

@@ -40,6 +40,7 @@ The pads above the last slice are silent while the bank is chopped. Patterns sti
 
 **New in 3.10:** patterns record slices as slices. The pattern plays the slices the bank has at that moment, also after
 you chop again. With chop mode off, they are silent. [Step entry](09-step-entry.md#slices) enters slices too.
+**New in 3.21:** while you record a pattern, press [DEL] (`ErS`) and hold a slice's pad to erase that slice only.
 
 **MEMO:** To start again with equal slices, open the menu on one of the slices, touch [CTRL 3] and press [REC].
 

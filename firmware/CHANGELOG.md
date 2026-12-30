@@ -1,10 +1,12 @@
 # Changelog
 
-## Not released yet
+## v3.21 (pre-release)
 
-Tested on the computer and in the emulator. The new functions also by a robot on an SP-404A, except MIDI and
-what comes from EXTRAfirmware 2.42. The version screen
-still shows `3.20`.
+The version screen shows `3.21`. Output `sp404sx_up.bin` SHA-256 `548b8adc2b482517bdcbdaf9ccbb8fa6776d5e194099f91fa28ad4d42df941e8`; the card's files
+are release assets, their SHA-256 in [INSTALL](docs/INSTALL.md#4-add-the-files-on-the-card).
+
+Tested on the computer and in the emulator. The bass, the pitch of steps and the loop trim also by a robot on an SP-404A, on earlier builds; MIDI and
+what comes from EXTRAfirmware 2.42 in the emulator only. This build itself hasn't been on a real unit ([STATUS](docs/STATUS.md)).
 
 - **Bass:** LO-FI on the drums' page. A bass synthesizer with a line of 16 steps for each of the drums' patterns: notes, lengths, slides,
   accents, and a chance for each step. 16 sounds for hip-hop, house, techno, electro and acid, with a choice of waves, a supersaw, a
@@ -30,7 +32,7 @@ still shows `3.20`.
   following the music rather than a tempo; or takes the silence off both ends. MARK, TAP TEMPO and the CTRLs correct it, LOOP plays the seam, REC stores the points
   and DEL then deletes the rest. File: `TRIM.PLG`.
 - The files on the card use 204 KB of Roland's free memory, 176 before. The update file, `BROWSER.BIN` and every `.PLG` must be of the same
-  build.
+  release.
 
 ## v3.20
 

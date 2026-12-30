@@ -19,18 +19,19 @@ Some functions live in files on the SD card, in a folder named `404NEXT` at the 
 
 | File in `/404NEXT` | Gives you | Needed for |
 |---|---|---|
-| `BROWSER.BIN` | The [features menu](07-features-menu.md) and the [sample browser](08-sample-browser.md) | All five functions below |
+| `BROWSER.BIN` | The [features menu](07-features-menu.md) and the [sample browser](08-sample-browser.md) | All the functions below |
 | `STEPS.PLG` | [Step entry](09-step-entry.md) | Version 3.10 |
 | `SIDECHN.PLG` | [Sidechain](10-sidechain.md) | Version 3.10 |
-| `DRUMS.PLG` | [Drums](11-drums.md) and their [bass](15-bass.md) | Version 3.10; the bass: not released yet |
+| `DRUMS.PLG` | [Drums](11-drums.md) and their [bass](15-bass.md) | Version 3.10; the bass: version 3.21 |
 | `RENDER.PLG` | [Pattern render](12-pattern-render.md) | Version 3.10 |
+| `TRIM.PLG` | [Loop trim](17-loop-trim.md) | Version 3.21 |
 | `CONVERT.PLG` | [Drums turned into samples and a pattern](11-drums.md#turning-it-into-samples-and-a-pattern) | Version 3.20 |
 | `GENERATE.PLG`, `GENDRUMS.MDL`, `GENPATS.MDL` | [Generator](14-generator.md) | Version 3.20 |
 
 - Varispeed, chromatic mode, mute groups, chop mode, pan and live resample need no file.
 - A file you leave out only takes its own function away.
-- **NOTE:** The update file and **all** the `404NEXT` files must come from the same version. Files from 3.00, 3.10 and 3.20 do
-  not work together. If [SHIFT] + [SUB PAD] does nothing, `BROWSER.BIN` is missing or from another version. If a function is not in the
+- **NOTE:** The update file and **all** the `404NEXT` files must come from the same version. Files from 3.00, 3.10, 3.20 and 3.21
+  do not work together. If [SHIFT] + [SUB PAD] does nothing, `BROWSER.BIN` is missing or from another version. If a function is not in the
   menu, its `.PLG` file is.
 
 ## Version 3.00 and version 3.10
@@ -40,7 +41,7 @@ In version 3.00, [SHIFT] + [SUB PAD] opens the sample browser directly, without 
 
 ## Check your version
 
-Hold [MARK] while you turn the power on. The display shows the version, such as `3.20`.
+Hold [MARK] while you turn the power on. The display shows the version, such as `3.21`.
 
 ## Back up your card
 

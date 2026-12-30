@@ -17,18 +17,19 @@ This manual covers only what is new. Keep Roland's manuals at hand for sampling,
 | 4 | [Chop mode](04-chop-mode.md): slice a sample across the pads | 3.00 |
 | 5 | [Pan](05-pan.md): place each pad left or right | 3.00 |
 | 6 | [Live resample](06-live-resample.md): resample while a pattern plays | 3.10 |
-| 7 | [The features menu](07-features-menu.md): open the five functions below | 3.10 |
+| 7 | [The features menu](07-features-menu.md): open the functions below | 3.10 |
 | 8 | [Sample browser](08-sample-browser.md): load files from the card without a computer | 3.00 |
 | 9 | [Step entry](09-step-entry.md): write a pattern step by step | 3.10 |
 | 10 | [Sidechain](10-sidechain.md): let one pad duck the others | 3.10 |
 | 11 | [Drums](11-drums.md): a drum synthesizer and sequencer | 3.10, prototype |
 | 12 | [Pattern render](12-pattern-render.md): put a pattern onto a pad, ready to loop | 3.10 |
 | 14 | [Generator](14-generator.md): new sounds and patterns for the drums | 3.20 |
-| 15 | [Bass](15-bass.md): a bass synthesizer that plays with the drums | not released yet |
-| 16 | [Drums and bass by MIDI](16-midi.md): play them from a keyboard or a sequencer | not released yet |
+| 15 | [Bass](15-bass.md): a bass synthesizer that plays with the drums | 3.21 |
+| 16 | [Drums and bass by MIDI](16-midi.md): play them from a keyboard or a sequencer | 3.21 |
+| 17 | [Loop trim](17-loop-trim.md): cut a sample to a whole number of bars | 3.21 |
 | | [Other changes and limits](13-other-changes.md) | |
 
-This manual is for version 3.20. **Since** tells the first 404Next version with the function.
+This manual is for version 3.21, a pre-release. **Since** tells the first 404Next version with the function.
 
 ## How to read this manual
 
