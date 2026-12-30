@@ -30,7 +30,7 @@ takes its place. It proposes a start and a number of bars as soon as it can, and
 | [CANCEL] | Leaves. What wasn't stored is as it was |
 
 - `OFF` only takes the silence off both ends. A single hit starts there.
-- `---`: no beat found. [TAP TEMPO] gives one, and `OFF` works.
+- `---`: no beat found. [TAP TEMPO] gives one, kept as it was tapped, its beats even; and `OFF` works.
 - `PRT`: the bank is protected. `CHP`: its bank is chopped. `EJC`, `ERR`: the card.
 - Nothing is written before [REC]: the pad's record isn't touched, and the page plays the sample with a player of its own.
 - A pad that has its own start point keeps it, moved to the closest beat, and is read from 10 s before it.

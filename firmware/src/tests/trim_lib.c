@@ -40,3 +40,4 @@ void tp_bars(struct tr *t, int sel) { tr_bars(t, sel); }
 int tp_points(struct tr *t, int *a, int *b) { return tr_points(t, a, b); }
 int tp_sel(struct tr *t) { return tr_list[t->sel]; }
 int tp_p(struct tr *t) { return t->p; }
+void tp_tap(struct tr *t, int when, int at) { tr_tap(t, when, at); }

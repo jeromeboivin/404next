@@ -278,6 +278,44 @@ fn what_is_not_stored_is_as_it_was() {
     assert!(loud(&m.bus.wsp.take_output()), "1.07 plays the pad");
 }
 
+/// TAP TEMPO on a sound without a beat: the bars are the tempo's, whatever the noise does.
+#[test]
+fn noise_keeps_the_tempo_tapped() {
+    let Some(build) = build() else { return };
+    let mut x = 1u32;
+    let noise: Vec<i16> = (0..26 * 44_100)
+        .map(|_| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((x as i32) >> 19) as i16
+        })
+        .collect();
+    let a1 = Sound::new("A1", Audio::from_samples(44_100, 1, &noise));
+    let mut m = start(build, &[a1]);
+    press(&mut m, &["1"]);
+    cut(&mut m);
+    until(&mut m, "---", 8000);
+    wait(&mut m, ms(2000)).unwrap(); // all of it is read
+    press(&mut m, &["1"]);
+    let from = m.bus.now;
+    for i in 1..=6 {
+        let at = from + ms(i * 60_000 / 74); // 74 BPM
+        let left = at - m.bus.now;
+        wait(&mut m, left).unwrap();
+        m.bus.button(b("TAP TEMPO"), true);
+        wait(&mut m, ms(80)).unwrap();
+        m.bus.button(b("TAP TEMPO"), false);
+    }
+    bars(&mut m, 4);
+    until(&mut m, "  4", 2000);
+    press(&mut m, &["REC"]);
+    until(&mut m, "don", 1500);
+    let r = record(&mut m, "A1");
+    let [start, end, _] = points(&r);
+    let len = (end - start) / RATE - 16.0 * 60.0 / 74.0;
+    println!("{len} s too long, {:?} BPM", bpm(&r));
+    assert!(len.abs() < 0.05, "4 bars at 74 BPM are {len} s too long");
+}
+
 /// OFF: the silence around a hit goes, nothing else; a sample of next to nothing stays on its pad.
 #[test]
 fn silence_goes_and_a_hit_stays() {

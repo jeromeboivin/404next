@@ -17,6 +17,7 @@ struct tr {
     int done, look;              /* all is read; frames at the next look */
     int first, last, level;      /* the sound without its silence, once done (td_sound) */
     int p, own;                  /* the beat's length, 0 none; the owner gave it */
+    int heard, even;             /* the reading found a beat; nothing did, near the owner's tempo either: the beats are even */
     int slow;                    /* how many times the owner halved the tempo the beats are followed at (-: doubled) */
     int bar;                     /* 3 or 4 beats */
     int n, s, start;             /* beats; the start's, and its place, -1 none yet */
@@ -33,7 +34,7 @@ static int tr_abs(int v) { return v < 0 ? -v : v; }
 static void tr_begin(struct tr *t, unsigned char *mem, int max, int total, int hint, int hintlen) {
     td_begin(&t->d, mem, mem + max, mem + 2 * max, mem + 3 * max, mem + 4 * max, max);
     t->total = total; t->hint = hint; t->hintlen = hintlen;
-    t->done = t->first = t->level = t->p = t->own = t->slow = t->n = t->s = t->touched = t->sel = t->chosen = t->adj = t->more = t->taps = t->tapped = 0;
+    t->done = t->first = t->level = t->p = t->own = t->heard = t->even = t->slow = t->n = t->s = t->touched = t->sel = t->chosen = t->adj = t->more = t->taps = t->tapped = 0;
     t->last = total;
     t->look = TR_FIRST;
     t->bar = 4;
@@ -54,12 +55,20 @@ static int tr_near(const struct tr *t, int at) {
 
 /* The beats, again: through the start, if there is one. A sample cut to its beats has none found on its very first and
    last sample: those are added. A start that is the owner's stays where it is. At a tempo that was halved, the beats are
-   every second one of those before: followed on their own, they go over to the snares in between when those are louder. */
+   every second one of those before: followed on their own, they go over to the snares in between when those are louder.
+   In a sound without a beat there is nothing to follow: they are the owner's tempo, through the start. */
 static void tr_follow(struct tr *t) {
     int q, k, a = t->start - 5, slow = t->slow > 0 ? t->slow : 0, p = t->p >> slow;
     if (a < 0) a = 0;
     t->n = t->s = 0;
     if (!t->p) return;
+    if (t->even) {
+        a = (t->start < 0 ? t->tapped : t->start - t->off) * 16;
+        for (a -= td_div(a, (unsigned)t->p) * t->p; t->n < TR_BEATS - 16 && a >> 4 < t->d.n; a += t->p) t->beat[t->n++] = a >> 4;
+        if (t->n < 2) t->n = 0;
+        else if (t->start >= 0) { t->s = tr_near(t, t->start); t->off = t->start - t->beat[t->s]; }
+        return;
+    }
     k = t->start >= 0 && tr_abs(t->off) < 6 && a + 11 < t->d.n - (p >> 4);
     t->n = td_follow(&t->d, 0, a, k ? 11 : 0, p, t->beat, TR_BEATS - 16, t->work);
     if (slow && t->n) {
@@ -172,6 +181,14 @@ static void tr_propose(struct tr *t) {
         }
 }
 
+/* The tempo the owner tapped, p: the sound around `from` makes it exact, if it has a beat. In noise it would only make it
+   another one. */
+static void tr_own(struct tr *t, int from, int p) {
+    int q = td_tempo(&t->d, from, p > TD_MAXP ? p >> 1 : p < TD_MINP ? p << 1 : p, t->work);
+    t->even = !t->heard && t->d.sure < TD_SURE;
+    t->p = q && !t->even && p >= TD_MINP && p <= TD_MAXP ? q : p;
+}
+
 /* After more was read, or all: the first tempo at 15 s, the second and last at 30, the beats each time it has doubled. */
 static void tr_look(struct tr *t, int done) {
     int was = t->done, p;
@@ -186,6 +203,12 @@ static void tr_look(struct tr *t, int done) {
         p = td_tempo(&t->d, 0, t->touched || t->chosen ? t->p : 0, t->work);
         if (t->d.sure >= TD_SURE || !p) t->p = p;
         if (t->d.sure < TD_SURE && !t->touched && !t->chosen) t->p = 0;
+        t->heard = t->p != 0;
+    } else if (t->even && t->look <= 2 * TR_FIRST) {     /* tapped before there was enough to find a beat in */
+        td_tempo(&t->d, 0, 0, t->work);
+        t->heard = t->d.sure >= TD_SURE;
+        tr_own(t, 0, t->p);
+        if (!t->even) t->slow = 0;
     }
     while (t->look <= t->d.n) t->look *= 2;
     if (t->touched) tr_follow(t); else tr_propose(t);
@@ -247,9 +270,9 @@ static void tr_twice(struct tr *t, int faster) {
     tr_clamp(t);
 }
 /* A tap: `when`, in frames of sound played since anything; `at`, the place that was heard. From the fourth on they are
-   the tempo, which the sound then makes exact. */
+   the tempo, which a sound with a beat then makes exact. */
 static void tr_tap(struct tr *t, int when, int at) {
-    int i, p, q;
+    int i, p, q, even = t->even;
     if (t->taps && (when - t->tapt[t->taps - 1] > 500 || when <= t->tapt[t->taps - 1])) t->taps = 0;
     if (t->taps == TR_TAPS) { for (i = 1; i < TR_TAPS; i++) t->tapt[i - 1] = t->tapt[i]; t->taps--; }
     if (!t->taps) t->tapped = at;
@@ -257,11 +280,9 @@ static void tr_tap(struct tr *t, int when, int at) {
     if (t->taps < 4) return;
     p = td_div((when - t->tapt[0]) * 16, (unsigned)t->taps - 1);
     if (p < TR_PMIN || p > TR_PMAX) return;
-    q = p >= TD_MINP && p <= TD_MAXP ? td_tempo(&t->d, at < t->d.n - TD_WINDOW / 2 ? at : 0, p, t->work) : 0;
-    if (q) p = q;
     q = t->p >> (t->slow > 0 ? t->slow : 0);
-    t->slow = t->n && tr_abs(p - 2 * q) < q >> 3;    /* half of what was found */
-    t->p = p;
+    tr_own(t, at < t->d.n - TD_WINDOW / 2 ? at : 0, p);
+    t->slow = t->n && !even && tr_abs(t->p - 2 * q) < q >> 3;    /* half of what was found */
     t->own = 1;
     t->adj = 0;
     if (t->start < 0) { t->start = t->tapped; t->off = 0; }
