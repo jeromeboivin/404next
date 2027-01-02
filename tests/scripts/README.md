@@ -28,6 +28,7 @@ the script runs, so there are no audio files here.
 name = "an imported sample plays from its pad"   # what the report calls it
 card = "sp404"     # the card in the slot at power-on (default sp404)
 held = ["CANCEL"]  # buttons held at power-on, for the power-on combinations (default none)
+effects = true     # the effects are heard; without it they are bypassed, which is faster and what the levels below are for
 
 [sounds.tone]      # a sound
 tone = 330.0       # a sine at this frequency in Hz; or `noise = true`
@@ -37,6 +38,10 @@ amplitude = 2000   # peak (default 2000: twelve at once stay clear of clipping)
 rate = 44100       # its file's rate in Hz (default 44100)
 bits = 16          # its file's bits: 8, 16 or 24 (default 16; 24-bit samples are the 16-bit ones times 256)
 aiff = false       # its file is an AIFF instead of a WAV
+
+[sounds.beat]      # or a WAV file, by its path from the script's folder: its length, level and rate are its own
+file = "beat.wav"
+stereo = true
 
 [files]            # put on the card before power-on, as the sounds' files (whatever the name says)
 "/ROLAND/IMPORT/TONE.WAV" = "tone"
@@ -80,7 +85,8 @@ step cannot pass unnoticed.
 | `tap = "REC"` | Presses, waits 100 ms, releases, waits 100 ms. |
 | `hold = "FUNC"` | Presses and waits 100 ms; the button stays down. |
 | `release = "FUNC"` | Releases and waits 100 ms. |
-| `turn = "CTRL 3"`, `to = 1023` | Turns a knob to a position from 0 to 1023 and waits 100 ms. |
+| `turn = "CTRL 3"`, `to = 1023`, `over = "1s"` | Turns a knob to a position from 0 to 1023, at once or `over` a time as a hand does, and waits 100 ms. |
+| `cue = "the seam"` | Names this time in the session's record (below). Without `--record`, it does nothing. |
 | `wait = "1s"` | Lets the machine run. |
 | `until_display = "EMP"`, `within = "1.5s"` | Waits until the display shows the text; fails after `within` (default 5 s), listing what it showed. |
 | `until_empty = "/ROLAND/IMPORT"`, `within = "10s"` | Waits until the card's folder is empty, as after an import. |
@@ -112,6 +118,17 @@ and a bottom dash, `8` two circles, `-` a middle dash.
 
 After power-on, 1.07 shows `---` about 2.8 s in, then lights the bank LED and reads the keys about 0.1 s
 later. The scripts wait 300 ms after `---` before they press anything.
+
+## Recording a session
+
+`script --record <dir>` leaves two files for each script, named after it, whether it passed or not:
+
+- `<name>.wav`: what the SP-404 played, from power-on. Frame n is at n / 44,100 s of machine time.
+- `<name>.json`: the panel against machine time, looked at every 10 ms and written when it changes. `end` is the last time, in seconds;
+  `cues` are `[time, name]`; `states` are `[time, lights, held, knobs, segments]`: the lit LEDs by button and how bright, 0 to 1; the
+  buttons held; CTRL 1 to 3, 0 to 1; and each digit's segments, a to g on bits 0 to 6 and the dot on bit 7.
+
+A session that is recorded can't have `power_cycle` or `capture`. `tutorials/` makes its videos from these files.
 
 ## Not modelled
 

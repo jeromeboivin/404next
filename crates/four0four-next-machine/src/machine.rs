@@ -197,6 +197,8 @@ pub struct Machine {
     /// Per cent of the time an instruction takes here, 100 at first: more is a slower CPU, as the chip's is with its
     /// caches and its SDRAM.
     pub slowness: u64,
+    /// The session's record, if one is made (`operate::wait` keeps it). A copy of the machine has none.
+    pub timeline: Option<Box<crate::timeline::Timeline>>,
 }
 
 /// The cycles from instruction `from` to instruction `to`. Counted from the first one, so that nothing is lost by rounding.
@@ -221,6 +223,7 @@ impl Clone for Machine {
             watch: self.watch.clone(),
             fast_forward: self.fast_forward,
             slowness: self.slowness,
+            timeline: None,
         }
     }
 }
@@ -235,6 +238,7 @@ impl Machine {
             watch: Vec::new(),
             fast_forward: true,
             slowness: 100,
+            timeline: None,
         }
     }
 

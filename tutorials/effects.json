@@ -1,0 +1,12 @@
+{
+  "about": "The round part of the panel, measured on Roland's frontal photo of the SP-404A, in the units of panel.svg, where it is only sketched. Buttons: x, width, and how far the top and bottom edges move sideways. Labels: the middle of the text. Circles: x, y, radius.",
+  "buttons": {
+    "fx-1": [228, 94, 13, -13], "fx-2": [205, 93, 0, 0], "fx-3": [230, 91, -14, 14],
+    "fx-4": [637, 90, -14, 14], "fx-5": [659, 93, 0, 0], "mfx": [636, 90, 14, -14]
+  },
+  "labels": { "FILTER": 281, "+DRIVE": 269, "VOICE": 252, "TRANS": 252, "DELAY": 275, "ISOLATOR": 683, "DJFX": 706, "LOOPER": 706, "MFX": 683 },
+  "bed": { "circle": [572.5, 649, 209.5], "top": 505, "bottom": 795 },
+  "line": { "circle": [583.5, 648, 211], "half": 146, "block": [89, 99] },
+  "names": { "circle": [573, 648, 226.4] },
+  "middle": 478
+}

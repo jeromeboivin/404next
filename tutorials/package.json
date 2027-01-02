@@ -1,0 +1,8 @@
+{
+  "name": "404next-tutorials",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Renders the 404Next video tutorials: a 3D unit on a desk, replaying the emulator",
+  "dependencies": { "three": "0.188.0" }
+}

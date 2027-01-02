@@ -39,6 +39,7 @@ pub mod script;
 pub mod sd;
 pub mod sdhi;
 pub mod symbols;
+pub mod timeline;
 pub mod wav;
 pub mod wsp;
 pub mod wsp_core;

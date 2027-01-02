@@ -15,9 +15,16 @@ use crate::panel::{Button, Display, button};
 pub fn wait(m: &mut Machine, t: u64) -> Result<(), String> {
     let end = m.bus.now + t;
     while m.bus.now < end {
-        match m.run((end - m.bus.now).max(1), &[]) {
+        let until = m.timeline.as_ref().map_or(end, |t| t.next().min(end));
+        match m.run(until.saturating_sub(m.bus.now).max(1), &[]) {
             Stop::Limit => {}
             stop => return Err(format!("{stop} at {:08X}", m.cpu.pc)),
+        }
+        if let Some(t) = &mut m.timeline
+            && m.bus.now >= t.next()
+        {
+            let bus = &mut m.bus;
+            t.look(bus.now, &mut bus.ports.panel, &bus.adc.inputs, &mut bus.wsp);
         }
     }
     Ok(())
