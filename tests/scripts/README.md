@@ -28,6 +28,7 @@ the script runs, so there are no audio files here.
 name = "an imported sample plays from its pad"   # what the report calls it
 card = "sp404"     # the card in the slot at power-on (default sp404)
 held = ["CANCEL"]  # buttons held at power-on, for the power-on combinations (default none)
+effects = true     # the effects are heard; without it they are bypassed, which is faster and what the levels below are for
 
 [sounds.tone]      # a sound
 tone = 330.0       # a sine at this frequency in Hz; or `noise = true`

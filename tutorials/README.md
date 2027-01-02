@@ -55,7 +55,16 @@ python3 tutorials/mix.py loop-trim                                              
 - **Time is never sped up.** A wait longer than 1.2 s is left out, and the picture goes dark for a moment there.
 - **The sample** is played by 404Next's own drums and bass, over MIDI, in the emulator.
 - **The picture** is drawn in pieces of 10 s; a stopped run carries on from the last one. A picture like one of the last few isn't drawn again.
+- **A script can have several sessions**, each on a unit just switched on. `takes` puts on a pad what an earlier session resampled. `--run cuts`
+  runs only the session `cuts`, with the records there are of the others.
 - After a change of the captions only, `session.py --plan` plans the film again without running the sessions.
+
+The second tutorial, `lofi-beat`, is made in the same way. Its sounds come from `hits.py`'s drum hits, which need
+[Pythonic](https://github.com/jeromeboivin/pythonic)'s own Python environment, and `worn.py` makes the messy samples out of them:
+
+```sh
+<pythonic>/venv/bin/python tutorials/beats/worn.py out/tutorials/beat/worn
+```
 
 ## The files
 
@@ -69,7 +78,7 @@ python3 tutorials/mix.py loop-trim                                              
 | `wood.js` | Draws the table's wood |
 | `shots.js` | The camera's places, and the state of the unit in the stills |
 | `scripts/`, `voice.py` | The tutorials' words with what is done at each, and what reads them aloud |
-| `beats/` | The music that is sampled |
+| `beats/` | The music that is sampled: `lofi.py` for the loop trim; `hits.py` (drum hits from Pythonic patches), then `worn.py`, for the next one |
 | `session.py` | Runs the script in the emulator (`script --record`), and plans the film |
 | `film.js` | The film at one moment: the unit's state, the dots, the caption |
 | `overlay.js` | The dots that stand for fingers, and the captions |

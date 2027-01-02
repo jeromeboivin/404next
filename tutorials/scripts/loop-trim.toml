@@ -5,12 +5,13 @@
 #   unseen   steps done before the line starts, which the video leaves out
 #   do       what happens in the line, each `at` some of its words, at its "end", or at a time in seconds from its start; `after`
 #            moves that by some seconds. It is a step of a scripted session (tests/scripts/README.md), and it may have a
-#            caption = "SHIFT + SUB PAD": the names of the buttons, beside the unit. A `caption` can also stand alone, with its `seconds`
+#            caption = "SHIFT + SUB PAD": the names of the buttons, beside the unit. A `caption` can also stand alone, with its `seconds`.
+#            `taps` are buttons pressed one after the other, `every` so many seconds
+#   heard    how much of `hear` must have sound, 0 to 1 (0.8), for sounds with silence between them
 title = "Trim a clean loop on your SP-404SX or SP-404A | 404Next"
 view = "overhead"                                         # the camera, for the whole film: it never moves (shots.js)
 voice = "am_michael"
 speed = 1.22
-sample = "beat/lofi/sample.wav"                           # on pad A5, in out/tutorials (beats/lofi.py)
 
 # Said otherwise than the voice's own rules would, in its phonemes. In this script "record" is always the button.
 [sounds]
@@ -22,6 +23,7 @@ sample = "beat/lofi/sample.wav"                           # on pad A5, in out/tu
 # The sessions: each is run from power-on, and has these lines, in the order they happen on the unit.
 [[session]]
 name = "trim"
+pads = { A5 = "beat/lofi/sample.wav" }                    # in out/tutorials (beats/lofi.py)
 lines = ["hello", "sample", "round", "trips", "menu", "reading", "bars", "seam", "from-the-top", "wrong", "mark", "again", "keep", "delete", "out", "bye"]
 setup = [
   { tap = "5" }, { wait = "300ms" }, { tap = "LOOP" }, { wait = "300ms" }, { expect_lit = "LOOP" }, { expect_dark = "GATE" },

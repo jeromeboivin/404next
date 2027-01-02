@@ -1,0 +1,702 @@
+# The second tutorial: a lo-fi beat out of messy samples, with everything the loop trim can do. The keys of this file are explained in loop-trim.toml.
+#   pads, takes   what is on the pads at the start: samples in out/tutorials, and what an earlier session resampled, between two of its cues
+#   patterns      patterns on the card, as in tests/scripts/README.md
+title = "Make a lo-fi beat out of messy samples on your SP-404SX or SP-404A | 404Next"
+view = "overhead"
+voice = "am_michael"
+speed = 1.22
+
+[sounds]
+"ɹˈɛkɚd" = "ɹᵻkˈɔːɹd"
+"ɔnðə" = "ˌɔn ðə"
+"ðə wˌʌn" = "ðə wˈʌn"
+"ˈɔn wˌʌn" = "ˌɔn wˈʌn"
+
+[[session]]
+name = "drums"
+effects = true
+lines = ["hello", "drums", "empty", "tempo", "kick", "punch", "snare", "clap", "shaker", "fill", "chain", "to-pads", "on-pads", "dirt", "vinyl", "take", "taken"]
+
+[[session]]
+name = "cuts"
+pads = { A1 = "beat/worn/keys.wav", A2 = "beat/worn/bass.wav", A3 = "beat/worn/snare.wav", A4 = "beat/worn/tambourine.wav", C1 = "beat/worn/break.wav", D1 = "beat/worn/break.wav", F1 = "beat/worn/rain.wav" }
+takes = { A5 = { session = "drums", from = "take starts", to = "take stops" } }
+lines = ["loose", "open", "twice", "one", "join", "keep", "keys", "slow", "listen", "good", "chord", "no-click", "early", "back", "bass", "slide", "from-the-slide", "snare-as-is", "snare-off", "snare-room",
+  "snare-keep", "shake", "rain", "drip", "rain-kept", "pattern", "loop-off", "beat", "more", "second", "second-kept", "bye"]
+setup = [
+  # The sampler's tempo, as the drums left it.
+  { tap = "PATTERN SELECT" }, { until_display = "Ptn" }, { tap = "TIME/BPM" }, { wait = "300ms" }, { turn = "CTRL 2", to = 120 }, { wait = "200ms" }, { turn = "CTRL 2", to = 212 },
+  { until_display = " 74" }, { tap = "TIME/BPM" }, { wait = "200ms" }, { tap = "PATTERN SELECT" }, { wait = "300ms" }, { turn = "CTRL 2", to = 512 },
+  # Pad 5's loop goes on by itself.
+  { tap = "5" }, { wait = "300ms" }, { tap = "LOOP" }, { wait = "300ms" }, { expect_lit = "LOOP" }, { expect_dark = "GATE" }, { tap = "5" }, { wait = "300ms" },
+  # Bank C protected, bank D chopped.
+  { tap = "BANK C/H" }, { wait = "200ms" }, { hold = "FUNC" }, { tap = "REMAIN" }, { release = "FUNC" }, { wait = "300ms" }, { tap = "REC" }, { wait = "500ms" },
+  { tap = "BANK D/I" }, { tap = "1" }, { wait = "200ms" }, { hold = "FUNC" }, { tap = "MARK" }, { release = "FUNC" }, { wait = "500ms" }, { turn = "CTRL 2", to = 700 }, { turn = "CTRL 2", to = 1000 },
+  { turn = "CTRL 3", to = 1023 }, { wait = "300ms" }, { turn = "CTRL 3", to = 255, over = "2s" }, { until_display = "C 4" }, { tap = "REC" }, { wait = "3s" },
+  { turn = "CTRL 2", to = 512 }, { turn = "CTRL 3", to = 512 }, { tap = "BANK A/F" }, { wait = "500ms" },
+]
+[session.patterns.A2]
+bars = 4
+hits = ["A5@1.1.1:1536*98", "A1@1.1.1:1536*52", "F1@1.1.1:1536*27", "A2@4.4.3:1536*116",
+  "A3@1.2.1*50", "A3@1.4.1*50", "A3@2.2.1*50", "A3@2.4.1*50", "A3@3.2.1*50", "A3@3.4.1*50", "A3@4.2.1*50", "A3@4.4.1*50",
+  "A4@1.2.3*31", "A4@1.4.3*31", "A4@2.2.3*31", "A4@2.4.3*31", "A4@3.2.3*31", "A4@3.4.3*31", "A4@4.2.3*31", "A4@4.4.3*31"]
+
+# ---------------------------------------------------------------- the drums
+
+[[line]]
+id = "hello"
+text = "Alright, so last time I trimmed one loop, and it was a pretty easy one. Today I've got a card full of messy stuff. There's a minute and a half of somebody looking for a tune on the keys, there's a bass that starts in the wrong place, one really rough snare, and some rain. And I want a beat out of it, and I'm not touching a computer. But first, I need some drums."
+
+[[line]]
+id = "drums"
+text = "So I hold shift, press sub pad, and control one until it says drums. And record."
+do = [
+  { at = "hold shift", hold = "FUNC", caption = "SHIFT + SUB PAD", seconds = 2.2 },
+  { at = "sub pad", tap = "SUB PAD" },
+  { at = "and control", release = "FUNC" },
+  { at = "control one", turn = "CTRL 1", to = 350, over = "0.8s", caption = "CTRL 1" },
+  { at = "And record", expect_display = "drU" },
+  { at = "And record", after = 0.3, tap = "REC", caption = "REC" },
+  { at = "end", after = 0.5, expect_display = "P 1" },
+]
+
+[[line]]
+id = "empty"
+text = "There's a few patterns on here already, but I want an empty one. So hold select, and nine. And then delete with select, and it's wiped."
+unseen = [{ wait = "3s" }]
+do = [
+  { at = "hold select", hold = "PATTERN SELECT", caption = "SELECT + 9", seconds = 2.0 },
+  { at = "nine", tap = "9" },
+  { at = "And then", release = "PATTERN SELECT" },
+  { at = "delete with", hold = "DEL", caption = "DEL + SELECT", seconds = 2.0 },
+  { at = "select, and it's", tap = "PATTERN SELECT" },
+  { at = "end", release = "DEL" },
+]
+
+[[line]]
+id = "tempo"
+text = "I want this slow. So I hold time B P M, and control two's the tempo. Seventy-four. And if I keep holding it, control one is the swing. Just a bit, so it leans."
+do = [
+  { at = "hold time", hold = "TIME/BPM", caption = "TIME/BPM + CTRL 2", seconds = 3.0 },
+  { at = "control two", turn = "CTRL 2", to = 95, over = "0.9s" },
+  { at = "control two", after = 1.2, expect_display = " 74" },
+  { at = "control one", turn = "CTRL 1", to = 384, over = "0.4s", caption = "TIME/BPM + CTRL 1", seconds = 2.4 },
+  { at = "control one", after = 0.7, expect_display = "S 4" },
+  { at = "end", release = "TIME/BPM" },
+]
+
+[[line]]
+id = "kick"
+text = "OK, kick first. So I'm gonna hit play, that's sub pad. Then hold external source and press one, and that picks the kick. And then record, and now the pads are the steps."
+hear = "the kick goes in: steps 1, 8 and 11"
+heard = 0.1
+seconds = 10.8
+do = [
+  { at = "end", tap = "SUB PAD", caption = "SUB PAD" },
+  { at = "end", after = 0.7, hold = "EXT SOURCE", caption = "EXT SOURCE + 1", seconds = 1.4 },
+  { at = "end", after = 1.0, tap = "1" },
+  { at = "end", after = 1.4, release = "EXT SOURCE" },
+  { at = "end", after = 1.9, tap = "REC", caption = "REC" },
+  { at = "end", after = 2.6, taps = ["1", "8", "11"], every = 0.5 },
+  { at = "end", after = 4.3, tap = "REC" },
+  { at = "end", after = 10.2, tap = "SUB PAD" },
+]
+
+[[line]]
+id = "punch"
+text = "Yeah, it's there, but it's kind of weak, right? So, two things. In here, if you hold bank E and press a step, that's an accent, so it hits way harder. And then control two opens the sound up. That's where you get the long eight-oh-eight."
+hear = "the accents, then the kick opens"
+heard = 0.2
+seconds = 14.6
+do = [
+  { at = "end", tap = "SUB PAD" },
+  { at = "end", after = 0.6, tap = "REC", caption = "REC" },
+  { at = "end", after = 1.3, hold = "BANK E/J", caption = "BANK E + STEP", seconds = 2.2 },
+  { at = "end", after = 1.6, taps = ["1", "8", "11"], every = 0.5 },
+  { at = "end", after = 3.2, release = "BANK E/J" },
+  { at = "end", after = 3.7, tap = "REC" },
+  { at = "end", after = 7.0, turn = "CTRL 2", to = 1000, over = "2.0s", caption = "CTRL 2", seconds = 2.2 },
+  { at = "end", after = 9.6, turn = "CTRL 3", to = 850, over = "0.6s", caption = "CTRL 3" },
+  { at = "end", after = 14.0, tap = "SUB PAD" },
+]
+
+[[line]]
+id = "snare"
+text = "OK, now we're talking. So the snare's the same thing. Sound two, on five and thirteen, with the accents. And I'll turn control two till it cracks."
+hear = "the snare goes in, and opens"
+heard = 0.4
+seconds = 14.2
+do = [
+  { at = "end", tap = "SUB PAD" },
+  { at = "end", after = 0.5, hold = "EXT SOURCE", caption = "EXT SOURCE + 2", seconds = 1.4 },
+  { at = "end", after = 0.8, tap = "2" },
+  { at = "end", after = 1.2, release = "EXT SOURCE" },
+  { at = "end", after = 1.6, tap = "REC" },
+  { at = "end", after = 2.1, taps = ["5", "BANK A/F"], every = 0.5 },
+  { at = "end", after = 3.2, hold = "BANK E/J", caption = "BANK E + STEP", seconds = 1.7 },
+  { at = "end", after = 3.5, taps = ["5", "BANK A/F"], every = 0.5 },
+  { at = "end", after = 4.7, release = "BANK E/J" },
+  { at = "end", after = 5.1, tap = "REC" },
+  { at = "end", after = 7.0, turn = "CTRL 2", to = 520, over = "1.2s", caption = "CTRL 2" },
+  { at = "end", after = 13.6, tap = "SUB PAD" },
+]
+
+[[line]]
+id = "clap"
+text = "And I'll put a clap on top of that. That's sound twelve, same two steps."
+hear = "the clap goes in"
+heard = 0.4
+seconds = 10.8
+do = [
+  { at = "end", tap = "SUB PAD" },
+  { at = "end", after = 0.5, hold = "EXT SOURCE", caption = "EXT SOURCE + 12", seconds = 1.4 },
+  { at = "end", after = 0.8, tap = "12" },
+  { at = "end", after = 1.2, release = "EXT SOURCE" },
+  { at = "end", after = 1.6, tap = "REC" },
+  { at = "end", after = 2.1, taps = ["5", "BANK A/F"], every = 0.5 },
+  { at = "end", after = 3.2, tap = "REC" },
+  { at = "end", after = 3.8, turn = "CTRL 2", to = 300, over = "0.6s", caption = "CTRL 2" },
+  { at = "end", after = 10.2, tap = "SUB PAD" },
+]
+
+[[line]]
+id = "shaker"
+text = "Then the shaker, that's three, on every other step, and one more at the end. And a little rim, on ten, so it's not so stiff."
+hear = "the shaker, then the rim"
+heard = 0.4
+seconds = 16.2
+do = [
+  { at = "end", tap = "SUB PAD" },
+  { at = "end", after = 0.5, hold = "EXT SOURCE", caption = "EXT SOURCE + 3", seconds = 1.4 },
+  { at = "end", after = 0.8, tap = "3" },
+  { at = "end", after = 1.2, release = "EXT SOURCE" },
+  { at = "end", after = 1.6, tap = "REC" },
+  { at = "end", after = 2.0, taps = ["1", "3", "5", "7", "9", "11", "BANK A/F", "BANK C/H", "BANK D/I"], every = 0.36 },
+  { at = "end", after = 5.4, tap = "REC" },
+  { at = "end", after = 6.0, hold = "EXT SOURCE", caption = "EXT SOURCE + 10", seconds = 1.4 },
+  { at = "end", after = 6.3, tap = "10" },
+  { at = "end", after = 6.7, release = "EXT SOURCE" },
+  { at = "end", after = 7.1, tap = "REC" },
+  { at = "end", after = 7.6, tap = "10" },
+  { at = "end", after = 8.1, tap = "REC" },
+  { at = "end", after = 15.6, tap = "SUB PAD" },
+]
+
+[[line]]
+id = "fill"
+text = "Nice. But that's one bar, and it's gonna get boring real quick. So I copy it. Hold record and select, and press ten. And I go to number ten, and right at the end I'll add a kick, with the accent, and one more rim."
+hear = "the kick on step 15 and the rim on 16, as they are chosen"
+heard = 0.0
+seconds = 6.4
+do = [
+  { at = "Hold record", hold = "REC", caption = "REC + SELECT + 10", seconds = 2.4 },
+  { at = "select, and", hold = "PATTERN SELECT" },
+  { at = "ten. And I go", tap = "10" },
+  { at = "And I go", after = 0.2, release = ["PATTERN SELECT", "REC"] },
+  { at = "number ten", hold = "PATTERN SELECT", caption = "SELECT + 10" },
+  { at = "number ten", after = 0.4, tap = "10" },
+  { at = "right at the end", release = "PATTERN SELECT" },
+  { at = "end", hold = "EXT SOURCE", caption = "EXT SOURCE + 1", seconds = 1.2 },
+  { at = "end", after = 0.3, tap = "1" },
+  { at = "end", after = 0.7, release = "EXT SOURCE" },
+  { at = "end", after = 1.1, tap = "REC" },
+  { at = "end", after = 1.5, tap = "BANK C/H" },
+  { at = "end", after = 1.9, hold = "BANK E/J", caption = "BANK E + STEP", seconds = 1.2 },
+  { at = "end", after = 2.2, tap = "BANK C/H" },
+  { at = "end", after = 2.6, release = "BANK E/J" },
+  { at = "end", after = 2.9, tap = "REC" },
+  { at = "end", after = 3.4, hold = "EXT SOURCE", caption = "EXT SOURCE + 10", seconds = 1.2 },
+  { at = "end", after = 3.7, tap = "10" },
+  { at = "end", after = 4.1, release = "EXT SOURCE" },
+  { at = "end", after = 4.5, tap = "REC" },
+  { at = "end", after = 4.9, tap = "BANK D/I" },
+  { at = "end", after = 5.3, tap = "REC" },
+]
+
+[[line]]
+id = "chain"
+text = "And then I hold select, and go nine, nine, nine, ten. So it's three times the plain one, and then that one."
+hear = "the four bars"
+heard = 0.4
+seconds = 14.0
+do = [
+  { at = "hold select", hold = "PATTERN SELECT", caption = "SELECT + 9, 9, 9, 10", seconds = 3.6 },
+  { at = "nine, nine, nine", taps = ["9", "9", "9", "10"], every = 0.42 },
+  { at = "three times", release = "PATTERN SELECT" },
+  { at = "end", tap = "SUB PAD", caption = "SUB PAD" },
+  { at = "end", after = 13.0, tap = "SUB PAD" },
+]
+
+# ---------------------------------------------------------------- onto the pads, and through the vinyl
+
+[[line]]
+id = "to-pads"
+text = "Yeah, I like that. So now I want it on my pads. That's shift and resample. It wants a bank first, so let's say B, and record. And then it wants a place for the pattern. Number one, and record."
+do = [
+  { at = "shift and", hold = "FUNC", caption = "SHIFT + RESAMPLE", seconds = 2.0 },
+  { at = "resample", tap = "RESAMPLE" },
+  { at = "It wants a bank", release = "FUNC" },
+  { at = "resample", after = 0.6, expect_display = "PAd" },
+  { at = "say B", after = 0.2, tap = "BANK B/G", caption = "BANK B" },
+  { at = "and record. And", tap = "REC", caption = "REC" },
+  { at = "and record. And", after = 0.5, expect_display = "Ptn" },
+  { at = "Number one", tap = "1", caption = "1" },
+  { at = "end", tap = "REC", caption = "REC" },
+  { at = "end", after = 0.5, until_display = "don", within = "40s" },
+]
+
+[[line]]
+id = "on-pads"
+text = "Done. So now every sound's on a pad, and there's a normal pattern that plays them. So I cancel out of here, hit select, and one."
+hear = "the sampler's own pattern plays the drums"
+heard = 0.4
+seconds = 7.6
+unseen = [{ wait = "1200ms" }]
+do = [
+  { at = "cancel out", taps = ["CANCEL", "CANCEL"], every = 0.7, caption = "CANCEL x 2" },
+  { at = "select, and one", tap = "PATTERN SELECT", caption = "SELECT, 1" },
+  { at = "end", expect_display = "Ptn" },
+  { at = "end", tap = "1" },
+  { at = "end", after = 7.0, tap = "1" },
+]
+
+[[line]]
+id = "dirt"
+text = "OK so, I could render that to one sample right now. That's in the same menu, it's called R N D, and it doesn't even have to play it. But it comes out really clean, and I want some dirt on this. So I'm gonna resample it instead, through the vinyl effect."
+
+[[line]]
+id = "vinyl"
+text = "So I play the pattern. Then resample, record, and an empty pad, let's say five. And then I hold M F X and D J F X looper, and press four, and that's vinyl sim. And you don't need a lot of it, so control one a third of the way up, and control two almost all the way down. That one's the crackle."
+hear = "the pattern, and the vinyl comes on"
+heard = 0.4
+seconds = 20.5
+do = [
+  { at = "end", tap = "1", caption = "1" },
+  { at = "end", after = 1.2, tap = "PATTERN SELECT", caption = "SELECT" },
+  { at = "end", after = 2.6, tap = "RESAMPLE", caption = "RESAMPLE" },
+  { at = "end", after = 4.2, tap = "REC", caption = "REC" },
+  { at = "end", after = 5.6, tap = "5", caption = "5" },
+  { at = "end", after = 7.2, hold = "MFX", caption = "MFX + DJFX LOOPER + 4", seconds = 2.2 },
+  { at = "end", after = 7.5, hold = "FX 5" },
+  { at = "end", after = 7.9, tap = "4" },
+  { at = "end", after = 8.5, release = ["FX 5", "MFX"] },
+  { at = "end", after = 10.0, turn = "CTRL 1", to = 300, over = "0.8s", caption = "CTRL 1" },
+  { at = "end", after = 12.0, turn = "CTRL 2", to = 600, over = "0.8s", caption = "CTRL 2", seconds = 3.0 },
+  { at = "end", after = 13.6, turn = "CTRL 2", to = 200, over = "1.2s" },
+]
+
+[[line]]
+id = "take"
+hear = "the pattern through the vinyl, recorded"
+heard = 0.4
+seconds = 6.0
+do = [
+  { at = 0.8, tap = "REC", caption = "REC" },
+  { at = 0.9, cue = "take starts" },
+  { at = 1.6, expect_display = "rEC" },
+]
+
+[[line]]
+id = "taken"
+hear = "the end of the take"
+heard = 0.4
+seconds = 5.0
+unseen = [{ wait = "12s" }]
+do = [
+  { at = 3.4, cue = "take stops" },
+  { at = 3.5, tap = "REC", caption = "REC" },
+]
+
+# ---------------------------------------------------------------- the drum loop
+
+[[line]]
+id = "loose"
+text = "So that's my drums on pad five, with the crackle on it. But I just hit record whenever, and I stopped whenever, so listen to where it starts."
+hear = "the take, from wherever it starts"
+heard = 0.4
+seconds = 5.0
+do = [
+  { at = "end", tap = "5", caption = "5" },
+  { at = "end", after = 4.4, tap = "5" },
+]
+
+[[line]]
+id = "open"
+text = "Yeah, that's nowhere near the one. So it's back to the loop trim. Shift and sub pad, control one all the way up, and record."
+do = [
+  { at = "Shift and", hold = "FUNC", caption = "SHIFT + SUB PAD", seconds = 2.0 },
+  { at = "sub pad", tap = "SUB PAD" },
+  { at = "control one", release = "FUNC" },
+  { at = "one all the way", turn = "CTRL 1", to = 1000, over = "0.8s", caption = "CTRL 1" },
+  { at = "end", expect_display = "CUt" },
+  { at = "end", tap = "REC", caption = "REC" },
+  { at = "end", after = 0.5, until_display = " 12", within = "20s" },
+]
+
+[[line]]
+id = "twice"
+text = "Twelve bars? No, no way. It's counting twice as fast as I'm nodding. That happens with slow stuff. So I hold shift, and turn control two down a bit, and it's half. There you go, seventy-four."
+unseen = [{ wait = "1500ms" }]
+do = [
+  { at = "hold shift", hold = "FUNC", caption = "SHIFT + CTRL 2", seconds = 3.0 },
+  { at = "two down", turn = "CTRL 2", to = 322, over = "0.8s" },
+  { at = "two down", after = 1.1, expect_display = " 74" },
+  { at = "end", release = "FUNC" },
+]
+
+[[line]]
+id = "one"
+text = "And I only want four bars. So control three, down to four. Then I play it, and when I hear the one, I hit mark."
+hear = "the take; MARK on beat one of the first whole bar"
+heard = 0.4
+seconds = 8.4
+do = [
+  { at = "control three", turn = "CTRL 3", to = 354, over = "0.6s", caption = "CTRL 3" },
+  { at = "end", expect_display = "  4" },
+  { at = "end", tap = "5" },
+  { at = "end", after = 4.0, tap = "MARK", caption = "MARK" },
+  { at = "end", after = 7.8, tap = "5" },
+]
+
+[[line]]
+id = "join"
+text = "And then loop, and that only plays me the join. So the last bar, and then the first one."
+hear = "the drum loop's seam"
+heard = 0.4
+seconds = 10.4
+do = [
+  { at = "end", tap = "LOOP", caption = "LOOP" },
+  { at = "end", after = 9.8, tap = "LOOP" },
+]
+
+[[line]]
+id = "keep"
+text = "Perfect. So record keeps it. And delete, and delete again, that throws the rest away. I'm not gonna need that."
+do = [
+  { at = "record keeps", tap = "REC", caption = "REC" },
+  { at = "delete, and", tap = "DEL", caption = "DEL x 2", seconds = 2.2 },
+  { at = "throws", expect_display = "trC" },
+  { at = "throws", tap = "DEL" },
+]
+
+# ---------------------------------------------------------------- the keys
+
+[[line]]
+id = "keys"
+text = "OK, so the keys. That's pad one, and I don't have to leave this page, I just press it. Now this one's a minute and a half long, and that number's how much of it it's read. But I don't have to wait. I know I wanna hear a lot of it, so I'll ask for twenty-four bars already."
+unseen = [{ wait = "5s" }]
+do = [
+  { at = "I just press", tap = "1", caption = "1" },
+  { at = "I'll ask for", turn = "CTRL 3", to = 748, over = "0.8s", caption = "CTRL 3" },
+  { at = "I'll ask for", after = 1.3, expect_display = " 24" },
+]
+
+[[line]]
+id = "slow"
+text = "And it's gonna be counting double again, so I halve it first. 'Cause mark goes to the closest beat, and if there's half as many of them, I don't have to be that precise."
+do = [
+  { at = "I halve", hold = "FUNC", caption = "SHIFT + CTRL 2", seconds = 2.4 },
+  { at = "it first", turn = "CTRL 2", to = 130, over = "0.6s" },
+  { at = "closest", release = "FUNC" },
+  { at = "end", after = 0.3, expect_display = " 24" },
+]
+
+[[line]]
+id = "listen"
+text = "OK, let's hear what's on there."
+hear = "the keys, from their start: looking for something"
+seconds = 7.0
+do = [{ at = "end", tap = "1", caption = "1" }]
+
+[[line]]
+id = "good"
+hear = "the good part comes, and MARK"
+unseen = [{ wait = "26450ms" }]
+seconds = 13.0
+do = [
+  { at = 7.0, tap = "MARK", caption = "MARK" },
+  { at = 12.4, tap = "1" },
+]
+
+[[line]]
+id = "chord"
+text = "There it is. That's the bit. So, four bars. And actually, I want it to start on the darker chord, and that's one bar later. So that's control one, it moves the start by a beat each time, and the length stays the same. But my knob's all the way up already, so I hold shift to turn it back, and that doesn't move anything. And then, one, two, three, four."
+do = [
+  { at = "four bars", turn = "CTRL 3", to = 354, over = "0.6s", caption = "CTRL 3" },
+  { at = "I hold shift", hold = "FUNC", caption = "SHIFT + CTRL 1", seconds = 2.6 },
+  { at = "turn it back", turn = "CTRL 1", to = 300, over = "0.7s" },
+  { at = "that doesn't", release = "FUNC" },
+  { at = "one, two, three", turn = "CTRL 1", to = 336, over = "0.1s", caption = "CTRL 1", seconds = 2.2 },
+  { at = "two, three, four", turn = "CTRL 1", to = 368, over = "0.1s" },
+  { at = "three, four.", turn = "CTRL 1", to = 400, over = "0.1s" },
+  { at = "four.", turn = "CTRL 1", to = 432, over = "0.1s" },
+]
+
+[[line]]
+id = "no-click"
+text = "Now, whoever played this didn't have a click. So does that even loop? Let's hear the join."
+hear = "the keys' seam"
+seconds = 10.4
+do = [
+  { at = "end", tap = "LOOP", caption = "LOOP" },
+  { at = "end", after = 9.8, tap = "LOOP" },
+]
+
+[[line]]
+id = "early"
+text = "It does, yeah. It goes by the playing, not by a grid, so if it drifts, the loop drifts too. OK, and just to try something. What if it came back round a beat early? That's control two."
+hear = "the seam, with the last beat gone"
+seconds = 10.4
+do = [
+  { at = "end", tap = "LOOP" },
+  { at = "end", after = 0.8, turn = "CTRL 2", to = 96, over = "0.1s", caption = "CTRL 2" },
+  { at = "end", after = 1.1, expect_display = "- 1" },
+  { at = "end", after = 9.8, tap = "LOOP" },
+]
+
+[[line]]
+id = "back"
+text = "Ooh, OK. That's kind of nice. But my drums are not gonna like it. So back to zero, and record. And I'm not deleting anything this time, just in case."
+do = [
+  { at = "back to zero", turn = "CTRL 2", to = 142, over = "0.1s", caption = "CTRL 2" },
+  { at = "zero", after = 0.3, expect_display = "  0" },
+  { at = "record", tap = "REC", caption = "REC" },
+]
+
+# ---------------------------------------------------------------- the bass
+
+[[line]]
+id = "bass"
+text = "Alright, it needs some bottom. So, pad two, that's my bass. This one says four bars, and that's right, so it got that one on its own."
+hear = "the bass, from the one"
+seconds = 6.4
+unseen = [{ wait = "1200ms" }]
+do = [
+  { at = "pad two", tap = "2", caption = "2" },
+  { at = "end", expect_display = "  4" },
+  { at = "end", after = 0.2, tap = "2" },
+  { at = "end", after = 5.8, tap = "2" },
+]
+
+[[line]]
+id = "slide"
+text = "Yeah, but there's meant to be a slide going into that first note, and now it's cut off. And I can't hit mark on it, 'cause it's before the start, so I never hear it. So I go one beat back with control one, and then I play it, and hit mark right on the slide."
+hear = "from a beat earlier; MARK on the slide, half way between two beats"
+seconds = 4.4
+do = [
+  { at = "one beat back", turn = "CTRL 1", to = 398, over = "0.1s", caption = "CTRL 1" },
+  { at = "end", tap = "2" },
+  { at = "end", after = 0.43, tap = "MARK", caption = "MARK" },
+  { at = "end", after = 3.8, tap = "2" },
+]
+
+[[line]]
+id = "from-the-slide"
+text = "And that's in between two beats, but that's fine, it does halves too. So, from the start."
+hear = "the bass, from its slide"
+seconds = 7.0
+do = [
+  { at = "end", tap = "2" },
+  { at = "end", after = 6.4, tap = "2" },
+]
+
+# ---------------------------------------------------------------- the snare
+
+[[line]]
+id = "snare-as-is"
+text = "There's the slide. OK, record that. And next, I want something dirty on top of that snare, and I've got this one on pad three."
+hear = "the rough snare, twice"
+heard = 0.2
+seconds = 4.6
+do = [
+  { at = "record that", tap = "REC", caption = "REC" },
+  { at = "pad three", tap = "3", caption = "3" },
+  { at = "end", after = 0.6, tap = "3" },
+  { at = "end", after = 2.6, tap = "3" },
+]
+
+[[line]]
+id = "snare-off"
+text = "Did you hear how late it comes in? There's a gap before it, and then a whole lot of hiss. And it says three dashes, 'cause there's no beat in it, it's just one hit. So for that, it's control three, all the way down. Off. And now it takes the silence off both ends."
+hear = "the snare without the gap, twice"
+heard = 0.1
+seconds = 3.4
+do = [
+  { at = "three dashes", expect_display = "---" },
+  { at = "control three", turn = "CTRL 3", to = 39, over = "0.8s", caption = "CTRL 3" },
+  { at = "And now it takes", expect_display = "oFF" },
+  { at = "end", after = 0.2, tap = "3" },
+  { at = "end", after = 1.6, tap = "3" },
+]
+
+[[line]]
+id = "snare-room"
+text = "Way better. And control two is how picky it is about that. So down, and it keeps more of the room. And up, and there's nothing left but the hit."
+hear = "with the room, then without"
+heard = 0.1
+seconds = 7.4
+do = [
+  { at = "end", turn = "CTRL 2", to = 20, over = "0.6s", caption = "CTRL 2" },
+  { at = "end", after = 1.2, tap = "3" },
+  { at = "end", after = 3.4, turn = "CTRL 2", to = 330, over = "0.6s", caption = "CTRL 2" },
+  { at = "end", after = 4.6, tap = "3" },
+  { at = "end", after = 6.0, tap = "3" },
+]
+
+[[line]]
+id = "snare-keep"
+text = "I'll go somewhere in the middle. Record. And delete, delete. It's one hit, there's nothing to miss."
+do = [
+  { at = "somewhere", turn = "CTRL 2", to = 120, over = "0.5s", caption = "CTRL 2" },
+  { at = "Record", tap = "REC", caption = "REC" },
+  { at = "delete, delete", after = 0.5, tap = "DEL", caption = "DEL x 2", seconds = 2.0 },
+  { at = "It's one hit", after = 0.4, expect_display = "trC" },
+  { at = "It's one hit", after = 0.4, tap = "DEL" },
+]
+
+# ---------------------------------------------------------------- what it leaves alone, and the rain
+
+[[line]]
+id = "shake"
+text = "And something to shake. I've got a break on bank D. Oh, C H P. So that bank's chopped, and it won't touch it, 'cause my chops would move. And bank C? P R T. That one's protected. OK, that's old stuff, I don't wanna break that. So it's gonna be the tambourine on pad four, and that one's clean already."
+unseen = [{ wait = "3s" }]
+do = [
+  { at = "bank D", tap = "BANK D/I", caption = "BANK D, 1", seconds = 2.0 },
+  { at = "D. Oh", after = 0.3, tap = "1" },
+  { at = "C H P", after = 0.2, expect_display = "CHP" },
+  { at = "bank C?", tap = "BANK C/H", caption = "BANK C, 1", seconds = 2.0 },
+  { at = "C? P", after = 0.3, tap = "1" },
+  { at = "C? P", after = 0.9, expect_display = "Prt" },
+]
+
+[[line]]
+id = "rain"
+text = "And then I just want some air behind it. So that's on bank F. That's the A button, twice, and pad one. And I get three dashes again, and yeah, I mean, it's rain. But I want it to go round with everything else, and there's a drip in there, if you listen. So I'm gonna play it, and tap along with that."
+hear = "the rain; six taps along with its drip"
+seconds = 8.6
+do = [
+  { at = "A button", tap = "BANK A/F", caption = "BANK F, 1", seconds = 2.6 },
+  { at = "twice", tap = "BANK A/F" },
+  { at = "pad one", tap = "1" },
+  { at = "end", expect_display = "---" },
+  { at = "end", tap = "1" },
+  { at = "end", after = 1.98, taps = ["TAP TEMPO", "TAP TEMPO", "TAP TEMPO", "TAP TEMPO", "TAP TEMPO", "TAP TEMPO"], every = 0.811, caption = "TAP TEMPO", seconds = 4.4 },
+  { at = "end", after = 8.0, tap = "1" },
+]
+
+[[line]]
+id = "drip"
+text = "And there we go, that's four bars now, same as everything else. Let me hear the join on that."
+hear = "the rain's seam"
+seconds = 7.4
+do = [
+  { at = "same as", expect_display = "  4" },
+  { at = "end", tap = "LOOP", caption = "LOOP" },
+  { at = "end", after = 6.8, tap = "LOOP" },
+]
+
+[[line]]
+id = "rain-kept"
+text = "You can't even tell. Record."
+do = [
+  { at = "Record", tap = "REC", caption = "REC" },
+  { at = "end", expect_display = "don" },
+]
+
+# ---------------------------------------------------------------- the beat
+
+[[line]]
+id = "pattern"
+text = "OK, so cancel, cancel. And I've put all of that in a pattern, off camera, 'cause that's a whole other video. It's just everything, once, on the one. The only thing is, trimming turns loop on, and a looping pad stops if you hit it again. And a pattern's gonna hit it again, every time it comes round. So I turn loop off."
+hear = "LOOP goes off on the bass pad"
+heard = 0.0
+seconds = 2.8
+unseen = [{ wait = "1200ms" }]
+do = [
+  { at = "cancel, cancel", taps = ["CANCEL", "CANCEL"], every = 0.7, caption = "CANCEL x 2" },
+  { at = "end", tap = "2", caption = "2, LOOP", seconds = 2.0 },
+  { at = "end", after = 0.9, tap = "2" },
+  { at = "end", after = 1.5, tap = "LOOP" },
+  { at = "end", after = 2.0, expect_dark = "LOOP" },
+]
+
+[[line]]
+id = "loop-off"
+text = "And I did the same on the others. Alright. Let's hear it."
+unseen = [
+  { tap = "1" }, { wait = "300ms" }, { tap = "1" }, { wait = "300ms" }, { tap = "LOOP" }, { wait = "300ms" }, { expect_dark = "LOOP" },
+  { tap = "5" }, { wait = "300ms" }, { tap = "5" }, { wait = "300ms" }, { tap = "LOOP" }, { wait = "300ms" }, { expect_dark = "LOOP" },
+  { tap = "BANK A/F" }, { wait = "300ms" }, { tap = "1" }, { wait = "300ms" }, { tap = "1" }, { wait = "300ms" }, { tap = "LOOP" }, { wait = "300ms" }, { expect_dark = "LOOP" },
+  { tap = "BANK A/F" }, { wait = "500ms" }, { turn = "CTRL 2", to = 512 }, { wait = "300ms" },
+]
+do = [
+  { at = "Alright", tap = "PATTERN SELECT", caption = "SELECT" },
+  { at = "end", expect_display = "Ptn" },
+]
+
+[[line]]
+id = "beat"
+hear = "the beat, twice round: the bass comes in the second time"
+seconds = 27.0
+do = [
+  { at = 0.1, tap = "2", caption = "2" },
+  { at = 26.3, tap = "2" },
+]
+
+[[line]]
+id = "more"
+text = "Oh, that's nice. But you know what? There was more on those keys, and I didn't delete it. So I'm going back in there. Shift, sub pad, cut, and record. And it's on pad one already."
+do = [
+  { at = "I'm going back", tap = "PATTERN SELECT", caption = "SELECT" },
+  { at = "Shift, sub", hold = "FUNC", caption = "SHIFT + SUB PAD", seconds = 1.8 },
+  { at = "sub pad, cut", tap = "SUB PAD" },
+  { at = "cut, and", release = "FUNC" },
+  { at = "cut, and", after = 0.2, turn = "CTRL 1", to = 1000, over = "0.3s", caption = "CTRL 1", seconds = 1.0 },
+  { at = "record. And", after = 0.2, tap = "REC", caption = "REC" },
+]
+
+[[line]]
+id = "second"
+text = "And it comes back right where my loop was, it's just counting double again. So, shift, control two, control three to four, and then I move the start. Sixteen beats."
+hear = "the second half of the take"
+seconds = 7.4
+unseen = [{ wait = "7s" }]
+do = [
+  { at = "shift, control two", hold = "FUNC", caption = "SHIFT + CTRL 2" },
+  { at = "control two", turn = "CTRL 2", to = 316, over = "0.6s" },
+  { at = "control three", release = "FUNC" },
+  { at = "three to four", turn = "CTRL 3", to = 330, over = "0.3s", caption = "CTRL 3" },
+  { at = "three to four", after = 0.9, expect_display = "  4" },
+  { at = "I move the", hold = "FUNC" },
+  { at = "I move the", after = 0.2, turn = "CTRL 1", to = 300, over = "0.3s", caption = "CTRL 1", seconds = 2.4 },
+  { at = "start. Sixteen", release = "FUNC" },
+  { at = "Sixteen", turn = "CTRL 1", to = 816, over = "0.8s" },
+  { at = "end", after = 0.8, tap = "1", caption = "1" },
+  { at = "end", after = 6.8, tap = "1" },
+]
+
+[[line]]
+id = "second-kept"
+text = "Yes. That's a great second half. So, record. And if I press delete now, it asks me, T R C. And I'm not sure, so I press anything else, and nothing's gone."
+do = [
+  { at = "record", tap = "REC", caption = "REC" },
+  { at = "delete now", after = 0.2, tap = "DEL", caption = "DEL" },
+  { at = "T R C", after = 0.2, expect_display = "trC" },
+  { at = "anything else", tap = "CANCEL", caption = "CANCEL" },
+]
+
+[[line]]
+id = "bye"
+text = "OK, so that's drums, a pattern, some crackle, and a card full of messy samples that all go round together. And I never touched start and end. 404Next is free, and the link's down below, and so is the manual. I'm gonna cancel out of here, turn that loop off again, and leave you with the beat. See you in the next one."
+say = "OK, so that's drums, a pattern, some crackle, and a card full of messy samples that all go round together. And I never touched start and end. Four oh four next is free, and the link's down below, and so is the manual. I'm gonna cancel out of here, turn that loop off again, and leave you with the beat. See you in the next one."
+hear = "the beat with the second half of the keys, which fades"
+seconds = 43.0
+do = [
+  { at = "cancel out", taps = ["CANCEL", "CANCEL"], every = 0.7, caption = "CANCEL x 2" },
+  { at = "end", tap = "1", caption = "1, LOOP", seconds = 1.8 },
+  { at = "end", after = 0.6, tap = "1" },
+  { at = "end", after = 1.1, tap = "LOOP" },
+  { at = "end", after = 1.6, expect_dark = "LOOP" },
+  { at = "end", after = 1.9, tap = "PATTERN SELECT", caption = "SELECT, 2", seconds = 2.0 },
+  { at = "end", after = 3.0, tap = "2" },
+]

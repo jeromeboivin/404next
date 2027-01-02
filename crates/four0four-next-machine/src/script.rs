@@ -77,6 +77,8 @@ pub struct Script {
     pub name: String,
     card: Option<Source>,
     held: Vec<&'static Button>,
+    /// Whether the effects are heard, or bypassed.
+    effects: bool,
     sounds: BTreeMap<String, Sound>,
     /// Files put on the card before power-on: path, sound.
     files: Vec<(String, String)>,
@@ -280,6 +282,8 @@ struct RawScript {
     card: Option<String>,
     #[serde(default)]
     held: Vec<String>,
+    #[serde(default)]
+    effects: bool,
     #[serde(default)]
     sounds: BTreeMap<String, RawSound>,
     #[serde(default)]
@@ -870,6 +874,7 @@ impl Script {
             name: raw.name,
             card,
             held,
+            effects: raw.effects,
             sounds,
             files,
             pads,
@@ -998,6 +1003,7 @@ impl<'a> Runner<'a> {
         };
         let mut m = power_on(self.build, card, &script.held)
             .map_err(|e| format!("{}: {e}", script.file))?;
+        m.bus.wsp.set_effects(script.effects);
         if self.recorder.is_some() {
             m.timeline = Some(Box::default());
             m.set_recording(false); // its hash and last steps, which nobody reads here
@@ -1437,6 +1443,7 @@ mod tests {
 name = "all"
 card = "pc"
 held = ["MARK"]
+effects = true
 
 [sounds.tone]
 tone = 330.0
@@ -1474,6 +1481,12 @@ holds = "noise"
             (s.name.as_str(), s.card, s.held.len()),
             ("all", Some(Source::Pc), 1)
         );
+        assert!(
+            s.effects
+                && !Script::parse("t.toml", "name = \"x\"\nstep = []")
+                    .unwrap()
+                    .effects
+        );
         assert_eq!(s.sounds["tone"].frames.len(), 22_050);
         assert_eq!(
             s.files,
@@ -1491,11 +1504,11 @@ holds = "noise"
         assert_eq!(
             steps,
             [
-                (18, r#"until_display = "P.oF", within = "4s""#.into()),
-                (22, r#"tap = ["1", "BANK C/H"]"#.into()),
-                (25, r#"turn = "CTRL 3", to = 1023"#.into()),
-                (29, "midi = [0x90, 0x2F, 0x64]".into()),
-                (32, r#"expect_sample = "C1", holds = "noise""#.into()),
+                (19, r#"until_display = "P.oF", within = "4s""#.into()),
+                (23, r#"tap = ["1", "BANK C/H"]"#.into()),
+                (26, r#"turn = "CTRL 3", to = 1023"#.into()),
+                (30, "midi = [0x90, 0x2F, 0x64]".into()),
+                (33, r#"expect_sample = "C1", holds = "noise""#.into()),
             ]
         );
     }

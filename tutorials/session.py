@@ -1,9 +1,10 @@
 """Plays a tutorial's sessions in the emulator, at the pace of the voice, and plans the film from what happened.
 
-usage: python tutorials/session.py tutorials/scripts/loop-trim.toml out/v3.21/sp404sx_up.bin [--plan]
-Needs numpy, the voice's lines (voice.py), the sample (beats/) and the emulator's release build. Writes to out/tutorials/<script>/:
+usage: python tutorials/session.py tutorials/scripts/loop-trim.toml out/v3.21/sp404sx_up.bin [--plan | --run session,session]
+Needs numpy, the voice's lines (voice.py), the samples (beats/) and the emulator's release build. Writes to out/tutorials/<script>/:
 sessions/ (the scripted sessions made, and their records) and film.json (which pieces of them follow each other, the voice and the captions,
-against the film's time). It stops if the firmware doesn't do what the script says, or if the unit plays while the voice speaks. --plan keeps the records there are.
+against the film's time). It stops if the firmware doesn't do what the script says, or if the unit plays while the voice speaks. --plan keeps the records there are, --run those of the
+other sessions.
 """
 import argparse
 import json
@@ -23,6 +24,7 @@ PRESS = 0.16                                              # s a tap stays down
 CUT = 1.2                                                 # s of waiting that are left in; a longer wait is cut, in sight
 NAMED = 1.6                                               # s a caption stays, if the script doesn't say
 FILM = {"at", "after", "caption", "seconds"}              # keys that aren't a step's
+PLUGINS = "BROWSER.BIN", "TRIM.PLG", "DRUMS.PLG", "CONVERT.PLG", "RENDER.PLG"       # what the features menu offers
 
 
 def silences(path, least=0.06):
@@ -83,6 +85,18 @@ def toml(value):
     return json.dumps(value)
 
 
+def one_by_one(do):
+    """`taps`, buttons pressed one after the other, as so many `tap`s."""
+    for d in do:
+        if "taps" not in d:
+            yield d
+            continue
+        rest = {k: v for k, v in d.items() if k not in {"taps", "every", "caption", "seconds"}}
+        for i, b in enumerate(d["taps"]):
+            named = {k: d[k] for k in ("caption", "seconds") if k in d and i == 0}
+            yield {**rest, **named, "tap": b, "after": d.get("after", 0.0) + i * d.get("every", 0.4)}
+
+
 class Line:
     """A line's times, in seconds from its start."""
 
@@ -95,7 +109,7 @@ class Line:
         self.words = line.get("say", line.get("text", ""))
         if self.spoken:
             self.said = clock(self.words, folder / "voice" / f"{self.id}.wav", spoken[self.id])
-        self.do = sorted(((self.when(d), i, d) for i, d in enumerate(line.get("do", []))), key=lambda v: v[:2])
+        self.do = sorted(((self.when(d), i, d) for i, d in enumerate(one_by_one(line.get("do", [])))), key=lambda v: v[:2])
 
     def when(self, d):
         at = d["at"]
@@ -139,11 +153,40 @@ def steps_of(session, lines):
     return steps
 
 
+def session_file(session, lines, title, made):
+    """The scripted session: its steps, and what is on the card before."""
+    text = [f"name = {toml(title)}", f"effects = {toml(session.get('effects', False))}", "step = ["]
+    text += ["  { " + ", ".join(f"{k} = {toml(v)}" for k, v in step.items()) + " }," for step in steps_of(session, lines)] + ["]"]
+    files = {pad: OUT / path for pad, path in session.get("pads", {}).items()}
+    for pad, take in session.get("takes", {}).items():
+        files[pad] = made / f"{session['name']}-{pad}.wav"
+        cut_take(made / take["session"], take["from"], take["to"], files[pad])
+    for pad, path in files.items():
+        text += [f"[sounds.{pad}]", f"file = {toml(str(path))}", "stereo = true"]
+    text += ["[pads]"] + [f"{pad} = {toml(pad)}" for pad in files]
+    for pad, pattern in session.get("patterns", {}).items():
+        text += [f"[patterns.{pad}]", f"bars = {pattern['bars']}", f"hits = {toml(pattern['hits'])}"]
+    text += ["[build_files]"] + [f'"/404NEXT/{name}" = "{name}"' for name in PLUGINS]
+    path = made / f"{session['name']}.toml"
+    path.write_text("\n".join(text) + "\n")
+    return path
+
+
+def cut_take(record, a, b, to):
+    """What a session before resampled: what it played between two of its cues."""
+    cues = {n: t for t, n in json.loads(record.with_suffix(".json").read_text())["cues"]}
+    with wave.open(str(record.with_suffix(".wav"))) as w, wave.open(str(to), "wb") as made:
+        made.setparams(w.getparams())
+        w.setpos(round(cues[a] * w.getframerate()))
+        made.writeframes(w.readframes(round((cues[b] - cues[a]) * w.getframerate())))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("script", type=pathlib.Path)
     p.add_argument("build", type=pathlib.Path)
     p.add_argument("--plan", action="store_true")
+    p.add_argument("--run", type=lambda v: v.split(","))
     a = p.parse_args()
     script, folder = tomllib.loads(a.script.read_text()), OUT / a.script.stem
     made = folder / "sessions"
@@ -152,25 +195,24 @@ def main():
     lines = {v["id"]: Line(v, folder, spoken) for v in script["line"]}
     assert sorted(i for s in script["session"] for i in s["lines"]) == sorted(lines), "each line belongs to one session"
 
-    files = []
-    for s in script["session"]:
-        body = "\n".join("  { " + ", ".join(f"{k} = {toml(v)}" for k, v in step.items()) + " }," for step in steps_of(s, lines))
-        files.append(made / f"{s['name']}.toml")
-        files[-1].write_text(f'name = "{a.script.stem}: {s["name"]}"\nstep = [\n{body}\n]\n[sounds.sample]\nfile = {toml(str(OUT / script["sample"]))}\nstereo = true\n'
-                             '[pads]\nA5 = "sample"\n[build_files]\n"/404NEXT/BROWSER.BIN" = "BROWSER.BIN"\n"/404NEXT/TRIM.PLG" = "TRIM.PLG"\n')
-    if not a.plan:
-        subprocess.run([EMULATOR, "script", a.build, "--record", made, *files], check=True)
+    wanted = [s for s in script["session"] if not a.plan and (not a.run or s["name"] in a.run)]
+    for later in (False, True):                           # those that use a take of another session come after it
+        files = [session_file(s, lines, f"{a.script.stem}: {s['name']}", made) for s in wanted if ("takes" in s) == later]
+        if files:
+            subprocess.run([EMULATOR, "script", a.build, "--record", made, *files], check=True)
 
     of = {i: s["name"] for s in script["session"] for i in s["lines"]}
     cues = {s["name"]: {n: t for t, n in json.loads((made / f"{s['name']}.json").read_text())["cues"]} for s in script["session"]}
     film = {"title": script["title"], "view": script["view"], "clips": [], "lines": [], "captions": []}
-    at = 0.0
+    at, wrong = 0.0, []
     for line in script["line"]:
         ln, c = lines[line["id"]], cues[of[line["id"]]]
         start, stop = c[ln.id], c[f"{ln.id} ends"]
         record = made / f"{of[ln.id]}.wav"
         if "hear" in line:
-            assert heard(record, stop - line["seconds"] + 0.5, stop - 0.7) > 0.8, f"{ln.id}: `hear` is not heard"
+            part = heard(record, stop - line["seconds"] + 0.5, stop - 0.7)
+            if part <= line.get("heard", 0.8):
+                wrong.append(f"{ln.id}: `hear` is not heard ({part:.2f})")
         pieces = [(start, stop)]
         if f"{ln.id} waits" in c:
             a0, b0 = c[f"{ln.id} waits"], c[f"{ln.id} goes on"]
@@ -182,12 +224,15 @@ def main():
             film["clips"].append({"line": ln.id, "session": of[ln.id], "at": round(at, 4), "from": round(m0, 4), "long": round(m1 - m0, 4)})
             at += m1 - m0
         if ln.spoken:
-            assert heard(record, start, start + ln.end) == 0, f"{ln.id}: the unit plays under the voice"
+            if heard(record, start, start + ln.end):
+                wrong.append(f"{ln.id}: the unit plays under the voice")
             film["lines"].append({"id": ln.id, "at": round(first + ln.voice, 4), "long": spoken[ln.id], "text": line["text"], "marks": subtitle_marks(ln)})
         for when, _, d in ln.do:
             if "caption" in d:
                 film["captions"].append({"at": round(first + when, 4), "long": d.get("seconds", NAMED), "keys": d["caption"].split(" + ")})
         print(f"{first:7.2f}  {ln.id:13} " + "  ".join(f"{when - ln.voice:.1f} {next(k for k in d if k not in {'at', 'after'})}" for when, _, d in ln.do))
+    if wrong:
+        raise SystemExit("\n".join(wrong))
     film["long"] = round(at, 4)
     (folder / "film.json").write_text(json.dumps(film, indent=1) + "\n")
     print(f"{int(at // 60)}:{at % 60:04.1f}")
